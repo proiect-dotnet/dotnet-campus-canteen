@@ -1,4 +1,5 @@
 using dotnet_campus_canteen.Domain.MenuItems;
+using dotnet_campus_canteen.Features.DailyMenus;
 using dotnet_campus_canteen.Features.MenuItems;
 using dotnet_campus_canteen.Infrastructure;
 
@@ -8,6 +9,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 builder.Services.AddSingleton<IMenuItemRepository, InMemoryMenuItemRepository>();
+builder.Services.AddSingleton<IDailyMenuRepository, InMemoryDailyMenuRepository>();
 
 var app = builder.Build();
 
@@ -18,5 +20,6 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapMenuItemEndpoints();
+app.MapDailyMenuEndpoints();
 
 app.Run();

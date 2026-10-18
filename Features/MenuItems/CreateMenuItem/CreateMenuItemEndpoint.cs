@@ -1,4 +1,4 @@
-﻿using dotnet_campus_canteen.Domain.MenuItems;
+using dotnet_campus_canteen.Domain.MenuItems;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
@@ -24,7 +24,7 @@ public class CreateMenuItemEndpoint
       repo.Add(menuItem);
       logger.LogInformation("Successfully created MenuItem with ID {Id} and Name {Name}", menuItem.Id, menuItem.Name);
       var response = new CreateMenuItemResponse(newId);
-      return TypedResults.Created($"/api/menuitems/{newId}", response);
+      return TypedResults.Created($"/api/v1/menuitem/{newId}", response);
     }
     catch (Exception ex)
     {
