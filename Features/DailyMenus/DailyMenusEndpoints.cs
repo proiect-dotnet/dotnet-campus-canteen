@@ -1,6 +1,7 @@
 using dotnet_campus_canteen.Features.DailyMenus.AddMenuItemToDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.CreateDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.DeleteDailyMenu;
+using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenus;
 using dotnet_campus_canteen.Features.DailyMenus.RemoveMenuItemFromDailyMenu;
 
 namespace dotnet_campus_canteen.Features.DailyMenus;
@@ -12,6 +13,7 @@ public static class DailyMenusEndpoints
     var group = app.MapGroup("/api/v1/dailymenus");
 
     CreateDailyMenuEndpoint.Map(group);
+    GetDailyMenusEndpoint.Map(group);
     DeleteDailyMenuEndpoint.Map(group);
     AddMenuItemToDailyMenuEndpoint.Map(group);
     RemoveMenuItemFromDailyMenuEndpoint.Map(group);
