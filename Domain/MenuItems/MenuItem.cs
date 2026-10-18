@@ -1,17 +1,16 @@
-﻿namespace dotnet_campus_canteen.Domain.MenuItems;
+namespace dotnet_campus_canteen.Domain.MenuItems;
 
 public class MenuItem
 {
   public Guid Id { get; init; }
 
-  // Stored in RON
-  public decimal Price { get; private set; }
+  public Price Price { get; private set; } = null!;
 
   public string Name { get; private set; } = null!;
 
   public string ImgUrl { get; private set; } = null!;
 
-  public MenuItem(Guid id, decimal price, string name, string imgUrl)
+  public MenuItem(Guid id, Price price, string name, string imgUrl)
   {
     Id = id;
     SetPrice(price);
@@ -19,11 +18,11 @@ public class MenuItem
     SetImgUrl(imgUrl);
   }
 
-  public void SetPrice(decimal price)
+  public void SetPrice(Price price)
   {
-    if (price < 0)
+    if (price.Value < 0)
     {
-      throw new InvalidMenuItemPriceException($"Can't set MenuItem.Price to a negative price | Provided Price: {price}");
+      throw new InvalidMenuItemPriceException($"Can't set MenuItem.Price to a negative price | Provided Price: {price.Value} {price.Currency}");
     }
 
     Price = price;

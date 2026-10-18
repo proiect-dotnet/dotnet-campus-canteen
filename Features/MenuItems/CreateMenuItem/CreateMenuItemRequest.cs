@@ -1,3 +1,5 @@
-﻿namespace dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
+using dotnet_campus_canteen.Domain.MenuItems;
 
-public record class CreateMenuItemRequest(decimal Price, string Name, string ImgUrl);
+namespace dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
+
+public record class CreateMenuItemRequest(decimal Price, Currency Currency, string Name, string ImgUrl);

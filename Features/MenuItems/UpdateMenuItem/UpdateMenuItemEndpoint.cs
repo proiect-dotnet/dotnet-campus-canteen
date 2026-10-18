@@ -27,12 +27,13 @@ public class UpdateMenuItemEndpoint
 
     try
     {
-      item.SetPrice(request.Price);
+      var price = new Price(request.Price, request.Currency);
+      item.SetPrice(price);
       item.SetName(request.Name);
       item.SetImgUrl(request.ImgUrl);
       repo.Update(item);
       logger.LogInformation("Successfully updated MenuItem with ID {Id}", id);
-      var response = new UpdateMenuItemResponse(item.Id, item.Price, item.Name, item.ImgUrl);
+      var response = new UpdateMenuItemResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl);
       return TypedResults.Ok(response);
     }
     catch (Exception ex)
