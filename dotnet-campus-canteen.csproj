@@ -7,4 +7,9 @@
     <RootNamespace>dotnet_campus_canteen</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="NetMoney" Version="0.0.7" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.0" />
+  </ItemGroup>
+
 </Project>

@@ -1,0 +1,35 @@
+﻿using dotnet_campus_canteen.Domain.MenuItems;
+using Microsoft.AspNetCore.Http.HttpResults;
+
+namespace dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
+
+public class CreateMenuItemEndpoint
+{
+  public static void Map(RouteGroupBuilder group)
+  {
+    group.MapPost("/", Handle);
+  }
+
+  private static Results<Created<CreateMenuItemResponse>, BadRequest<string>> Handle(
+      CreateMenuItemRequest request,
+      IMenuItemRepository repo,
+      ILogger<CreateMenuItemEndpoint> logger
+      )
+  {
+    try
+    {
+      logger.LogInformation("Creating new MenuItem with Name: {ItemName} and Price: {Price}RON", request.Name, request.Price);
+      var newId = Guid.NewGuid();
+      var menuItem = new MenuItem(newId, request.Price, request.Name, request.ImgUrl);
+      repo.Add(menuItem);
+      logger.LogInformation("Successfully created MenuItem with ID {Id} and Name {Name}", menuItem.Id, menuItem.Name);
+      var response = new CreateMenuItemResponse(newId);
+      return TypedResults.Created($"/api/menuitems/{newId}", response);
+    }
+    catch (Exception ex)
+    {
+      logger.LogWarning("Failed to create MenuItem with Name {name} due to validation error", request.Name);
+      return TypedResults.BadRequest(ex.Message);
+    }
+  }
+}
