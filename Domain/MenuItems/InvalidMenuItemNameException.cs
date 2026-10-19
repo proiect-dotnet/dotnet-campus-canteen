@@ -1,6 +1,6 @@
-﻿namespace dotnet_campus_canteen.Domain.MenuItems;
+namespace dotnet_campus_canteen.Domain.MenuItems;
 
-public class InvalidMenuItemNameException : Exception
+public class InvalidMenuItemNameException : ArgumentException
 {
   public InvalidMenuItemNameException()
   {

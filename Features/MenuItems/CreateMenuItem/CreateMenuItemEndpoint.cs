@@ -21,7 +21,7 @@ public class CreateMenuItemEndpoint
       logger.LogInformation("Creating new MenuItem with Name: {ItemName} and Price: {Price} {Currency}", request.Name, request.Price, request.Currency);
       var newId = Guid.NewGuid();
       var price = new Price(request.Price, request.Currency);
-      var menuItem = new MenuItem(newId, price, request.Name, request.ImgUrl);
+      var menuItem = new MenuItem(newId, price, request.Name, request.ImgUrl, request.Description);
       repo.Add(menuItem);
       logger.LogInformation("Successfully created MenuItem with ID {Id} and Name {Name}", menuItem.Id, menuItem.Name);
       var response = new CreateMenuItemResponse(newId);

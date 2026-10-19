@@ -27,18 +27,32 @@ public class UpdateMenuItemEndpoint
 
     try
     {
-      var price = new Price(request.Price, request.Currency);
-      item.SetPrice(price);
-      item.SetName(request.Name);
-      item.SetImgUrl(request.ImgUrl);
+      if (request.Currency.HasValue && !Enum.IsDefined(request.Currency.Value))
+      {
+        throw new ArgumentOutOfRangeException(nameof(request.Currency), "Invalid currency value.");
+      }
+
+      var currency = request.Currency ?? item.Price.Currency;
+      var price = new Price(request.Price, currency);
+
+      item.UpdateDetails(request.Name, price, request.Description, request.ImgUrl);
+
       repo.Update(item);
       logger.LogInformation("Successfully updated MenuItem with ID {Id}", id);
-      var response = new UpdateMenuItemResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl);
+
+      var response = new UpdateMenuItemResponse(
+          item.Id,
+          item.Price.Value,
+          item.Price.Currency,
+          item.Name,
+          item.ImgUrl,
+          item.Description);
+
       return TypedResults.Ok(response);
     }
     catch (Exception ex)
     {
-      logger.LogWarning("Failed to update MenuItem with ID {Id} due to validation error", id);
+      logger.LogWarning("Failed to update MenuItem with ID {Id} due to validation error: {Message}", id, ex.Message);
       return TypedResults.BadRequest(ex.Message);
     }
   }

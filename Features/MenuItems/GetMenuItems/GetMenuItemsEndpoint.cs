@@ -17,7 +17,12 @@ public class GetMenuItemsEndpoint
   {
     logger.LogInformation("Fetching all MenuItems");
     var items = repo.GetAll();
-    var response = items.Select(i => new GetMenuItemsResponse(i.Id, i.Price.Value, i.Price.Currency, i.Name, i.ImgUrl)).ToList();
+    var response = items.Select(MapToResponse).ToList();
     return TypedResults.Ok(response);
+  }
+
+  private static GetMenuItemsResponse MapToResponse(MenuItem item)
+  {
+    return new GetMenuItemsResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl, item.Description);
   }
 }

@@ -1,12 +1,12 @@
-﻿namespace dotnet_campus_canteen.Domain.MenuItems;
+namespace dotnet_campus_canteen.Domain.MenuItems;
 
-public class InvalidMenuItemPriceException : Exception
+public class InvalidMenuItemPriceException : ArgumentOutOfRangeException
 {
   public InvalidMenuItemPriceException()
   {
   }
 
-  public InvalidMenuItemPriceException(string? message) : base(message)
+  public InvalidMenuItemPriceException(string? message) : base(null, message)
   {
   }
 
