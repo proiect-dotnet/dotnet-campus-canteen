@@ -1,0 +1,41 @@
+using dotnet_campus_canteen.Domain.Students;
+using Microsoft.AspNetCore.Http.HttpResults;
+
+namespace dotnet_campus_canteen.Features.Students.AddOrderToStudent;
+
+public class AddOrderToStudentEndpoint
+{
+  public static void Map(RouteGroupBuilder group)
+  {
+    group.MapPost("/{id:guid}/orders", Handle);
+  }
+
+  private static Results<Ok<AddOrderToStudentResponse>, NotFound<string>, BadRequest<string>> Handle(
+      Guid id,
+      AddOrderToStudentRequest request,
+      IStudentRepository repo,
+      ILogger<AddOrderToStudentEndpoint> logger
+      )
+  {
+    logger.LogInformation("Adding Order {OrderId} to Student {StudentId}", request.OrderId, id);
+
+    var student = repo.GetById(id);
+    if (student is null)
+    {
+      logger.LogWarning("Student with ID {Id} not found", id);
+      return TypedResults.NotFound($"Student with ID {id} not found");
+    }
+
+    var added = student.AddOrder(request.OrderId);
+    if (!added)
+    {
+      logger.LogWarning("Order {OrderId} is already in Student {StudentId}", request.OrderId, id);
+      return TypedResults.BadRequest($"Order {request.OrderId} is already in Student {id}");
+    }
+
+    repo.Update(student);
+    logger.LogInformation("Successfully added Order {OrderId} to Student {StudentId}", request.OrderId, id);
+    var response = new AddOrderToStudentResponse(id, request.OrderId);
+    return TypedResults.Ok(response);
+  }
+}
