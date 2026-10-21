@@ -1,4 +1,4 @@
-using dotnet_campus_canteen.Infrastructure;
+using dotnet_campus_canteen.Domain.DailyMenus;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.DailyMenus.DeleteDailyMenu;

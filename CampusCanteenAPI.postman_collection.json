@@ -1,0 +1,1107 @@
+{
+  "info": {
+    "name": "Campus Canteen API",
+    "description": "API test collection for the dotnet-campus-canteen project.\nBase URL: http://localhost:5119\n\nEach endpoint has 3 test cases:\n- Success\n- Fail\n- Edge Case",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5119",
+      "type": "string"
+    },
+    {
+      "key": "menuItemId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "studentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "dailyMenuId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Create MenuItem",
+      "item": [
+        {
+          "name": "Success - Create a valid MenuItem",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Response has id', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.id).to.be.a('string');",
+                  "    pm.collectionVariables.set('menuItemId', json.id);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Grilled Chicken Sandwich\",\n  \"price\": 12.50,\n  \"currency\": 0,\n  \"imgUrl\": \"https://example.com/chicken.jpg\",\n  \"description\": \"Juicy grilled chicken with lettuce and tomato\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem", ""]
+            }
+          }
+        },
+        {
+          "name": "Fail - Blank name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"price\": 10.00,\n  \"currency\": 0\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem", ""]
+            }
+          }
+        },
+        {
+          "name": "Edge - Negative price",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Free Item\",\n  \"price\": -5.00,\n  \"currency\": 0\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem", ""]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Get MenuItem By ID",
+      "item": [
+        {
+          "name": "Success - Get existing MenuItem",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response has correct fields', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('name');",
+                  "    pm.expect(json).to.have.property('price');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem/{{menuItemId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem", "{{menuItemId}}"]
+            }
+          }
+        },
+        {
+          "name": "Fail - Non-existent ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem/00000000-0000-0000-0000-000000000000",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem", "00000000-0000-0000-0000-000000000000"]
+            }
+          }
+        },
+        {
+          "name": "Edge - Invalid GUID format",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is not 200', function () {",
+                  "    pm.expect(pm.response.code).to.not.equal(200);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem/not-a-valid-guid",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem", "not-a-valid-guid"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Update MenuItem",
+      "item": [
+        {
+          "name": "Success - Update existing MenuItem",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Name was updated', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.name).to.eql('Updated Chicken Wrap');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Updated Chicken Wrap\",\n  \"price\": 14.99,\n  \"currency\": 1,\n  \"description\": \"Now with extra cheese\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem/{{menuItemId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem", "{{menuItemId}}"]
+            }
+          }
+        },
+        {
+          "name": "Fail - Update non-existent MenuItem",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ghost Item\",\n  \"price\": 9.99,\n  \"currency\": 0\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem/00000000-0000-0000-0000-000000000000",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem", "00000000-0000-0000-0000-000000000000"]
+            }
+          }
+        },
+        {
+          "name": "Edge - Update with invalid currency enum value",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Valid Name\",\n  \"price\": 10.00,\n  \"currency\": 999\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem/{{menuItemId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem", "{{menuItemId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Delete MenuItem",
+      "item": [
+        {
+          "name": "Success - Delete existing MenuItem",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Create a temporary menu item to delete",
+                  "pm.sendRequest({",
+                  "    url: pm.collectionVariables.get('baseUrl') + '/api/v1/menuitem/',",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json' },",
+                  "    body: {",
+                  "        mode: 'raw',",
+                  "        raw: JSON.stringify({ name: 'To Be Deleted', price: 5.00, currency: 0 })",
+                  "    }",
+                  "}, function (err, res) {",
+                  "    pm.collectionVariables.set('deleteMenuItemId', res.json().id);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 204', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem/{{deleteMenuItemId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem", "{{deleteMenuItemId}}"]
+            }
+          }
+        },
+        {
+          "name": "Fail - Delete non-existent MenuItem",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem/00000000-0000-0000-0000-000000000000",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem", "00000000-0000-0000-0000-000000000000"]
+            }
+          }
+        },
+        {
+          "name": "Edge - Double delete same MenuItem",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Create and immediately delete, then try to delete again",
+                  "pm.sendRequest({",
+                  "    url: pm.collectionVariables.get('baseUrl') + '/api/v1/menuitem/',",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json' },",
+                  "    body: {",
+                  "        mode: 'raw',",
+                  "        raw: JSON.stringify({ name: 'Double Delete', price: 1.00, currency: 0 })",
+                  "    }",
+                  "}, function (err, res) {",
+                  "    var id = res.json().id;",
+                  "    pm.collectionVariables.set('doubleDeleteId', id);",
+                  "    // Delete it first time",
+                  "    pm.sendRequest({",
+                  "        url: pm.collectionVariables.get('baseUrl') + '/api/v1/menuitem/' + id,",
+                  "        method: 'DELETE'",
+                  "    }, function () { });",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404 on second delete', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem/{{doubleDeleteId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem", "{{doubleDeleteId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Create Student",
+      "item": [
+        {
+          "name": "Success - Create a valid Student",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Response has id', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.id).to.be.a('string');",
+                  "    pm.collectionVariables.set('studentId', json.id);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"John\",\n  \"lastName\": \"Doe\",\n  \"phoneNumber\": \"+40712345678\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/student/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "student", ""]
+            }
+          }
+        },
+        {
+          "name": "Fail - Blank first name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"\",\n  \"lastName\": \"Doe\",\n  \"phoneNumber\": \"+40712345678\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/student/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "student", ""]
+            }
+          }
+        },
+        {
+          "name": "Edge - Whitespace-only phone number",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Jane\",\n  \"lastName\": \"Smith\",\n  \"phoneNumber\": \"   \"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/student/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "student", ""]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Get Student By ID",
+      "item": [
+        {
+          "name": "Success - Get existing Student",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response has student fields', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('firstName');",
+                  "    pm.expect(json).to.have.property('lastName');",
+                  "    pm.expect(json).to.have.property('phoneNumber');",
+                  "    pm.expect(json).to.have.property('orderHistory');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/student/{{studentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "student", "{{studentId}}"]
+            }
+          }
+        },
+        {
+          "name": "Fail - Non-existent Student ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/student/00000000-0000-0000-0000-000000000000",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "student", "00000000-0000-0000-0000-000000000000"]
+            }
+          }
+        },
+        {
+          "name": "Edge - Invalid GUID format for Student",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is not 200', function () {",
+                  "    pm.expect(pm.response.code).to.not.equal(200);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/student/abc-not-guid",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "student", "abc-not-guid"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Update Student",
+      "item": [
+        {
+          "name": "Success - Update existing Student",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Name was updated', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.firstName).to.eql('Jonathan');",
+                  "    pm.expect(json.lastName).to.eql('Doe-Smith');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Jonathan\",\n  \"lastName\": \"Doe-Smith\",\n  \"phoneNumber\": \"+40799887766\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/student/{{studentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "student", "{{studentId}}"]
+            }
+          }
+        },
+        {
+          "name": "Fail - Update non-existent Student",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Ghost\",\n  \"lastName\": \"Student\",\n  \"phoneNumber\": \"+40700000000\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/student/00000000-0000-0000-0000-000000000000",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "student", "00000000-0000-0000-0000-000000000000"]
+            }
+          }
+        },
+        {
+          "name": "Edge - Update with all blank fields",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"\",\n  \"lastName\": \"\",\n  \"phoneNumber\": \"\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/student/{{studentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "student", "{{studentId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Create DailyMenu",
+      "item": [
+        {
+          "name": "Success - Create DailyMenu with future date",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Generate a date 7 days from now",
+                  "var futureDate = new Date();",
+                  "futureDate.setDate(futureDate.getDate() + 7);",
+                  "var dateStr = futureDate.toISOString().split('T')[0];",
+                  "pm.collectionVariables.set('futureDate', dateStr);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Response has id', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.id).to.be.a('string');",
+                  "    pm.collectionVariables.set('dailyMenuId', json.id);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"date\": \"{{futureDate}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dailymenus/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "dailymenus", ""]
+            }
+          }
+        },
+        {
+          "name": "Fail - Create DailyMenu with past date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"date\": \"2020-01-01\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dailymenus/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "dailymenus", ""]
+            }
+          }
+        },
+        {
+          "name": "Edge - Create DailyMenu with today's date",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "var today = new Date();",
+                  "var dateStr = today.toISOString().split('T')[0];",
+                  "pm.collectionVariables.set('todayDate', dateStr);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 201 (today is not in the past)', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"date\": \"{{todayDate}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dailymenus/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "dailymenus", ""]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. Add MenuItem to DailyMenu",
+      "item": [
+        {
+          "name": "Success - Add MenuItem to DailyMenu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response confirms linkage', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('dailyMenuId');",
+                  "    pm.expect(json).to.have.property('menuItemId');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"menuItemId\": \"{{menuItemId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dailymenus/{{dailyMenuId}}/menuitems",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "dailymenus", "{{dailyMenuId}}", "menuitems"]
+            }
+          }
+        },
+        {
+          "name": "Fail - Add to non-existent DailyMenu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"menuItemId\": \"{{menuItemId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dailymenus/00000000-0000-0000-0000-000000000000/menuitems",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "dailymenus", "00000000-0000-0000-0000-000000000000", "menuitems"]
+            }
+          }
+        },
+        {
+          "name": "Edge - Add duplicate MenuItem to same DailyMenu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400 (duplicate)', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"menuItemId\": \"{{menuItemId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dailymenus/{{dailyMenuId}}/menuitems",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "dailymenus", "{{dailyMenuId}}", "menuitems"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "10. Add Order to Student",
+      "item": [
+        {
+          "name": "Success - Add Order to Student",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Generate a random order ID",
+                  "var orderId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeee0001';",
+                  "pm.collectionVariables.set('orderId', orderId);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response confirms linkage', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('studentId');",
+                  "    pm.expect(json).to.have.property('orderId');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{orderId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/student/{{studentId}}/orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "student", "{{studentId}}", "orders"]
+            }
+          }
+        },
+        {
+          "name": "Fail - Add Order to non-existent Student",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"aaaaaaaa-bbbb-cccc-dddd-eeeeeeee0002\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/student/00000000-0000-0000-0000-000000000000/orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "student", "00000000-0000-0000-0000-000000000000", "orders"]
+            }
+          }
+        },
+        {
+          "name": "Edge - Add same Order twice to Student",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 400 (duplicate order)', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{orderId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/student/{{studentId}}/orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "student", "{{studentId}}", "orders"]
+            }
+          }
+        }
+      ]
+    },
+{
+      "name": "Bonus. Get All Menu Items",
+      "item": [
+        {
+          "name": "Get All Menu Items",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response confirms linkage', function () {",
+                  "    var json = pm.response.json();",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menuitem",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "menuitem"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

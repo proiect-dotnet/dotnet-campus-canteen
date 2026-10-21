@@ -1,6 +1,5 @@
 using dotnet_campus_canteen.Domain.DailyMenus;
 using dotnet_campus_canteen.Domain.MenuItems;
-using dotnet_campus_canteen.Infrastructure;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.DailyMenus.AddMenuItemToDailyMenu;

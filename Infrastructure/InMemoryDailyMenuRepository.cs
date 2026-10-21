@@ -1,9 +1,10 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using dotnet_campus_canteen.Domain.DailyMenus;
 
 namespace dotnet_campus_canteen.Infrastructure;
 
 public class InMemoryDailyMenuRepository : IDailyMenuRepository
+
 {
   private readonly ConcurrentDictionary<Guid, DailyMenu> _store = new();
   public void Add(DailyMenu item)

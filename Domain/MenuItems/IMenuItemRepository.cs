@@ -1,4 +1,4 @@
-﻿namespace dotnet_campus_canteen.Domain.MenuItems;
+namespace dotnet_campus_canteen.Domain.MenuItems;
 
 public interface IMenuItemRepository
 {

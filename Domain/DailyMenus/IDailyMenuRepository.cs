@@ -1,6 +1,4 @@
-﻿using dotnet_campus_canteen.Domain.DailyMenus;
-
-namespace dotnet_campus_canteen.Infrastructure;
+namespace dotnet_campus_canteen.Domain.DailyMenus;
 
 public interface IDailyMenuRepository
 {

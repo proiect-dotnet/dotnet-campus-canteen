@@ -23,12 +23,5 @@ public static class MenuItemEndpoints
     UpdateMenuItemNameEndpoint.Map(group);
     UpdateMenuItemPriceEndpoint.Map(group);
     UpdateMenuItemImgUrlEndpoint.Map(group);
-
-    var menuItemsGroup = app.MapGroup("/api/menu-items");
-    CreateMenuItemEndpoint.Map(menuItemsGroup);
-    GetMenuItemsEndpoint.Map(menuItemsGroup);
-    GetMenuItemByIdEndpoint.Map(menuItemsGroup);
-    UpdateMenuItemEndpoint.Map(menuItemsGroup);
-    DeleteMenuItemEndpoint.Map(menuItemsGroup);
   }
 }

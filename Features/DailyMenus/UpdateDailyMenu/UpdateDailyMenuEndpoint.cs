@@ -1,5 +1,4 @@
 using dotnet_campus_canteen.Domain.DailyMenus;
-using dotnet_campus_canteen.Infrastructure;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.DailyMenus.UpdateDailyMenu;
@@ -29,12 +28,7 @@ public class UpdateDailyMenuEndpoint
     try
     {
       var dateToSet = request.MenuDate != default ? request.MenuDate : request.Date;
-      var updated = dailyMenu.SetMenuDate(dateToSet);
-      if (!updated)
-      {
-        logger.LogWarning("Failed to update DailyMenu with ID {Id}: menu date cannot be in the past", id);
-        return TypedResults.BadRequest("Menu date cannot be in the past.");
-      }
+      dailyMenu.SetMenuDate(dateToSet);
 
       repo.Update(dailyMenu);
       logger.LogInformation("Successfully updated DailyMenu with ID {Id}", id);
