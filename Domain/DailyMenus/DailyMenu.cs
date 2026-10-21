@@ -1,4 +1,4 @@
-﻿namespace dotnet_campus_canteen.Domain.DailyMenus;
+namespace dotnet_campus_canteen.Domain.DailyMenus;
 
 public class DailyMenu
 {
@@ -16,41 +16,35 @@ public class DailyMenu
     SetMenuDate(menuDate);
   }
 
-  public bool AddMenuItem(Guid menuItemId)
+  public void AddMenuItem(Guid menuItemId)
   {
     if (_menuItemIds.Contains(menuItemId))
     {
-      return false;
+      throw new DuplicateMenuItemException($"Can't add MenuItem to DailyMenu because it already exists | MenuItem Id: {menuItemId}");
     }
 
     _menuItemIds.Add(menuItemId);
-
-    return true;
   }
 
-  public bool RemoveMenuItem(Guid menuItemId)
+  public void RemoveMenuItem(Guid menuItemId)
   {
     if (!_menuItemIds.Contains(menuItemId))
     {
-      return false;
+      throw new MenuItemNotFoundException($"Can't remove MenuItem from DailyMenu because it was not found | MenuItem Id: {menuItemId}");
     }
 
     _menuItemIds.Remove(menuItemId);
-
-    return true;
   }
 
-  public bool SetMenuDate(DateOnly newDate)
+  public void SetMenuDate(DateOnly newDate)
   {
     DateOnly today = DateOnly.FromDateTime(DateTime.Now);
     if (newDate < today)
     {
-      return false;
+      throw new InvalidDailyMenuDateException($"Can't set DailyMenu.MenuDate to a past date | Provided Date: {newDate}");
     }
 
     MenuDate = newDate;
-
-    return true;
   }
 
 }

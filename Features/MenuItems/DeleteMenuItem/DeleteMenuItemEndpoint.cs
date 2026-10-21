@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.DailyMenus;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Infrastructure;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -30,10 +31,15 @@ public class DeleteMenuItemEndpoint
     var dailyMenus = dailyMenuRepo.GetAll();
     foreach (var dailyMenu in dailyMenus)
     {
-      if (dailyMenu.RemoveMenuItem(id))
+      try
       {
+        dailyMenu.RemoveMenuItem(id);
         dailyMenuRepo.Update(dailyMenu);
         logger.LogInformation("Removed deleted MenuItem {MenuItemId} from DailyMenu {DailyMenuId}", id, dailyMenu.Id);
+      }
+      catch (MenuItemNotFoundException)
+      {
+        // MenuItem was not in this DailyMenu, nothing to remove
       }
     }
 
