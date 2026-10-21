@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.DailyMenus;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Infrastructure;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -35,11 +36,14 @@ public class AddMenuItemToDailyMenuEndpoint
       return TypedResults.NotFound($"MenuItem with ID {request.MenuItemId} not found");
     }
 
-    var added = dailyMenu.AddMenuItem(request.MenuItemId);
-    if (!added)
+    try
+    {
+      dailyMenu.AddMenuItem(request.MenuItemId);
+    }
+    catch (DuplicateMenuItemException ex)
     {
       logger.LogWarning("MenuItem {MenuItemId} is already in DailyMenu {DailyMenuId}", request.MenuItemId, id);
-      return TypedResults.BadRequest($"MenuItem {request.MenuItemId} is already in DailyMenu {id}");
+      return TypedResults.BadRequest(ex.Message);
     }
 
     dailyMenuRepo.Update(dailyMenu);

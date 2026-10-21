@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.DailyMenus;
 using dotnet_campus_canteen.Infrastructure;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -26,11 +27,14 @@ public class RemoveMenuItemFromDailyMenuEndpoint
       return TypedResults.NotFound($"DailyMenu with ID {id} not found");
     }
 
-    var removed = dailyMenu.RemoveMenuItem(menuItemId);
-    if (!removed)
+    try
+    {
+      dailyMenu.RemoveMenuItem(menuItemId);
+    }
+    catch (MenuItemNotFoundException ex)
     {
       logger.LogWarning("MenuItem {MenuItemId} not found in DailyMenu {DailyMenuId}", menuItemId, id);
-      return TypedResults.NotFound($"MenuItem {menuItemId} not found in DailyMenu {id}");
+      return TypedResults.NotFound(ex.Message);
     }
 
     repo.Update(dailyMenu);
