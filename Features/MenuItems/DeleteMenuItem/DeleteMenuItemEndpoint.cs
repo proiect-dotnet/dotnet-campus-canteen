@@ -30,15 +30,11 @@ public class DeleteMenuItemEndpoint
     var dailyMenus = dailyMenuRepo.GetAll();
     foreach (var dailyMenu in dailyMenus)
     {
-      try
+      var removeResult = dailyMenu.RemoveMenuItem(id);
+      if (removeResult.IsSuccess)
       {
-        dailyMenu.RemoveMenuItem(id);
         dailyMenuRepo.Update(dailyMenu);
         logger.LogInformation("Removed deleted MenuItem {MenuItemId} from DailyMenu {DailyMenuId}", id, dailyMenu.Id);
-      }
-      catch (MenuItemNotFoundException)
-      {
-        // MenuItem was not in this DailyMenu, nothing to remove
       }
     }
 

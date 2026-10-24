@@ -1,3 +1,5 @@
+using dotnet_campus_canteen.Domain.Common;
+
 namespace dotnet_campus_canteen.Domain.Students;
 
 public class Student
@@ -14,42 +16,101 @@ public class Student
 
   public IReadOnlyList<Guid> OrderHistory => _orderHistory.AsReadOnly();
 
-  public Student(Guid id, string firstName, string lastName, string phoneNumber)
+  private Student(Guid id, string firstName, string lastName, string phoneNumber)
   {
     Id = id;
-    SetFirstName(firstName);
-    SetLastName(lastName);
-    SetPhoneNumber(phoneNumber);
+    FirstName = firstName;
+    LastName = lastName;
+    PhoneNumber = phoneNumber;
   }
 
-  public void SetFirstName(string firstName)
+  public static Result<Student> Create(Guid id, string firstName, string lastName, string phoneNumber)
   {
-    if (string.IsNullOrWhiteSpace(firstName))
+    var fnValidation = ValidateFirstName(firstName);
+    if (fnValidation.IsFailure)
     {
-      throw new InvalidStudentNameException($"Can't set Student.FirstName to a blank string | Provided FirstName: {firstName}");
+      return Result.Failure<Student>(fnValidation.Error!);
+    }
+
+    var lnValidation = ValidateLastName(lastName);
+    if (lnValidation.IsFailure)
+    {
+      return Result.Failure<Student>(lnValidation.Error!);
+    }
+
+    var pnValidation = ValidatePhoneNumber(phoneNumber);
+    if (pnValidation.IsFailure)
+    {
+      return Result.Failure<Student>(pnValidation.Error!);
+    }
+
+    return Result.Success(new Student(id, firstName, lastName, phoneNumber));
+  }
+
+  public Result SetFirstName(string firstName)
+  {
+    var validation = ValidateFirstName(firstName);
+    if (validation.IsFailure)
+    {
+      return validation;
     }
 
     FirstName = firstName;
+    return Result.Success();
   }
 
-  public void SetLastName(string lastName)
+  public Result SetLastName(string lastName)
   {
-    if (string.IsNullOrWhiteSpace(lastName))
+    var validation = ValidateLastName(lastName);
+    if (validation.IsFailure)
     {
-      throw new InvalidStudentNameException($"Can't set Student.LastName to a blank string | Provided LastName: {lastName}");
+      return validation;
     }
 
     LastName = lastName;
+    return Result.Success();
   }
 
-  public void SetPhoneNumber(string phoneNumber)
+  public Result SetPhoneNumber(string phoneNumber)
   {
-    if (string.IsNullOrWhiteSpace(phoneNumber))
+    var validation = ValidatePhoneNumber(phoneNumber);
+    if (validation.IsFailure)
     {
-      throw new InvalidStudentPhoneNumberException($"Can't set Student.PhoneNumber to a blank string | Provided PhoneNumber: {phoneNumber}");
+      return validation;
     }
 
     PhoneNumber = phoneNumber;
+    return Result.Success();
+  }
+
+  public static Result ValidateFirstName(string firstName)
+  {
+    if (string.IsNullOrWhiteSpace(firstName))
+    {
+      return Result.Failure(new Error("InvalidStudentName", $"Can't set Student.FirstName to a blank string | Provided FirstName: {firstName}"));
+    }
+
+    return Result.Success();
+  }
+
+  public static Result ValidateLastName(string lastName)
+  {
+    if (string.IsNullOrWhiteSpace(lastName))
+    {
+      return Result.Failure(new Error("InvalidStudentName", $"Can't set Student.LastName to a blank string | Provided LastName: {lastName}"));
+    }
+
+    return Result.Success();
+  }
+
+  public static Result ValidatePhoneNumber(string phoneNumber)
+  {
+    if (string.IsNullOrWhiteSpace(phoneNumber))
+    {
+      return Result.Failure(new Error("InvalidStudentPhoneNumber", $"Can't set Student.PhoneNumber to a blank string | Provided PhoneNumber: {phoneNumber}"));
+    }
+
+    return Result.Success();
   }
 
   public bool AddOrder(Guid orderId)

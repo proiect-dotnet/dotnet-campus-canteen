@@ -26,14 +26,11 @@ public class RemoveMenuItemFromDailyMenuEndpoint
       return TypedResults.NotFound($"DailyMenu with ID {id} not found");
     }
 
-    try
-    {
-      dailyMenu.RemoveMenuItem(menuItemId);
-    }
-    catch (MenuItemNotFoundException ex)
+    var removeResult = dailyMenu.RemoveMenuItem(menuItemId);
+    if (removeResult.IsFailure)
     {
       logger.LogWarning("MenuItem {MenuItemId} not found in DailyMenu {DailyMenuId}", menuItemId, id);
-      return TypedResults.NotFound(ex.Message);
+      return TypedResults.NotFound(removeResult.Error!.Message);
     }
 
     repo.Update(dailyMenu);

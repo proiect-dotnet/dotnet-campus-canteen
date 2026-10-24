@@ -25,18 +25,16 @@ public class UpdateStudentPhoneNumberEndpoint
       return TypedResults.NotFound();
     }
 
-    try
-    {
-      student.SetPhoneNumber(request.PhoneNumber);
-      repo.Update(student);
-      logger.LogInformation("Successfully updated PhoneNumber for Student with ID {Id}", id);
-      var response = new UpdateStudentPhoneNumberResponse(student.Id, student.PhoneNumber);
-      return TypedResults.Ok(response);
-    }
-    catch (Exception ex)
+    var result = student.SetPhoneNumber(request.PhoneNumber);
+    if (result.IsFailure)
     {
       logger.LogWarning("Failed to update PhoneNumber for Student with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(ex.Message);
+      return TypedResults.BadRequest(result.Error!.Message);
     }
+
+    repo.Update(student);
+    logger.LogInformation("Successfully updated PhoneNumber for Student with ID {Id}", id);
+    var response = new UpdateStudentPhoneNumberResponse(student.Id, student.PhoneNumber);
+    return TypedResults.Ok(response);
   }
 }

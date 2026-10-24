@@ -25,18 +25,16 @@ public class UpdateMenuItemImgUrlEndpoint
       return TypedResults.NotFound();
     }
 
-    try
-    {
-      item.SetImgUrl(request.ImgUrl);
-      repo.Update(item);
-      logger.LogInformation("Successfully updated ImgUrl for MenuItem with ID {Id}", id);
-      var response = new UpdateMenuItemImgUrlResponse(item.Id, item.ImgUrl);
-      return TypedResults.Ok(response);
-    }
-    catch (Exception ex)
+    var result = item.SetImgUrl(request.ImgUrl);
+    if (result.IsFailure)
     {
       logger.LogWarning("Failed to update ImgUrl for MenuItem with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(ex.Message);
+      return TypedResults.BadRequest(result.Error!.Message);
     }
+
+    repo.Update(item);
+    logger.LogInformation("Successfully updated ImgUrl for MenuItem with ID {Id}", id);
+    var response = new UpdateMenuItemImgUrlResponse(item.Id, item.ImgUrl);
+    return TypedResults.Ok(response);
   }
 }

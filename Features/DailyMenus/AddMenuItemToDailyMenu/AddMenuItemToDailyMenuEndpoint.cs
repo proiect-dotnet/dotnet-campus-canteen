@@ -35,14 +35,11 @@ public class AddMenuItemToDailyMenuEndpoint
       return TypedResults.NotFound($"MenuItem with ID {request.MenuItemId} not found");
     }
 
-    try
-    {
-      dailyMenu.AddMenuItem(request.MenuItemId);
-    }
-    catch (DuplicateMenuItemException ex)
+    var addResult = dailyMenu.AddMenuItem(request.MenuItemId);
+    if (addResult.IsFailure)
     {
       logger.LogWarning("MenuItem {MenuItemId} is already in DailyMenu {DailyMenuId}", request.MenuItemId, id);
-      return TypedResults.BadRequest(ex.Message);
+      return TypedResults.BadRequest(addResult.Error!.Message);
     }
 
     dailyMenuRepo.Update(dailyMenu);

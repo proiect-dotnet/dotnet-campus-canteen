@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.MenuItems;
 
 namespace dotnet_campus_canteen.Domain.Orders;
@@ -21,76 +22,36 @@ public class Order
     _lines[0].UnitPrice.Currency
   );
 
-  public Order(Guid id, Guid studentId, PickupWindow pickupWindow, IEnumerable<OrderLine> lines)
+  private Order(Guid id, Guid studentId, PickupWindow pickupWindow, IEnumerable<OrderLine> lines)
   {
     Id = id;
-    SetStudentId(studentId);
-    SetPickupWindow(pickupWindow);
-    SetLines(lines);
+    StudentId = studentId;
+    PickupWindow = pickupWindow;
+    _lines.AddRange(lines);
     Status = OrderStatus.Placed;
   }
 
-  public void Cancel()
-  {
-    if (Status != OrderStatus.Placed)
-    {
-      throw new InvalidOrderStatusTransitionException($"Can't cancel Order when status is {Status} | Transition is only allowed from {OrderStatus.Placed}");
-    }
-
-    Status = OrderStatus.Cancelled;
-  }
-
-  public void MarkPickedUp()
-  {
-    if (Status != OrderStatus.Placed)
-    {
-      throw new InvalidOrderStatusTransitionException($"Can't mark Order as PickedUp when status is {Status} | Transition is only allowed from {OrderStatus.Placed}");
-    }
-
-    Status = OrderStatus.PickedUp;
-  }
-
-  public void MarkNoShow()
-  {
-    if (Status != OrderStatus.Placed)
-    {
-      throw new InvalidOrderStatusTransitionException($"Can't mark Order as NoShow when status is {Status} | Transition is only allowed from {OrderStatus.Placed}");
-    }
-
-    Status = OrderStatus.NoShow;
-  }
-
-  private void SetStudentId(Guid studentId)
+  public static Result<Order> Create(Guid id, Guid studentId, PickupWindow pickupWindow, IEnumerable<OrderLine> lines)
   {
     if (studentId == Guid.Empty)
     {
-      throw new InvalidOrderException($"Can't set Order.StudentId to an empty Guid | Provided StudentId: {studentId}");
+      return Result.Failure<Order>(new Error("InvalidOrder", $"Can't set Order.StudentId to an empty Guid | Provided StudentId: {studentId}"));
     }
 
-    StudentId = studentId;
-  }
-
-  private void SetPickupWindow(PickupWindow pickupWindow)
-  {
     if (pickupWindow is null)
     {
-      throw new InvalidOrderException("Can't set Order.PickupWindow to null");
+      return Result.Failure<Order>(new Error("InvalidOrder", "Can't set Order.PickupWindow to null"));
     }
 
-    PickupWindow = pickupWindow;
-  }
-
-  private void SetLines(IEnumerable<OrderLine> lines)
-  {
     if (lines is null)
     {
-      throw new InvalidOrderException("Can't create Order with null lines | Order must contain at least one line");
+      return Result.Failure<Order>(new Error("InvalidOrder", "Can't create Order with null lines | Order must contain at least one line"));
     }
 
     var linesList = lines.ToList();
     if (linesList.Count == 0)
     {
-      throw new InvalidOrderException("Can't create Order without lines | Order must contain at least one line");
+      return Result.Failure<Order>(new Error("InvalidOrder", "Can't create Order without lines | Order must contain at least one line"));
     }
 
     var duplicateGroup = linesList
@@ -99,16 +60,49 @@ public class Order
 
     if (duplicateGroup is not null)
     {
-      throw new InvalidOrderException($"Can't create Order with duplicate MenuItemId | Duplicate MenuItemId: {duplicateGroup.Key}");
+      return Result.Failure<Order>(new Error("InvalidOrder", $"Can't create Order with duplicate MenuItemId | Duplicate MenuItemId: {duplicateGroup.Key}"));
     }
 
     Currency firstCurrency = linesList[0].UnitPrice.Currency;
     bool hasMismatchedCurrency = linesList.Any(line => line.UnitPrice.Currency != firstCurrency);
     if (hasMismatchedCurrency)
     {
-      throw new InvalidOrderException($"Can't create Order with lines having different currencies | Expected Currency: {firstCurrency}");
+      return Result.Failure<Order>(new Error("InvalidOrder", $"Can't create Order with lines having different currencies | Expected Currency: {firstCurrency}"));
     }
 
-    _lines.AddRange(linesList);
+    return Result.Success(new Order(id, studentId, pickupWindow, linesList));
+  }
+
+  public Result Cancel()
+  {
+    if (Status != OrderStatus.Placed)
+    {
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't cancel Order when status is {Status} | Transition is only allowed from {OrderStatus.Placed}"));
+    }
+
+    Status = OrderStatus.Cancelled;
+    return Result.Success();
+  }
+
+  public Result MarkPickedUp()
+  {
+    if (Status != OrderStatus.Placed)
+    {
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as PickedUp when status is {Status} | Transition is only allowed from {OrderStatus.Placed}"));
+    }
+
+    Status = OrderStatus.PickedUp;
+    return Result.Success();
+  }
+
+  public Result MarkNoShow()
+  {
+    if (Status != OrderStatus.Placed)
+    {
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as NoShow when status is {Status} | Transition is only allowed from {OrderStatus.Placed}"));
+    }
+
+    Status = OrderStatus.NoShow;
+    return Result.Success();
   }
 }

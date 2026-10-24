@@ -25,21 +25,18 @@ public class UpdateDailyMenuEndpoint
       return TypedResults.NotFound();
     }
 
-    try
+    var dateToSet = request.MenuDate != default ? request.MenuDate : request.Date;
+    var result = dailyMenu.SetMenuDate(dateToSet);
+    if (result.IsFailure)
     {
-      var dateToSet = request.MenuDate != default ? request.MenuDate : request.Date;
-      dailyMenu.SetMenuDate(dateToSet);
-
-      repo.Update(dailyMenu);
-      logger.LogInformation("Successfully updated DailyMenu with ID {Id}", id);
-
-      var response = new UpdateDailyMenuResponse(dailyMenu.Id, dailyMenu.MenuDate, dailyMenu.MenuItemIds);
-      return TypedResults.Ok(response);
+      logger.LogWarning("Failed to update DailyMenu with ID {Id} due to validation error: {Message}", id, result.Error!.Message);
+      return TypedResults.BadRequest(result.Error!.Message);
     }
-    catch (Exception ex)
-    {
-      logger.LogWarning("Failed to update DailyMenu with ID {Id} due to validation error: {Message}", id, ex.Message);
-      return TypedResults.BadRequest(ex.Message);
-    }
+
+    repo.Update(dailyMenu);
+    logger.LogInformation("Successfully updated DailyMenu with ID {Id}", id);
+
+    var response = new UpdateDailyMenuResponse(dailyMenu.Id, dailyMenu.MenuDate, dailyMenu.MenuItemIds);
+    return TypedResults.Ok(response);
   }
 }

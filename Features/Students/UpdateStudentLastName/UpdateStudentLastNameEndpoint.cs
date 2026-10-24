@@ -25,18 +25,16 @@ public class UpdateStudentLastNameEndpoint
       return TypedResults.NotFound();
     }
 
-    try
-    {
-      student.SetLastName(request.LastName);
-      repo.Update(student);
-      logger.LogInformation("Successfully updated LastName for Student with ID {Id}", id);
-      var response = new UpdateStudentLastNameResponse(student.Id, student.LastName);
-      return TypedResults.Ok(response);
-    }
-    catch (Exception ex)
+    var result = student.SetLastName(request.LastName);
+    if (result.IsFailure)
     {
       logger.LogWarning("Failed to update LastName for Student with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(ex.Message);
+      return TypedResults.BadRequest(result.Error!.Message);
     }
+
+    repo.Update(student);
+    logger.LogInformation("Successfully updated LastName for Student with ID {Id}", id);
+    var response = new UpdateStudentLastNameResponse(student.Id, student.LastName);
+    return TypedResults.Ok(response);
   }
 }

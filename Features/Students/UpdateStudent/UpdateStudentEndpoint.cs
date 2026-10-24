@@ -25,20 +25,30 @@ public class UpdateStudentEndpoint
       return TypedResults.NotFound();
     }
 
-    try
-    {
-      student.SetFirstName(request.FirstName);
-      student.SetLastName(request.LastName);
-      student.SetPhoneNumber(request.PhoneNumber);
-      repo.Update(student);
-      logger.LogInformation("Successfully updated Student with ID {Id}", id);
-      var response = new UpdateStudentResponse(student.Id, student.FirstName, student.LastName, student.PhoneNumber);
-      return TypedResults.Ok(response);
-    }
-    catch (Exception ex)
+    var fnResult = student.SetFirstName(request.FirstName);
+    if (fnResult.IsFailure)
     {
       logger.LogWarning("Failed to update Student with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(ex.Message);
+      return TypedResults.BadRequest(fnResult.Error!.Message);
     }
+
+    var lnResult = student.SetLastName(request.LastName);
+    if (lnResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update Student with ID {Id} due to validation error", id);
+      return TypedResults.BadRequest(lnResult.Error!.Message);
+    }
+
+    var pnResult = student.SetPhoneNumber(request.PhoneNumber);
+    if (pnResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update Student with ID {Id} due to validation error", id);
+      return TypedResults.BadRequest(pnResult.Error!.Message);
+    }
+
+    repo.Update(student);
+    logger.LogInformation("Successfully updated Student with ID {Id}", id);
+    var response = new UpdateStudentResponse(student.Id, student.FirstName, student.LastName, student.PhoneNumber);
+    return TypedResults.Ok(response);
   }
 }

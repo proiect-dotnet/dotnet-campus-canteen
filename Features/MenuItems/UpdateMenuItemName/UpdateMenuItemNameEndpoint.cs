@@ -25,18 +25,16 @@ public class UpdateMenuItemNameEndpoint
       return TypedResults.NotFound();
     }
 
-    try
-    {
-      item.SetName(request.Name);
-      repo.Update(item);
-      logger.LogInformation("Successfully updated Name for MenuItem with ID {Id}", id);
-      var response = new UpdateMenuItemNameResponse(item.Id, item.Name);
-      return TypedResults.Ok(response);
-    }
-    catch (Exception ex)
+    var result = item.SetName(request.Name);
+    if (result.IsFailure)
     {
       logger.LogWarning("Failed to update Name for MenuItem with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(ex.Message);
+      return TypedResults.BadRequest(result.Error!.Message);
     }
+
+    repo.Update(item);
+    logger.LogInformation("Successfully updated Name for MenuItem with ID {Id}", id);
+    var response = new UpdateMenuItemNameResponse(item.Id, item.Name);
+    return TypedResults.Ok(response);
   }
 }
