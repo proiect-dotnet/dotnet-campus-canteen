@@ -10,7 +10,7 @@ public class UpdateDailyMenuEndpoint
     group.MapPut("/{id:guid}", Handle);
   }
 
-  private static Results<Ok<UpdateDailyMenuResponse>, NotFound, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<UpdateDailyMenuResponse>, NotFound, BadRequest<string>>> Handle(
       Guid id,
       UpdateDailyMenuRequest request,
       IDailyMenuRepository repo,
@@ -18,7 +18,7 @@ public class UpdateDailyMenuEndpoint
       )
   {
     logger.LogInformation("Updating DailyMenu with ID {Id}", id);
-    var dailyMenu = repo.GetById(id);
+    var dailyMenu = await repo.GetByIdAsync(id);
     if (dailyMenu is null)
     {
       logger.LogWarning("DailyMenu with ID {Id} not found", id);
@@ -33,7 +33,7 @@ public class UpdateDailyMenuEndpoint
       return TypedResults.BadRequest(result.Error!.Message);
     }
 
-    repo.Update(dailyMenu);
+    await repo.UpdateAsync(dailyMenu);
     logger.LogInformation("Successfully updated DailyMenu with ID {Id}", id);
 
     var response = new UpdateDailyMenuResponse(dailyMenu.Id, dailyMenu.MenuDate, dailyMenu.MenuItemIds);

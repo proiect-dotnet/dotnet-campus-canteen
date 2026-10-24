@@ -10,14 +10,14 @@ public class GetMenuItemByIdEndpoint
     group.MapGet("/{id:guid}", Handle);
   }
 
-  private static Results<Ok<GetMenuItemByIdResponse>, NotFound> Handle(
+  private static async Task<Results<Ok<GetMenuItemByIdResponse>, NotFound>> Handle(
       Guid id,
       IMenuItemRepository repo,
       ILogger<GetMenuItemByIdEndpoint> logger
       )
   {
     logger.LogInformation("Fetching MenuItem with ID {Id}", id);
-    var item = repo.GetById(id);
+    var item = await repo.GetByIdAsync(id);
     if (item is null)
     {
       logger.LogWarning("MenuItem with ID {Id} not found", id);

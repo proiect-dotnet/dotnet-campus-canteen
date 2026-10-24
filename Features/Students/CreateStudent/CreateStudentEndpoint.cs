@@ -10,7 +10,7 @@ public class CreateStudentEndpoint
     group.MapPost("/", Handle);
   }
 
-  private static Results<Created<CreateStudentResponse>, BadRequest<string>> Handle(
+  private static async Task<Results<Created<CreateStudentResponse>, BadRequest<string>>> Handle(
       CreateStudentRequest request,
       IStudentRepository repo,
       ILogger<CreateStudentEndpoint> logger
@@ -26,7 +26,7 @@ public class CreateStudentEndpoint
     }
 
     var student = result.Value;
-    repo.Add(student);
+    await repo.AddAsync(student);
     logger.LogInformation("Successfully created Student with ID {Id} and Name {FirstName} {LastName}", student.Id, student.FirstName, student.LastName);
     var response = new CreateStudentResponse(newId);
     return TypedResults.Created($"/api/v1/student/{newId}", response);

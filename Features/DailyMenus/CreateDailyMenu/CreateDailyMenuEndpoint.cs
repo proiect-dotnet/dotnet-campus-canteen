@@ -10,7 +10,7 @@ public class CreateDailyMenuEndpoint
     group.MapPost("/", Handle);
   }
 
-  private static Results<Created<CreateDailyMenuResponse>, BadRequest<string>> Handle(
+  private static async Task<Results<Created<CreateDailyMenuResponse>, BadRequest<string>>> Handle(
       CreateDailyMenuRequest request,
       IDailyMenuRepository repo,
       ILogger<CreateDailyMenuEndpoint> logger
@@ -26,7 +26,7 @@ public class CreateDailyMenuEndpoint
     }
 
     var dailyMenu = result.Value;
-    repo.Add(dailyMenu);
+    await repo.AddAsync(dailyMenu);
     logger.LogInformation("Successfully created and saved Daily Menu");
 
     var response = new CreateDailyMenuResponse(newId);

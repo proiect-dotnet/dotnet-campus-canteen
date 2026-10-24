@@ -10,14 +10,14 @@ public class GetStudentByIdEndpoint
     group.MapGet("/{id:guid}", Handle);
   }
 
-  private static Results<Ok<GetStudentByIdResponse>, NotFound> Handle(
+  private static async Task<Results<Ok<GetStudentByIdResponse>, NotFound>> Handle(
       Guid id,
       IStudentRepository repo,
       ILogger<GetStudentByIdEndpoint> logger
       )
   {
     logger.LogInformation("Fetching Student with ID {Id}", id);
-    var student = repo.GetById(id);
+    var student = await repo.GetByIdAsync(id);
     if (student is null)
     {
       logger.LogWarning("Student with ID {Id} not found", id);

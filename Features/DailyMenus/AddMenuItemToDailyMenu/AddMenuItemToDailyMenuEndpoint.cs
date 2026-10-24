@@ -11,7 +11,7 @@ public class AddMenuItemToDailyMenuEndpoint
     group.MapPost("/{id:guid}/menuitems", Handle);
   }
 
-  private static Results<Ok<AddMenuItemToDailyMenuResponse>, NotFound<string>, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<AddMenuItemToDailyMenuResponse>, NotFound<string>, BadRequest<string>>> Handle(
       Guid id,
       AddMenuItemToDailyMenuRequest request,
       IDailyMenuRepository dailyMenuRepo,
@@ -21,14 +21,14 @@ public class AddMenuItemToDailyMenuEndpoint
   {
     logger.LogInformation("Adding MenuItem {MenuItemId} to DailyMenu {DailyMenuId}", request.MenuItemId, id);
 
-    var dailyMenu = dailyMenuRepo.GetById(id);
+    var dailyMenu = await dailyMenuRepo.GetByIdAsync(id);
     if (dailyMenu is null)
     {
       logger.LogWarning("DailyMenu with ID {Id} not found", id);
       return TypedResults.NotFound($"DailyMenu with ID {id} not found");
     }
 
-    var menuItem = menuItemRepo.GetById(request.MenuItemId);
+    var menuItem = await menuItemRepo.GetByIdAsync(request.MenuItemId);
     if (menuItem is null)
     {
       logger.LogWarning("MenuItem with ID {Id} not found", request.MenuItemId);
@@ -42,7 +42,7 @@ public class AddMenuItemToDailyMenuEndpoint
       return TypedResults.BadRequest(addResult.Error!.Message);
     }
 
-    dailyMenuRepo.Update(dailyMenu);
+    await dailyMenuRepo.UpdateAsync(dailyMenu);
     logger.LogInformation("Successfully added MenuItem {MenuItemId} to DailyMenu {DailyMenuId}", request.MenuItemId, id);
     var response = new AddMenuItemToDailyMenuResponse(id, request.MenuItemId);
     return TypedResults.Ok(response);

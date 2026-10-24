@@ -11,7 +11,7 @@ public class DeleteMenuItemEndpoint
     group.MapDelete("/{id:guid}", Handle);
   }
 
-  private static Results<NoContent, NotFound> Handle(
+  private static async Task<Results<NoContent, NotFound>> Handle(
       Guid id,
       IMenuItemRepository menuItemRepo,
       IDailyMenuRepository dailyMenuRepo,
@@ -19,7 +19,7 @@ public class DeleteMenuItemEndpoint
       )
   {
     logger.LogInformation("Deleting MenuItem with ID {Id}", id);
-    var deleted = menuItemRepo.Delete(id);
+    var deleted = await menuItemRepo.DeleteAsync(id);
     if (!deleted)
     {
       logger.LogWarning("MenuItem with ID {Id} not found", id);
@@ -27,13 +27,13 @@ public class DeleteMenuItemEndpoint
     }
 
     // Cascade: remove this menu item from all daily menus that reference it
-    var dailyMenus = dailyMenuRepo.GetAll();
+    var dailyMenus = await dailyMenuRepo.GetAllAsync();
     foreach (var dailyMenu in dailyMenus)
     {
       var removeResult = dailyMenu.RemoveMenuItem(id);
       if (removeResult.IsSuccess)
       {
-        dailyMenuRepo.Update(dailyMenu);
+        await dailyMenuRepo.UpdateAsync(dailyMenu);
         logger.LogInformation("Removed deleted MenuItem {MenuItemId} from DailyMenu {DailyMenuId}", id, dailyMenu.Id);
       }
     }

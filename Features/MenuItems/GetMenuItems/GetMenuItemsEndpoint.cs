@@ -10,13 +10,13 @@ public class GetMenuItemsEndpoint
     group.MapGet("/", Handle);
   }
 
-  private static Ok<List<GetMenuItemsResponse>> Handle(
+  private static async Task<Ok<List<GetMenuItemsResponse>>> Handle(
       IMenuItemRepository repo,
       ILogger<GetMenuItemsEndpoint> logger
       )
   {
     logger.LogInformation("Fetching all MenuItems");
-    var items = repo.GetAll();
+    var items = await repo.GetAllAsync();
     var response = items.Select(MapToResponse).ToList();
     return TypedResults.Ok(response);
   }

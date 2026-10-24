@@ -10,7 +10,7 @@ public class RemoveOrderFromStudentEndpoint
     group.MapDelete("/{id:guid}/orders/{orderId:guid}", Handle);
   }
 
-  private static Results<NoContent, NotFound<string>> Handle(
+  private static async Task<Results<NoContent, NotFound<string>>> Handle(
       Guid id,
       Guid orderId,
       IStudentRepository repo,
@@ -19,7 +19,7 @@ public class RemoveOrderFromStudentEndpoint
   {
     logger.LogInformation("Removing Order {OrderId} from Student {StudentId}", orderId, id);
 
-    var student = repo.GetById(id);
+    var student = await repo.GetByIdAsync(id);
     if (student is null)
     {
       logger.LogWarning("Student with ID {Id} not found", id);
@@ -33,7 +33,7 @@ public class RemoveOrderFromStudentEndpoint
       return TypedResults.NotFound($"Order {orderId} not found in Student {id}");
     }
 
-    repo.Update(student);
+    await repo.UpdateAsync(student);
     logger.LogInformation("Successfully removed Order {OrderId} from Student {StudentId}", orderId, id);
     return TypedResults.NoContent();
   }

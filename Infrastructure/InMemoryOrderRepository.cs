@@ -7,38 +7,40 @@ public class InMemoryOrderRepository : IOrderRepository
 {
   private readonly ConcurrentDictionary<Guid, Order> _store = new();
 
-  public void Add(Order order)
+  public Task AddAsync(Order order)
   {
     if (!_store.TryAdd(order.Id, order))
     {
       throw new InvalidOperationException($"Order with ID {order.Id} already exists");
     }
+
+    return Task.CompletedTask;
   }
 
-  public bool Delete(Guid id)
+  public Task<bool> DeleteAsync(Guid id)
   {
-    return _store.TryRemove(id, out _);
+    return Task.FromResult(_store.TryRemove(id, out _));
   }
 
-  public IReadOnlyList<Order> GetAll()
+  public Task<IReadOnlyList<Order>> GetAllAsync()
   {
-    return _store.Values.ToList().AsReadOnly();
+    return Task.FromResult<IReadOnlyList<Order>>(_store.Values.ToList().AsReadOnly());
   }
 
-  public Order? GetById(Guid id)
+  public Task<Order?> GetByIdAsync(Guid id)
   {
     _store.TryGetValue(id, out var order);
-    return order;
+    return Task.FromResult(order);
   }
 
-  public bool Update(Order order)
+  public Task<bool> UpdateAsync(Order order)
   {
     if (!_store.ContainsKey(order.Id))
     {
-      return false;
+      return Task.FromResult(false);
     }
 
     _store[order.Id] = order;
-    return true;
+    return Task.FromResult(true);
   }
 }

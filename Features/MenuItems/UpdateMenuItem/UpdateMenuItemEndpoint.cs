@@ -10,7 +10,7 @@ public class UpdateMenuItemEndpoint
     group.MapPut("/{id:guid}", Handle);
   }
 
-  private static Results<Ok<UpdateMenuItemResponse>, NotFound, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<UpdateMenuItemResponse>, NotFound, BadRequest<string>>> Handle(
       Guid id,
       UpdateMenuItemRequest request,
       IMenuItemRepository repo,
@@ -18,7 +18,7 @@ public class UpdateMenuItemEndpoint
       )
   {
     logger.LogInformation("Updating MenuItem with ID {Id}", id);
-    var item = repo.GetById(id);
+    var item = await repo.GetByIdAsync(id);
     if (item is null)
     {
       logger.LogWarning("MenuItem with ID {Id} not found", id);
@@ -41,7 +41,7 @@ public class UpdateMenuItemEndpoint
       return TypedResults.BadRequest(updateResult.Error!.Message);
     }
 
-    repo.Update(item);
+    await repo.UpdateAsync(item);
     logger.LogInformation("Successfully updated MenuItem with ID {Id}", id);
 
     var response = new UpdateMenuItemResponse(

@@ -10,7 +10,7 @@ public class CreateMenuItemEndpoint
     group.MapPost("/", Handle);
   }
 
-  private static Results<Created<CreateMenuItemResponse>, BadRequest<string>> Handle(
+  private static async Task<Results<Created<CreateMenuItemResponse>, BadRequest<string>>> Handle(
       CreateMenuItemRequest request,
       IMenuItemRepository repo,
       ILogger<CreateMenuItemEndpoint> logger
@@ -27,7 +27,7 @@ public class CreateMenuItemEndpoint
     }
 
     var menuItem = menuItemResult.Value;
-    repo.Add(menuItem);
+    await repo.AddAsync(menuItem);
     logger.LogInformation("Successfully created MenuItem with ID {Id} and Name {Name}", menuItem.Id, menuItem.Name);
     var response = new CreateMenuItemResponse(newId);
     return TypedResults.Created($"/api/v1/menuitem/{newId}", response);

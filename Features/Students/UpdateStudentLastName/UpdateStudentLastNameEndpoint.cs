@@ -10,7 +10,7 @@ public class UpdateStudentLastNameEndpoint
     group.MapPatch("/{id:guid}/lastname", Handle);
   }
 
-  private static Results<Ok<UpdateStudentLastNameResponse>, NotFound, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<UpdateStudentLastNameResponse>, NotFound, BadRequest<string>>> Handle(
       Guid id,
       UpdateStudentLastNameRequest request,
       IStudentRepository repo,
@@ -18,7 +18,7 @@ public class UpdateStudentLastNameEndpoint
       )
   {
     logger.LogInformation("Updating LastName for Student with ID {Id}", id);
-    var student = repo.GetById(id);
+    var student = await repo.GetByIdAsync(id);
     if (student is null)
     {
       logger.LogWarning("Student with ID {Id} not found", id);
@@ -32,7 +32,7 @@ public class UpdateStudentLastNameEndpoint
       return TypedResults.BadRequest(result.Error!.Message);
     }
 
-    repo.Update(student);
+    await repo.UpdateAsync(student);
     logger.LogInformation("Successfully updated LastName for Student with ID {Id}", id);
     var response = new UpdateStudentLastNameResponse(student.Id, student.LastName);
     return TypedResults.Ok(response);

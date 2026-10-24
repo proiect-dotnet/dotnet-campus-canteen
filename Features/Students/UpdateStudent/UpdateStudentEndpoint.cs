@@ -10,7 +10,7 @@ public class UpdateStudentEndpoint
     group.MapPut("/{id:guid}", Handle);
   }
 
-  private static Results<Ok<UpdateStudentResponse>, NotFound, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<UpdateStudentResponse>, NotFound, BadRequest<string>>> Handle(
       Guid id,
       UpdateStudentRequest request,
       IStudentRepository repo,
@@ -18,7 +18,7 @@ public class UpdateStudentEndpoint
       )
   {
     logger.LogInformation("Updating Student with ID {Id}", id);
-    var student = repo.GetById(id);
+    var student = await repo.GetByIdAsync(id);
     if (student is null)
     {
       logger.LogWarning("Student with ID {Id} not found", id);
@@ -46,7 +46,7 @@ public class UpdateStudentEndpoint
       return TypedResults.BadRequest(pnResult.Error!.Message);
     }
 
-    repo.Update(student);
+    await repo.UpdateAsync(student);
     logger.LogInformation("Successfully updated Student with ID {Id}", id);
     var response = new UpdateStudentResponse(student.Id, student.FirstName, student.LastName, student.PhoneNumber);
     return TypedResults.Ok(response);

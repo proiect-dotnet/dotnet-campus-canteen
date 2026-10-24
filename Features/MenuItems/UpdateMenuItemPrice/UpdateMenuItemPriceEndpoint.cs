@@ -10,7 +10,7 @@ public class UpdateMenuItemPriceEndpoint
     group.MapPatch("/{id:guid}/price", Handle);
   }
 
-  private static Results<Ok<UpdateMenuItemPriceResponse>, NotFound, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<UpdateMenuItemPriceResponse>, NotFound, BadRequest<string>>> Handle(
       Guid id,
       UpdateMenuItemPriceRequest request,
       IMenuItemRepository repo,
@@ -18,7 +18,7 @@ public class UpdateMenuItemPriceEndpoint
       )
   {
     logger.LogInformation("Updating Price for MenuItem with ID {Id}", id);
-    var item = repo.GetById(id);
+    var item = await repo.GetByIdAsync(id);
     if (item is null)
     {
       logger.LogWarning("MenuItem with ID {Id} not found", id);
@@ -33,7 +33,7 @@ public class UpdateMenuItemPriceEndpoint
       return TypedResults.BadRequest(result.Error!.Message);
     }
 
-    repo.Update(item);
+    await repo.UpdateAsync(item);
     logger.LogInformation("Successfully updated Price for MenuItem with ID {Id}", id);
     var response = new UpdateMenuItemPriceResponse(item.Id, item.Price.Value, item.Price.Currency);
     return TypedResults.Ok(response);

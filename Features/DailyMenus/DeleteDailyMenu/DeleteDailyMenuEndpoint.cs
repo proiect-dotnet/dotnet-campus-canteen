@@ -10,14 +10,14 @@ public class DeleteDailyMenuEndpoint
     group.MapDelete("/{id:guid}", Handle);
   }
 
-  private static Results<NoContent, NotFound> Handle(
+  private static async Task<Results<NoContent, NotFound>> Handle(
       Guid id,
       IDailyMenuRepository repo,
       ILogger<DeleteDailyMenuEndpoint> logger
       )
   {
     logger.LogInformation("Deleting DailyMenu with ID {Id}", id);
-    var deleted = repo.Delete(id);
+    var deleted = await repo.DeleteAsync(id);
     if (!deleted)
     {
       logger.LogWarning("DailyMenu with ID {Id} not found", id);

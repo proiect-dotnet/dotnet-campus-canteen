@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using dotnet_campus_canteen.Domain.MenuItems;
 
 namespace dotnet_campus_canteen.Infrastructure;
@@ -6,38 +6,41 @@ namespace dotnet_campus_canteen.Infrastructure;
 public class InMemoryMenuItemRepository : IMenuItemRepository
 {
   private readonly ConcurrentDictionary<Guid, MenuItem> _store = new();
-  public void Add(MenuItem item)
+
+  public Task AddAsync(MenuItem item)
   {
     if (!_store.TryAdd(item.Id, item))
     {
       throw new InvalidOperationException($"MenuItem with ID {item.Id} already exists");
     }
+
+    return Task.CompletedTask;
   }
 
-  public bool Delete(Guid id)
+  public Task<bool> DeleteAsync(Guid id)
   {
-    return _store.TryRemove(id, out _);
+    return Task.FromResult(_store.TryRemove(id, out _));
   }
 
-  public IReadOnlyList<MenuItem> GetAll()
+  public Task<IReadOnlyList<MenuItem>> GetAllAsync()
   {
-    return _store.Values.ToList().AsReadOnly();
+    return Task.FromResult<IReadOnlyList<MenuItem>>(_store.Values.ToList().AsReadOnly());
   }
 
-  public MenuItem? GetById(Guid id)
+  public Task<MenuItem?> GetByIdAsync(Guid id)
   {
     _store.TryGetValue(id, out var item);
-    return item;
+    return Task.FromResult(item);
   }
 
-  public bool Update(MenuItem item)
+  public Task<bool> UpdateAsync(MenuItem item)
   {
     if (!_store.ContainsKey(item.Id))
     {
-      return false;
+      return Task.FromResult(false);
     }
 
     _store[item.Id] = item;
-    return true;
+    return Task.FromResult(true);
   }
 }

@@ -10,7 +10,7 @@ public class UpdateStudentPhoneNumberEndpoint
     group.MapPatch("/{id:guid}/phonenumber", Handle);
   }
 
-  private static Results<Ok<UpdateStudentPhoneNumberResponse>, NotFound, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<UpdateStudentPhoneNumberResponse>, NotFound, BadRequest<string>>> Handle(
       Guid id,
       UpdateStudentPhoneNumberRequest request,
       IStudentRepository repo,
@@ -18,7 +18,7 @@ public class UpdateStudentPhoneNumberEndpoint
       )
   {
     logger.LogInformation("Updating PhoneNumber for Student with ID {Id}", id);
-    var student = repo.GetById(id);
+    var student = await repo.GetByIdAsync(id);
     if (student is null)
     {
       logger.LogWarning("Student with ID {Id} not found", id);
@@ -32,7 +32,7 @@ public class UpdateStudentPhoneNumberEndpoint
       return TypedResults.BadRequest(result.Error!.Message);
     }
 
-    repo.Update(student);
+    await repo.UpdateAsync(student);
     logger.LogInformation("Successfully updated PhoneNumber for Student with ID {Id}", id);
     var response = new UpdateStudentPhoneNumberResponse(student.Id, student.PhoneNumber);
     return TypedResults.Ok(response);

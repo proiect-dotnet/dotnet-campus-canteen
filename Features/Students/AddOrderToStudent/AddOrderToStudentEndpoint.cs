@@ -10,7 +10,7 @@ public class AddOrderToStudentEndpoint
     group.MapPost("/{id:guid}/orders", Handle);
   }
 
-  private static Results<Ok<AddOrderToStudentResponse>, NotFound<string>, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<AddOrderToStudentResponse>, NotFound<string>, BadRequest<string>>> Handle(
       Guid id,
       AddOrderToStudentRequest request,
       IStudentRepository repo,
@@ -19,7 +19,7 @@ public class AddOrderToStudentEndpoint
   {
     logger.LogInformation("Adding Order {OrderId} to Student {StudentId}", request.OrderId, id);
 
-    var student = repo.GetById(id);
+    var student = await repo.GetByIdAsync(id);
     if (student is null)
     {
       logger.LogWarning("Student with ID {Id} not found", id);
@@ -33,7 +33,7 @@ public class AddOrderToStudentEndpoint
       return TypedResults.BadRequest($"Order {request.OrderId} is already in Student {id}");
     }
 
-    repo.Update(student);
+    await repo.UpdateAsync(student);
     logger.LogInformation("Successfully added Order {OrderId} to Student {StudentId}", request.OrderId, id);
     var response = new AddOrderToStudentResponse(id, request.OrderId);
     return TypedResults.Ok(response);

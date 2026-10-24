@@ -10,13 +10,13 @@ public class GetStudentsEndpoint
     group.MapGet("/", Handle);
   }
 
-  private static Ok<List<GetStudentsResponse>> Handle(
+  private static async Task<Ok<List<GetStudentsResponse>>> Handle(
       IStudentRepository repo,
       ILogger<GetStudentsEndpoint> logger
       )
   {
     logger.LogInformation("Fetching all Students");
-    var students = repo.GetAll();
+    var students = await repo.GetAllAsync();
     var response = students.Select(s => new GetStudentsResponse(s.Id, s.FirstName, s.LastName, s.PhoneNumber, s.OrderHistory.ToList())).ToList();
     return TypedResults.Ok(response);
   }
