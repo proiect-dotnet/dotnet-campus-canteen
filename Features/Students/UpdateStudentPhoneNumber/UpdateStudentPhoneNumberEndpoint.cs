@@ -32,7 +32,13 @@ public class UpdateStudentPhoneNumberEndpoint
       return TypedResults.BadRequest(result.Error!.Message);
     }
 
-    await repo.UpdateAsync(student);
+    var updateRepoResult = await repo.UpdateAsync(student);
+    if (updateRepoResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update PhoneNumber for Student with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);
+      return TypedResults.BadRequest(updateRepoResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully updated PhoneNumber for Student with ID {Id}", id);
     var response = new UpdateStudentPhoneNumberResponse(student.Id, student.PhoneNumber);
     return TypedResults.Ok(response);

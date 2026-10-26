@@ -33,7 +33,13 @@ public class UpdateMenuItemPriceEndpoint
       return TypedResults.BadRequest(result.Error!.Message);
     }
 
-    await repo.UpdateAsync(item);
+    var updateRepoResult = await repo.UpdateAsync(item);
+    if (updateRepoResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update Price for MenuItem with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);
+      return TypedResults.BadRequest(updateRepoResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully updated Price for MenuItem with ID {Id}", id);
     var response = new UpdateMenuItemPriceResponse(item.Id, item.Price.Value, item.Price.Currency);
     return TypedResults.Ok(response);

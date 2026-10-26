@@ -71,7 +71,13 @@ public class CreateOrderEndpoint
     }
 
     var order = orderResult.Value;
-    await orderRepo.AddAsync(order);
+    var addResult = await orderRepo.AddAsync(order);
+    if (addResult.IsFailure)
+    {
+      logger.LogWarning("Failed to create Order with ID {OrderId}: {Message}", order.Id, addResult.Error!.Message);
+      return TypedResults.BadRequest(addResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully created Order with ID {OrderId}", order.Id);
 
     var response = MapToResponse(order);

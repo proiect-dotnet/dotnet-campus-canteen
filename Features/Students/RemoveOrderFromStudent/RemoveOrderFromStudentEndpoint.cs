@@ -33,7 +33,13 @@ public class RemoveOrderFromStudentEndpoint
       return TypedResults.NotFound($"Order {orderId} not found in Student {id}");
     }
 
-    await repo.UpdateAsync(student);
+    var updateRepoResult = await repo.UpdateAsync(student);
+    if (updateRepoResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update Student with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);
+      return TypedResults.NotFound(updateRepoResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully removed Order {OrderId} from Student {StudentId}", orderId, id);
     return TypedResults.NoContent();
   }

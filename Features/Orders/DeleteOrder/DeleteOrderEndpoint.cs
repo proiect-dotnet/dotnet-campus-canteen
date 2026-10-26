@@ -17,8 +17,8 @@ public class DeleteOrderEndpoint
       )
   {
     logger.LogInformation("Deleting Order with ID {Id}", id);
-    var deleted = await repo.DeleteAsync(id);
-    if (!deleted)
+    var deleteResult = await repo.DeleteAsync(id);
+    if (deleteResult.IsFailure)
     {
       logger.LogWarning("Order with ID {Id} not found", id);
       return TypedResults.NotFound();

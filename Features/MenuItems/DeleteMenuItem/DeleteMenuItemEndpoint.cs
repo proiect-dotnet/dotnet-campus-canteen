@@ -19,8 +19,8 @@ public class DeleteMenuItemEndpoint
       )
   {
     logger.LogInformation("Deleting MenuItem with ID {Id}", id);
-    var deleted = await menuItemRepo.DeleteAsync(id);
-    if (!deleted)
+    var deleteResult = await menuItemRepo.DeleteAsync(id);
+    if (deleteResult.IsFailure)
     {
       logger.LogWarning("MenuItem with ID {Id} not found", id);
       return TypedResults.NotFound();

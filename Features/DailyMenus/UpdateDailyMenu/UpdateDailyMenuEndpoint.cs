@@ -33,7 +33,13 @@ public class UpdateDailyMenuEndpoint
       return TypedResults.BadRequest(result.Error!.Message);
     }
 
-    await repo.UpdateAsync(dailyMenu);
+    var updateRepoResult = await repo.UpdateAsync(dailyMenu);
+    if (updateRepoResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update DailyMenu with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);
+      return TypedResults.BadRequest(updateRepoResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully updated DailyMenu with ID {Id}", id);
 
     var response = new UpdateDailyMenuResponse(dailyMenu.Id, dailyMenu.MenuDate, dailyMenu.MenuItemIds);

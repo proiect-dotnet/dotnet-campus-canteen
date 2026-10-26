@@ -26,7 +26,13 @@ public class CreateStudentEndpoint
     }
 
     var student = result.Value;
-    await repo.AddAsync(student);
+    var addResult = await repo.AddAsync(student);
+    if (addResult.IsFailure)
+    {
+      logger.LogWarning("Failed to create Student with Name {FirstName} {LastName}: {Message}", request.FirstName, request.LastName, addResult.Error!.Message);
+      return TypedResults.BadRequest(addResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully created Student with ID {Id} and Name {FirstName} {LastName}", student.Id, student.FirstName, student.LastName);
     var response = new CreateStudentResponse(newId);
     return TypedResults.Created($"/api/v1/student/{newId}", response);

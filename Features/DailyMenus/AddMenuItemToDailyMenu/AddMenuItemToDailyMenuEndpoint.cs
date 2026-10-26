@@ -42,7 +42,13 @@ public class AddMenuItemToDailyMenuEndpoint
       return TypedResults.BadRequest(addResult.Error!.Message);
     }
 
-    await dailyMenuRepo.UpdateAsync(dailyMenu);
+    var updateResult = await dailyMenuRepo.UpdateAsync(dailyMenu);
+    if (updateResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update DailyMenu with ID {Id}: {Message}", id, updateResult.Error!.Message);
+      return TypedResults.BadRequest(updateResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully added MenuItem {MenuItemId} to DailyMenu {DailyMenuId}", request.MenuItemId, id);
     var response = new AddMenuItemToDailyMenuResponse(id, request.MenuItemId);
     return TypedResults.Ok(response);
