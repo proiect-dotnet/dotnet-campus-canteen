@@ -10,7 +10,7 @@ public class UpdateMenuItemImgUrlEndpoint
     group.MapPatch("/{id:guid}/imgurl", Handle);
   }
 
-  private static Results<Ok<UpdateMenuItemImgUrlResponse>, NotFound, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<UpdateMenuItemImgUrlResponse>, NotFound, BadRequest<string>>> Handle(
       Guid id,
       UpdateMenuItemImgUrlRequest request,
       IMenuItemRepository repo,
@@ -18,25 +18,23 @@ public class UpdateMenuItemImgUrlEndpoint
       )
   {
     logger.LogInformation("Updating ImgUrl for MenuItem with ID {Id}", id);
-    var item = repo.GetById(id);
+    var item = await repo.GetByIdAsync(id);
     if (item is null)
     {
       logger.LogWarning("MenuItem with ID {Id} not found", id);
       return TypedResults.NotFound();
     }
 
-    try
-    {
-      item.SetImgUrl(request.ImgUrl);
-      repo.Update(item);
-      logger.LogInformation("Successfully updated ImgUrl for MenuItem with ID {Id}", id);
-      var response = new UpdateMenuItemImgUrlResponse(item.Id, item.ImgUrl);
-      return TypedResults.Ok(response);
-    }
-    catch (Exception ex)
+    var result = item.SetImgUrl(request.ImgUrl);
+    if (result.IsFailure)
     {
       logger.LogWarning("Failed to update ImgUrl for MenuItem with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(ex.Message);
+      return TypedResults.BadRequest(result.Error!.Message);
     }
+
+    await repo.UpdateAsync(item);
+    logger.LogInformation("Successfully updated ImgUrl for MenuItem with ID {Id}", id);
+    var response = new UpdateMenuItemImgUrlResponse(item.Id, item.ImgUrl);
+    return TypedResults.Ok(response);
   }
 }

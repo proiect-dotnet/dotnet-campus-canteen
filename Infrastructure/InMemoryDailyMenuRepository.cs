@@ -4,41 +4,43 @@ using dotnet_campus_canteen.Domain.DailyMenus;
 namespace dotnet_campus_canteen.Infrastructure;
 
 public class InMemoryDailyMenuRepository : IDailyMenuRepository
-
 {
   private readonly ConcurrentDictionary<Guid, DailyMenu> _store = new();
-  public void Add(DailyMenu item)
+
+  public Task AddAsync(DailyMenu item)
   {
     if (!_store.TryAdd(item.Id, item))
     {
       throw new InvalidOperationException($"MenuItem with ID {item.Id} already exists");
     }
+
+    return Task.CompletedTask;
   }
 
-  public bool Delete(Guid id)
+  public Task<bool> DeleteAsync(Guid id)
   {
-    return _store.TryRemove(id, out _);
+    return Task.FromResult(_store.TryRemove(id, out _));
   }
 
-  public IReadOnlyList<DailyMenu> GetAll()
+  public Task<IReadOnlyList<DailyMenu>> GetAllAsync()
   {
-    return _store.Values.ToList().AsReadOnly();
+    return Task.FromResult<IReadOnlyList<DailyMenu>>(_store.Values.ToList().AsReadOnly());
   }
 
-  public DailyMenu? GetById(Guid id)
+  public Task<DailyMenu?> GetByIdAsync(Guid id)
   {
     _store.TryGetValue(id, out var item);
-    return item;
+    return Task.FromResult(item);
   }
 
-  public bool Update(DailyMenu item)
+  public Task<bool> UpdateAsync(DailyMenu item)
   {
     if (!_store.ContainsKey(item.Id))
     {
-      return false;
+      return Task.FromResult(false);
     }
 
     _store[item.Id] = item;
-    return true;
+    return Task.FromResult(true);
   }
 }

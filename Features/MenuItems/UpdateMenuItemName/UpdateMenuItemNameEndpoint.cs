@@ -10,7 +10,7 @@ public class UpdateMenuItemNameEndpoint
     group.MapPatch("/{id:guid}/name", Handle);
   }
 
-  private static Results<Ok<UpdateMenuItemNameResponse>, NotFound, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<UpdateMenuItemNameResponse>, NotFound, BadRequest<string>>> Handle(
       Guid id,
       UpdateMenuItemNameRequest request,
       IMenuItemRepository repo,
@@ -18,25 +18,23 @@ public class UpdateMenuItemNameEndpoint
       )
   {
     logger.LogInformation("Updating Name for MenuItem with ID {Id}", id);
-    var item = repo.GetById(id);
+    var item = await repo.GetByIdAsync(id);
     if (item is null)
     {
       logger.LogWarning("MenuItem with ID {Id} not found", id);
       return TypedResults.NotFound();
     }
 
-    try
-    {
-      item.SetName(request.Name);
-      repo.Update(item);
-      logger.LogInformation("Successfully updated Name for MenuItem with ID {Id}", id);
-      var response = new UpdateMenuItemNameResponse(item.Id, item.Name);
-      return TypedResults.Ok(response);
-    }
-    catch (Exception ex)
+    var result = item.SetName(request.Name);
+    if (result.IsFailure)
     {
       logger.LogWarning("Failed to update Name for MenuItem with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(ex.Message);
+      return TypedResults.BadRequest(result.Error!.Message);
     }
+
+    await repo.UpdateAsync(item);
+    logger.LogInformation("Successfully updated Name for MenuItem with ID {Id}", id);
+    var response = new UpdateMenuItemNameResponse(item.Id, item.Name);
+    return TypedResults.Ok(response);
   }
 }

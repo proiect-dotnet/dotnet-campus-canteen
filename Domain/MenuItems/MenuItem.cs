@@ -1,3 +1,5 @@
+using dotnet_campus_canteen.Domain.Common;
+
 namespace dotnet_campus_canteen.Domain.MenuItems;
 
 public class MenuItem
@@ -12,32 +14,63 @@ public class MenuItem
 
   public string ImgUrl { get; private set; } = string.Empty;
 
-  public MenuItem(Guid id, Price price, string name, string imgUrl = "", string? description = null)
+  private MenuItem(Guid id, Price price, string name, string imgUrl = "", string? description = null)
   {
     Id = id;
-    ValidatePrice(price);
-    ValidateName(name);
-    if (!string.IsNullOrEmpty(imgUrl))
-    {
-      ValidateImgUrl(imgUrl);
-    }
-
     Price = price;
     Name = name;
     ImgUrl = imgUrl;
     Description = description;
   }
 
-  public void SetPrice(Price price)
+  public static Result<MenuItem> Create(Guid id, Price price, string name, string imgUrl = "", string? description = null)
   {
-    ValidatePrice(price);
-    Price = price;
+    var priceValidation = ValidatePrice(price);
+    if (priceValidation.IsFailure)
+    {
+      return Result.Failure<MenuItem>(priceValidation.Error!);
+    }
+
+    var nameValidation = ValidateName(name);
+    if (nameValidation.IsFailure)
+    {
+      return Result.Failure<MenuItem>(nameValidation.Error!);
+    }
+
+    if (!string.IsNullOrEmpty(imgUrl))
+    {
+      var imgValidation = ValidateImgUrl(imgUrl);
+      if (imgValidation.IsFailure)
+      {
+        return Result.Failure<MenuItem>(imgValidation.Error!);
+      }
+    }
+
+    return Result.Success(new MenuItem(id, price, name, imgUrl, description));
   }
 
-  public void SetName(string name)
+  public Result SetPrice(Price price)
   {
-    ValidateName(name);
+    var validation = ValidatePrice(price);
+    if (validation.IsFailure)
+    {
+      return validation;
+    }
+
+    Price = price;
+    return Result.Success();
+  }
+
+  public Result SetName(string name)
+  {
+    var validation = ValidateName(name);
+    if (validation.IsFailure)
+    {
+      return validation;
+    }
+
     Name = name;
+    return Result.Success();
   }
 
   public void SetDescription(string? description)
@@ -45,19 +78,39 @@ public class MenuItem
     Description = description;
   }
 
-  public void SetImgUrl(string imgUrl)
+  public Result SetImgUrl(string imgUrl)
   {
-    ValidateImgUrl(imgUrl);
+    var validation = ValidateImgUrl(imgUrl);
+    if (validation.IsFailure)
+    {
+      return validation;
+    }
+
     ImgUrl = imgUrl;
+    return Result.Success();
   }
 
-  public void Update(string name, Price price, string? description = null, string? imgUrl = null)
+  public Result Update(string name, Price price, string? description = null, string? imgUrl = null)
   {
-    ValidateName(name);
-    ValidatePrice(price);
+    var nameValidation = ValidateName(name);
+    if (nameValidation.IsFailure)
+    {
+      return nameValidation;
+    }
+
+    var priceValidation = ValidatePrice(price);
+    if (priceValidation.IsFailure)
+    {
+      return priceValidation;
+    }
+
     if (!string.IsNullOrEmpty(imgUrl))
     {
-      ValidateImgUrl(imgUrl);
+      var imgValidation = ValidateImgUrl(imgUrl);
+      if (imgValidation.IsFailure)
+      {
+        return imgValidation;
+      }
     }
 
     Name = name;
@@ -70,30 +123,53 @@ public class MenuItem
     {
       ImgUrl = imgUrl;
     }
+
+    return Result.Success();
   }
-  public static void ValidatePrice(Price price)
+  public Result Update(string name, string? description, Price price, string? imgUrl = null)
+  {
+    return Update(name, price, description, imgUrl);
+  }
+
+  public Result UpdateDetails(string name, Price price, string? description = null, string? imgUrl = null)
+  {
+    return Update(name, price, description, imgUrl);
+  }
+
+  public Result UpdateDetails(string name, string? description, Price price, string? imgUrl = null)
+  {
+    return Update(name, price, description, imgUrl);
+  }
+
+  public static Result ValidatePrice(Price price)
   {
     if (price is null || price.Value < 0)
     {
-      throw new InvalidMenuItemPriceException($"Can't set MenuItem.Price to a negative price | Provided Price: {price?.Value} {price?.Currency}");
+      return Result.Failure(new Error("InvalidMenuItemPrice", $"Can't set MenuItem.Price to a negative price | Provided Price: {price?.Value} {price?.Currency}"));
     }
+
+    return Result.Success();
   }
 
-  public static void ValidateName(string name)
+  public static Result ValidateName(string name)
   {
     if (string.IsNullOrWhiteSpace(name))
     {
-      throw new InvalidMenuItemNameException($"Can't set MenuItem.Name to a blank string | Provided Name: {name}");
+      return Result.Failure(new Error("InvalidMenuItemName", $"Can't set MenuItem.Name to a blank string | Provided Name: {name}"));
     }
+
+    return Result.Success();
   }
 
-  public static void ValidateImgUrl(string imgUrl)
+  public static Result ValidateImgUrl(string imgUrl)
   {
     bool isValidUrl = Uri.TryCreate(imgUrl, UriKind.Absolute, out Uri? uriResult)
                       && (uriResult.Scheme == Uri.UriSchemeHttp || uriResult.Scheme == Uri.UriSchemeHttps);
     if (!isValidUrl)
     {
-      throw new InvalidMenuItemImgUrlException($"Can't set MenuItem.ImgUrl to an invalid URL | Provided URL : {imgUrl}");
+      return Result.Failure(new Error("InvalidMenuItemImgUrl", $"Can't set MenuItem.ImgUrl to an invalid URL | Provided URL : {imgUrl}"));
     }
+
+    return Result.Success();
   }
 }

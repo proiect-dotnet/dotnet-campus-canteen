@@ -7,38 +7,40 @@ public class InMemoryStudentRepository : IStudentRepository
 {
   private readonly ConcurrentDictionary<Guid, Student> _store = new();
 
-  public void Add(Student student)
+  public Task AddAsync(Student student)
   {
     if (!_store.TryAdd(student.Id, student))
     {
       throw new InvalidOperationException($"Student with ID {student.Id} already exists");
     }
+
+    return Task.CompletedTask;
   }
 
-  public bool Delete(Guid id)
+  public Task<bool> DeleteAsync(Guid id)
   {
-    return _store.TryRemove(id, out _);
+    return Task.FromResult(_store.TryRemove(id, out _));
   }
 
-  public IReadOnlyList<Student> GetAll()
+  public Task<IReadOnlyList<Student>> GetAllAsync()
   {
-    return _store.Values.ToList().AsReadOnly();
+    return Task.FromResult<IReadOnlyList<Student>>(_store.Values.ToList().AsReadOnly());
   }
 
-  public Student? GetById(Guid id)
+  public Task<Student?> GetByIdAsync(Guid id)
   {
     _store.TryGetValue(id, out var student);
-    return student;
+    return Task.FromResult(student);
   }
 
-  public bool Update(Student student)
+  public Task<bool> UpdateAsync(Student student)
   {
     if (!_store.ContainsKey(student.Id))
     {
-      return false;
+      return Task.FromResult(false);
     }
 
     _store[student.Id] = student;
-    return true;
+    return Task.FromResult(true);
   }
 }

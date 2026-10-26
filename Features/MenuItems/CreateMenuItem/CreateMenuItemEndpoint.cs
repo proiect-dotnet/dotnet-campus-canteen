@@ -10,27 +10,26 @@ public class CreateMenuItemEndpoint
     group.MapPost("/", Handle);
   }
 
-  private static Results<Created<CreateMenuItemResponse>, BadRequest<string>> Handle(
+  private static async Task<Results<Created<CreateMenuItemResponse>, BadRequest<string>>> Handle(
       CreateMenuItemRequest request,
       IMenuItemRepository repo,
       ILogger<CreateMenuItemEndpoint> logger
       )
   {
-    try
-    {
-      logger.LogInformation("Creating new MenuItem with Name: {ItemName} and Price: {Price} {Currency}", request.Name, request.Price, request.Currency);
-      var newId = Guid.NewGuid();
-      var price = new Price(request.Price, request.Currency);
-      var menuItem = new MenuItem(newId, price, request.Name, request.ImgUrl, request.Description);
-      repo.Add(menuItem);
-      logger.LogInformation("Successfully created MenuItem with ID {Id} and Name {Name}", menuItem.Id, menuItem.Name);
-      var response = new CreateMenuItemResponse(newId);
-      return TypedResults.Created($"/api/v1/menuitem/{newId}", response);
-    }
-    catch (Exception ex)
+    logger.LogInformation("Creating new MenuItem with Name: {ItemName} and Price: {Price} {Currency}", request.Name, request.Price, request.Currency);
+    var newId = Guid.NewGuid();
+    var price = new Price(request.Price, request.Currency);
+    var menuItemResult = MenuItem.Create(newId, price, request.Name, request.ImgUrl, request.Description);
+    if (menuItemResult.IsFailure)
     {
       logger.LogWarning("Failed to create MenuItem with Name {name} due to validation error", request.Name);
-      return TypedResults.BadRequest(ex.Message);
+      return TypedResults.BadRequest(menuItemResult.Error!.Message);
     }
+
+    var menuItem = menuItemResult.Value;
+    await repo.AddAsync(menuItem);
+    logger.LogInformation("Successfully created MenuItem with ID {Id} and Name {Name}", menuItem.Id, menuItem.Name);
+    var response = new CreateMenuItemResponse(newId);
+    return TypedResults.Created($"/api/v1/menuitem/{newId}", response);
   }
 }

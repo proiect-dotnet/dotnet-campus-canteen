@@ -10,26 +10,25 @@ public class CreateStudentEndpoint
     group.MapPost("/", Handle);
   }
 
-  private static Results<Created<CreateStudentResponse>, BadRequest<string>> Handle(
+  private static async Task<Results<Created<CreateStudentResponse>, BadRequest<string>>> Handle(
       CreateStudentRequest request,
       IStudentRepository repo,
       ILogger<CreateStudentEndpoint> logger
       )
   {
-    try
-    {
-      logger.LogInformation("Creating new Student with Name: {FirstName} {LastName}", request.FirstName, request.LastName);
-      var newId = Guid.NewGuid();
-      var student = new Student(newId, request.FirstName, request.LastName, request.PhoneNumber);
-      repo.Add(student);
-      logger.LogInformation("Successfully created Student with ID {Id} and Name {FirstName} {LastName}", student.Id, student.FirstName, student.LastName);
-      var response = new CreateStudentResponse(newId);
-      return TypedResults.Created($"/api/v1/student/{newId}", response);
-    }
-    catch (Exception ex)
+    logger.LogInformation("Creating new Student with Name: {FirstName} {LastName}", request.FirstName, request.LastName);
+    var newId = Guid.NewGuid();
+    var result = Student.Create(newId, request.FirstName, request.LastName, request.PhoneNumber);
+    if (result.IsFailure)
     {
       logger.LogWarning("Failed to create Student with Name {FirstName} {LastName} due to validation error", request.FirstName, request.LastName);
-      return TypedResults.BadRequest(ex.Message);
+      return TypedResults.BadRequest(result.Error!.Message);
     }
+
+    var student = result.Value;
+    await repo.AddAsync(student);
+    logger.LogInformation("Successfully created Student with ID {Id} and Name {FirstName} {LastName}", student.Id, student.FirstName, student.LastName);
+    var response = new CreateStudentResponse(newId);
+    return TypedResults.Created($"/api/v1/student/{newId}", response);
   }
 }

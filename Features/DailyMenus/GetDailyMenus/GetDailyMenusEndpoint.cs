@@ -10,13 +10,13 @@ public class GetDailyMenusEndpoint
     group.MapGet("/", Handle);
   }
 
-  private static Ok<List<GetDailyMenusResponse>> Handle(
+  private static async Task<Ok<List<GetDailyMenusResponse>>> Handle(
       IDailyMenuRepository repo,
       ILogger<GetDailyMenusEndpoint> logger
       )
   {
     logger.LogInformation("Fetching all DailyMenus");
-    var items = repo.GetAll();
+    var items = await repo.GetAllAsync();
     var response = items.Select(MapToResponse).ToList();
     return TypedResults.Ok(response);
   }

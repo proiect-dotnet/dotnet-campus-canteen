@@ -10,7 +10,7 @@ public class UpdateMenuItemEndpoint
     group.MapPut("/{id:guid}", Handle);
   }
 
-  private static Results<Ok<UpdateMenuItemResponse>, NotFound, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<UpdateMenuItemResponse>, NotFound, BadRequest<string>>> Handle(
       Guid id,
       UpdateMenuItemRequest request,
       IMenuItemRepository repo,
@@ -18,42 +18,40 @@ public class UpdateMenuItemEndpoint
       )
   {
     logger.LogInformation("Updating MenuItem with ID {Id}", id);
-    var item = repo.GetById(id);
+    var item = await repo.GetByIdAsync(id);
     if (item is null)
     {
       logger.LogWarning("MenuItem with ID {Id} not found", id);
       return TypedResults.NotFound();
     }
 
-    try
+    if (request.Currency.HasValue && !Enum.IsDefined(request.Currency.Value))
     {
-      if (request.Currency.HasValue && !Enum.IsDefined(request.Currency.Value))
-      {
-        throw new ArgumentOutOfRangeException(nameof(request.Currency), "Invalid currency value.");
-      }
-
-      var currency = request.Currency ?? item.Price.Currency;
-      var price = new Price(request.Price, currency);
-
-      item.Update(request.Name, price, request.Description, request.ImgUrl);
-
-      repo.Update(item);
-      logger.LogInformation("Successfully updated MenuItem with ID {Id}", id);
-
-      var response = new UpdateMenuItemResponse(
-          item.Id,
-          item.Price.Value,
-          item.Price.Currency,
-          item.Name,
-          item.ImgUrl,
-          item.Description);
-
-      return TypedResults.Ok(response);
+      logger.LogWarning("Failed to update MenuItem with ID {Id} due to validation error: {Message}", id, "Invalid currency value.");
+      return TypedResults.BadRequest("Invalid currency value.");
     }
-    catch (Exception ex)
+
+    var currency = request.Currency ?? item.Price.Currency;
+    var price = new Price(request.Price, currency);
+
+    var updateResult = item.UpdateDetails(request.Name, price, request.Description, request.ImgUrl);
+    if (updateResult.IsFailure)
     {
-      logger.LogWarning("Failed to update MenuItem with ID {Id} due to validation error: {Message}", id, ex.Message);
-      return TypedResults.BadRequest(ex.Message);
+      logger.LogWarning("Failed to update MenuItem with ID {Id} due to validation error: {Message}", id, updateResult.Error!.Message);
+      return TypedResults.BadRequest(updateResult.Error!.Message);
     }
+
+    await repo.UpdateAsync(item);
+    logger.LogInformation("Successfully updated MenuItem with ID {Id}", id);
+
+    var response = new UpdateMenuItemResponse(
+        item.Id,
+        item.Price.Value,
+        item.Price.Currency,
+        item.Name,
+        item.ImgUrl,
+        item.Description);
+
+    return TypedResults.Ok(response);
   }
 }

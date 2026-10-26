@@ -4,6 +4,7 @@ using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Students;
 using dotnet_campus_canteen.Features.DailyMenus;
 using dotnet_campus_canteen.Features.MenuItems;
+using dotnet_campus_canteen.Features.Orders;
 using dotnet_campus_canteen.Features.Students;
 using dotnet_campus_canteen.Infrastructure;
 
@@ -28,5 +29,6 @@ if (app.Environment.IsDevelopment())
 app.MapMenuItemEndpoints();
 app.MapDailyMenuEndpoints();
 app.MapStudentEndpoints();
+app.MapOrdersEndpoints();
 
 app.Run();

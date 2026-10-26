@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.MenuItems;
 
 namespace dotnet_campus_canteen.Domain.Orders;
@@ -12,21 +13,23 @@ public class OrderLine
 
   public Price UnitPrice { get; private set; } = null!;
 
-  public OrderLine(Guid id, Guid menuItemId, int quantity, Price unitPrice)
+  private OrderLine(Guid id, Guid menuItemId, int quantity, Price unitPrice)
   {
     Id = id;
     MenuItemId = menuItemId;
-    SetQuantity(quantity);
+    Quantity = quantity;
     UnitPrice = unitPrice;
   }
 
-  private void SetQuantity(int quantity)
+  public static Result<OrderLine> Create(Guid id, Guid menuItemId, int quantity, Price unitPrice)
   {
     if (quantity <= 0)
     {
-      throw new InvalidOrderLineQuantityException($"Can't set OrderLine.Quantity to a value less than or equal to 0 | Provided Quantity: {quantity}");
+      return Result.Failure<OrderLine>(new Error(
+        "InvalidOrderLineQuantity",
+        $"Can't set OrderLine.Quantity to a value less than or equal to 0 | Provided Quantity: {quantity}"));
     }
 
-    Quantity = quantity;
+    return Result.Success(new OrderLine(id, menuItemId, quantity, unitPrice));
   }
 }

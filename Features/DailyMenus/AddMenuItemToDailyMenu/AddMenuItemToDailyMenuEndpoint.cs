@@ -11,7 +11,7 @@ public class AddMenuItemToDailyMenuEndpoint
     group.MapPost("/{id:guid}/menuitems", Handle);
   }
 
-  private static Results<Ok<AddMenuItemToDailyMenuResponse>, NotFound<string>, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<AddMenuItemToDailyMenuResponse>, NotFound<string>, BadRequest<string>>> Handle(
       Guid id,
       AddMenuItemToDailyMenuRequest request,
       IDailyMenuRepository dailyMenuRepo,
@@ -21,31 +21,28 @@ public class AddMenuItemToDailyMenuEndpoint
   {
     logger.LogInformation("Adding MenuItem {MenuItemId} to DailyMenu {DailyMenuId}", request.MenuItemId, id);
 
-    var dailyMenu = dailyMenuRepo.GetById(id);
+    var dailyMenu = await dailyMenuRepo.GetByIdAsync(id);
     if (dailyMenu is null)
     {
       logger.LogWarning("DailyMenu with ID {Id} not found", id);
       return TypedResults.NotFound($"DailyMenu with ID {id} not found");
     }
 
-    var menuItem = menuItemRepo.GetById(request.MenuItemId);
+    var menuItem = await menuItemRepo.GetByIdAsync(request.MenuItemId);
     if (menuItem is null)
     {
       logger.LogWarning("MenuItem with ID {Id} not found", request.MenuItemId);
       return TypedResults.NotFound($"MenuItem with ID {request.MenuItemId} not found");
     }
 
-    try
-    {
-      dailyMenu.AddMenuItem(request.MenuItemId);
-    }
-    catch (DuplicateMenuItemException ex)
+    var addResult = dailyMenu.AddMenuItem(request.MenuItemId);
+    if (addResult.IsFailure)
     {
       logger.LogWarning("MenuItem {MenuItemId} is already in DailyMenu {DailyMenuId}", request.MenuItemId, id);
-      return TypedResults.BadRequest(ex.Message);
+      return TypedResults.BadRequest(addResult.Error!.Message);
     }
 
-    dailyMenuRepo.Update(dailyMenu);
+    await dailyMenuRepo.UpdateAsync(dailyMenu);
     logger.LogInformation("Successfully added MenuItem {MenuItemId} to DailyMenu {DailyMenuId}", request.MenuItemId, id);
     var response = new AddMenuItemToDailyMenuResponse(id, request.MenuItemId);
     return TypedResults.Ok(response);
