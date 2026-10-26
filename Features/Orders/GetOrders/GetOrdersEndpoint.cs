@@ -17,11 +17,9 @@ public class GetOrdersEndpoint
       )
   {
     logger.LogInformation("Fetching Orders, filter studentId: {StudentId}", studentId);
-    var orders = await repo.GetAllAsync();
-    if (studentId.HasValue)
-    {
-      orders = orders.Where(o => o.StudentId == studentId.Value).ToList();
-    }
+    var orders = studentId.HasValue
+      ? await repo.GetByStudentIdAsync(studentId.Value)
+      : await repo.GetAllAsync();
 
     var response = orders.Select(MapToResponse).ToList();
     return TypedResults.Ok(response);

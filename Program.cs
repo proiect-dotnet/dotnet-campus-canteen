@@ -1,11 +1,4 @@
-using dotnet_campus_canteen.Domain.DailyMenus;
-using dotnet_campus_canteen.Domain.MenuItems;
-using dotnet_campus_canteen.Domain.Orders;
-using dotnet_campus_canteen.Domain.Students;
-using dotnet_campus_canteen.Features.DailyMenus;
-using dotnet_campus_canteen.Features.MenuItems;
-using dotnet_campus_canteen.Features.Orders;
-using dotnet_campus_canteen.Features.Students;
+using dotnet_campus_canteen.Features;
 using dotnet_campus_canteen.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -13,12 +6,11 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-builder.Services.AddSingleton<IMenuItemRepository, InMemoryMenuItemRepository>();
-builder.Services.AddSingleton<IDailyMenuRepository, InMemoryDailyMenuRepository>();
-builder.Services.AddSingleton<IStudentRepository, InMemoryStudentRepository>();
-builder.Services.AddSingleton<IOrderRepository, InMemoryOrderRepository>();
+builder.Services.InitDatabaseConnections(builder.Configuration);
 
 var app = builder.Build();
+
+app.InitializeDatabase();
 
 if (app.Environment.IsDevelopment())
 {
@@ -26,9 +18,6 @@ if (app.Environment.IsDevelopment())
   app.UseSwaggerUI();
 }
 
-app.MapMenuItemEndpoints();
-app.MapDailyMenuEndpoints();
-app.MapStudentEndpoints();
-app.MapOrdersEndpoints();
+app.MapEndpoints();
 
 app.Run();

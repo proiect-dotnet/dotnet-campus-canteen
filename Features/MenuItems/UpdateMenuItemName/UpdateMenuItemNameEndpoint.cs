@@ -32,7 +32,13 @@ public class UpdateMenuItemNameEndpoint
       return TypedResults.BadRequest(result.Error!.Message);
     }
 
-    await repo.UpdateAsync(item);
+    var updateRepoResult = await repo.UpdateAsync(item);
+    if (updateRepoResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update Name for MenuItem with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);
+      return TypedResults.BadRequest(updateRepoResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully updated Name for MenuItem with ID {Id}", id);
     var response = new UpdateMenuItemNameResponse(item.Id, item.Name);
     return TypedResults.Ok(response);

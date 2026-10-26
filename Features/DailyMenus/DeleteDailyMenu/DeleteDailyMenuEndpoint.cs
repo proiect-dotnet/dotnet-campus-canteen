@@ -17,8 +17,8 @@ public class DeleteDailyMenuEndpoint
       )
   {
     logger.LogInformation("Deleting DailyMenu with ID {Id}", id);
-    var deleted = await repo.DeleteAsync(id);
-    if (!deleted)
+    var deleteResult = await repo.DeleteAsync(id);
+    if (deleteResult.IsFailure)
     {
       logger.LogWarning("DailyMenu with ID {Id} not found", id);
       return TypedResults.NotFound();

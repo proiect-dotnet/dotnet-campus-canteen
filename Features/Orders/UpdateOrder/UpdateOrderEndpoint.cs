@@ -40,7 +40,13 @@ public class UpdateOrderEndpoint
       return TypedResults.BadRequest(transitionResult.Error!.Message);
     }
 
-    await repo.UpdateAsync(order);
+    var updateResult = await repo.UpdateAsync(order);
+    if (updateResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", id, updateResult.Error!.Message);
+      return TypedResults.BadRequest(updateResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully updated Order with ID {Id}", id);
 
     var response = MapToResponse(order);

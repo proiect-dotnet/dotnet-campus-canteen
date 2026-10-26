@@ -46,7 +46,13 @@ public class UpdateStudentEndpoint
       return TypedResults.BadRequest(pnResult.Error!.Message);
     }
 
-    await repo.UpdateAsync(student);
+    var updateRepoResult = await repo.UpdateAsync(student);
+    if (updateRepoResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update Student with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);
+      return TypedResults.BadRequest(updateRepoResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully updated Student with ID {Id}", id);
     var response = new UpdateStudentResponse(student.Id, student.FirstName, student.LastName, student.PhoneNumber);
     return TypedResults.Ok(response);

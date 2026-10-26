@@ -32,7 +32,13 @@ public class UpdateStudentLastNameEndpoint
       return TypedResults.BadRequest(result.Error!.Message);
     }
 
-    await repo.UpdateAsync(student);
+    var updateRepoResult = await repo.UpdateAsync(student);
+    if (updateRepoResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update LastName for Student with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);
+      return TypedResults.BadRequest(updateRepoResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully updated LastName for Student with ID {Id}", id);
     var response = new UpdateStudentLastNameResponse(student.Id, student.LastName);
     return TypedResults.Ok(response);

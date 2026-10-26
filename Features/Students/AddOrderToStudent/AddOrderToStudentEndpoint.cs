@@ -33,7 +33,13 @@ public class AddOrderToStudentEndpoint
       return TypedResults.BadRequest($"Order {request.OrderId} is already in Student {id}");
     }
 
-    await repo.UpdateAsync(student);
+    var updateRepoResult = await repo.UpdateAsync(student);
+    if (updateRepoResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update Student with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);
+      return TypedResults.BadRequest(updateRepoResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully added Order {OrderId} to Student {StudentId}", request.OrderId, id);
     var response = new AddOrderToStudentResponse(id, request.OrderId);
     return TypedResults.Ok(response);

@@ -26,7 +26,13 @@ public class CreateDailyMenuEndpoint
     }
 
     var dailyMenu = result.Value;
-    await repo.AddAsync(dailyMenu);
+    var addResult = await repo.AddAsync(dailyMenu);
+    if (addResult.IsFailure)
+    {
+      logger.LogWarning("Failed to create and save daily menu: {Message}", addResult.Error!.Message);
+      return TypedResults.BadRequest(addResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully created and saved Daily Menu");
 
     var response = new CreateDailyMenuResponse(newId);

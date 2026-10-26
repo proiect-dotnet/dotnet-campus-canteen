@@ -33,7 +33,13 @@ public class RemoveMenuItemFromDailyMenuEndpoint
       return TypedResults.NotFound(removeResult.Error!.Message);
     }
 
-    await repo.UpdateAsync(dailyMenu);
+    var updateResult = await repo.UpdateAsync(dailyMenu);
+    if (updateResult.IsFailure)
+    {
+      logger.LogWarning("Failed to update DailyMenu with ID {Id}: {Message}", id, updateResult.Error!.Message);
+      return TypedResults.NotFound(updateResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully removed MenuItem {MenuItemId} from DailyMenu {DailyMenuId}", menuItemId, id);
     return TypedResults.NoContent();
   }

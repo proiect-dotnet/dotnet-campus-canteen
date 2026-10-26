@@ -27,7 +27,13 @@ public class CreateMenuItemEndpoint
     }
 
     var menuItem = menuItemResult.Value;
-    await repo.AddAsync(menuItem);
+    var addResult = await repo.AddAsync(menuItem);
+    if (addResult.IsFailure)
+    {
+      logger.LogWarning("Failed to create MenuItem with Name {Name}: {Message}", request.Name, addResult.Error!.Message);
+      return TypedResults.BadRequest(addResult.Error!.Message);
+    }
+
     logger.LogInformation("Successfully created MenuItem with ID {Id} and Name {Name}", menuItem.Id, menuItem.Name);
     var response = new CreateMenuItemResponse(newId);
     return TypedResults.Created($"/api/v1/menuitem/{newId}", response);
