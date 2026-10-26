@@ -24,7 +24,7 @@ public class GetMenuItemByIdEndpoint
       return TypedResults.NotFound();
     }
 
-    var response = new GetMenuItemByIdResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl, item.Description);
+    var response = new GetMenuItemByIdResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl, item.Description, item.Ingredients);
     return TypedResults.Ok(response);
   }
 }

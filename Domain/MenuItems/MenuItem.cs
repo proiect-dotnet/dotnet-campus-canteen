@@ -1,4 +1,5 @@
 using dotnet_campus_canteen.Domain.Common;
+using dotnet_campus_canteen.Domain.Ingredients;
 
 namespace dotnet_campus_canteen.Domain.MenuItems;
 
@@ -14,16 +15,19 @@ public class MenuItem
 
   public string ImgUrl { get; private set; } = string.Empty;
 
-  private MenuItem(Guid id, Price price, string name, string imgUrl = "", string? description = null)
+  public IReadOnlyCollection<Ingredient> Ingredients { get; private set; } = [];
+
+  private MenuItem(Guid id, Price price, string name, string imgUrl = "", string? description = null, IReadOnlyCollection<Ingredient>? ingredients = null)
   {
     Id = id;
     Price = price;
     Name = name;
     ImgUrl = imgUrl;
     Description = description;
+    Ingredients = ingredients ?? [];
   }
 
-  public static Result<MenuItem> Create(Guid id, Price price, string name, string imgUrl = "", string? description = null)
+  public static Result<MenuItem> Create(Guid id, Price price, string name, string imgUrl = "", string? description = null, IReadOnlyCollection<Ingredient>? ingredients = null)
   {
     var priceValidation = ValidatePrice(price);
     if (priceValidation.IsFailure)
@@ -46,7 +50,7 @@ public class MenuItem
       }
     }
 
-    return Result.Success(new MenuItem(id, price, name, imgUrl, description));
+    return Result.Success(new MenuItem(id, price, name, imgUrl, description, ingredients));
   }
 
   public Result SetPrice(Price price)
@@ -78,6 +82,11 @@ public class MenuItem
     Description = description;
   }
 
+  public void SetIngredients(IReadOnlyCollection<Ingredient> ingredients)
+  {
+    Ingredients = ingredients ?? [];
+  }
+
   public Result SetImgUrl(string imgUrl)
   {
     var validation = ValidateImgUrl(imgUrl);
@@ -90,7 +99,7 @@ public class MenuItem
     return Result.Success();
   }
 
-  public Result Update(string name, Price price, string? description = null, string? imgUrl = null)
+  public Result Update(string name, Price price, string? description = null, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null)
   {
     var nameValidation = ValidateName(name);
     if (nameValidation.IsFailure)
@@ -123,22 +132,26 @@ public class MenuItem
     {
       ImgUrl = imgUrl;
     }
+    if (ingredients is not null)
+    {
+      Ingredients = ingredients;
+    }
 
     return Result.Success();
   }
-  public Result Update(string name, string? description, Price price, string? imgUrl = null)
+  public Result Update(string name, string? description, Price price, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null)
   {
-    return Update(name, price, description, imgUrl);
+    return Update(name, price, description, imgUrl, ingredients);
   }
 
-  public Result UpdateDetails(string name, Price price, string? description = null, string? imgUrl = null)
+  public Result UpdateDetails(string name, Price price, string? description = null, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null)
   {
-    return Update(name, price, description, imgUrl);
+    return Update(name, price, description, imgUrl, ingredients);
   }
 
-  public Result UpdateDetails(string name, string? description, Price price, string? imgUrl = null)
+  public Result UpdateDetails(string name, string? description, Price price, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null)
   {
-    return Update(name, price, description, imgUrl);
+    return Update(name, price, description, imgUrl, ingredients);
   }
 
   public static Result ValidatePrice(Price price)

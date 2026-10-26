@@ -34,7 +34,7 @@ public class UpdateMenuItemEndpoint
     var currency = request.Currency ?? item.Price.Currency;
     var price = new Price(request.Price, currency);
 
-    var updateResult = item.UpdateDetails(request.Name, price, request.Description, request.ImgUrl);
+    var updateResult = item.UpdateDetails(request.Name, price, request.Description, request.ImgUrl, request.Ingredients);
     if (updateResult.IsFailure)
     {
       logger.LogWarning("Failed to update MenuItem with ID {Id} due to validation error: {Message}", id, updateResult.Error!.Message);
@@ -56,7 +56,8 @@ public class UpdateMenuItemEndpoint
         item.Price.Currency,
         item.Name,
         item.ImgUrl,
-        item.Description);
+        item.Description,
+        item.Ingredients);
 
     return TypedResults.Ok(response);
   }

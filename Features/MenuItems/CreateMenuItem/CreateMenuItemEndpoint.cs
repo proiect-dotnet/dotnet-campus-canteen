@@ -19,7 +19,7 @@ public class CreateMenuItemEndpoint
     logger.LogInformation("Creating new MenuItem with Name: {ItemName} and Price: {Price} {Currency}", request.Name, request.Price, request.Currency);
     var newId = Guid.NewGuid();
     var price = new Price(request.Price, request.Currency);
-    var menuItemResult = MenuItem.Create(newId, price, request.Name, request.ImgUrl, request.Description);
+    var menuItemResult = MenuItem.Create(newId, price, request.Name, request.ImgUrl, request.Description, request.Ingredients);
     if (menuItemResult.IsFailure)
     {
       logger.LogWarning("Failed to create MenuItem with Name {name} due to validation error", request.Name);
