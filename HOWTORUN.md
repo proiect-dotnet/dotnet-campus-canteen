@@ -1,4 +1,6 @@
 # How To Run
 
-To run app > `dotnet run`
+Clone the repo with `git clone <repo_ssh/http>`
+From Project Root, run app with `dotnet run`
+
 Postman Collection > `CampusCanteenAPI.postman_collection.json`

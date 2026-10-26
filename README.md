@@ -1,5 +1,3 @@
-# dotnet-campus-canteen
-
 # Campus Canteen
 
 ## Functionalities

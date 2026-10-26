@@ -71,22 +71,6 @@ public class MenuItem
       ImgUrl = imgUrl;
     }
   }
-
-  public void Update(string name, string? description, Price price, string? imgUrl = null)
-  {
-    Update(name, price, description, imgUrl);
-  }
-
-  public void UpdateDetails(string name, Price price, string? description = null, string? imgUrl = null)
-  {
-    Update(name, price, description, imgUrl);
-  }
-
-  public void UpdateDetails(string name, string? description, Price price, string? imgUrl = null)
-  {
-    Update(name, price, description, imgUrl);
-  }
-
   public static void ValidatePrice(Price price)
   {
     if (price is null || price.Value < 0)

@@ -35,7 +35,7 @@ public class UpdateMenuItemEndpoint
       var currency = request.Currency ?? item.Price.Currency;
       var price = new Price(request.Price, currency);
 
-      item.UpdateDetails(request.Name, price, request.Description, request.ImgUrl);
+      item.Update(request.Name, price, request.Description, request.ImgUrl);
 
       repo.Update(item);
       logger.LogInformation("Successfully updated MenuItem with ID {Id}", id);
