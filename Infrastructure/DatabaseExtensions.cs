@@ -21,7 +21,7 @@ public static class DatabaseExtensions
     services.AddScoped<IDailyMenuRepository, SqliteDailyMenuRepository>();
     services.AddScoped<IStudentRepository, SqliteStudentRepository>();
     services.AddScoped<IOrderRepository, SqliteOrderRepository>();
-    services.AddSingleton<IStockRepository, InMemoryStockRepository>();
+    services.AddScoped<IStockRepository, SqliteStockRepository>();
 
     return services;
   }
