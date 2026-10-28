@@ -1,6 +1,7 @@
 using dotnet_campus_canteen.Features.Common;
 using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
 using dotnet_campus_canteen.Features.MenuItems.GetMenuItemById;
+using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItem;
 
 namespace dotnet_campus_canteen.Features;
 
@@ -11,6 +12,7 @@ public static class HandlerExtensions
     // MenuItems
     services.AddScoped<ICommandHandler<CreateMenuItemCommand, CreateMenuItemResponse>, CreateMenuItemHandler>();
     services.AddScoped<IQueryHandler<GetMenuItemByIdQuery, GetMenuItemByIdResponse>, GetMenuItemByIdHandler>();
+    services.AddScoped<ICommandHandler<UpdateMenuItemCommand, UpdateMenuItemResponse>, UpdateMenuItemHandler>();
 
     return services;
   }
