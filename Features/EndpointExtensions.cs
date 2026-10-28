@@ -1,4 +1,5 @@
 using dotnet_campus_canteen.Features.DailyMenus;
+using dotnet_campus_canteen.Features.Kitchen;
 using dotnet_campus_canteen.Features.MenuItems;
 using dotnet_campus_canteen.Features.Orders;
 using dotnet_campus_canteen.Features.Students;
@@ -13,6 +14,7 @@ public static class EndpointExtensions
     app.MapDailyMenuEndpoints();
     app.MapStudentEndpoints();
     app.MapOrdersEndpoints();
+    app.MapKitchenEndpoints();
 
     return app;
   }
@@ -22,3 +24,4 @@ public static class EndpointExtensions
     return app.MapEndpoints();
   }
 }
+

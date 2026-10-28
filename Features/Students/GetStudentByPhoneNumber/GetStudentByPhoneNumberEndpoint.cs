@@ -10,7 +10,7 @@ public class GetStudentByPhoneNumberEndpoint
     group.MapGet("/phonenumber/{phoneNumber}", Handle);
   }
 
-  private static async Task<Results<Ok<GetStudentByPhoneNumberResponse>, NotFound>> Handle(
+  private static async Task<Results<Ok<GetStudentByPhoneNumberResponse>, NotFound<string>>> Handle(
       string phoneNumber,
       IStudentRepository repo,
       ILogger<GetStudentByPhoneNumberEndpoint> logger
@@ -20,8 +20,9 @@ public class GetStudentByPhoneNumberEndpoint
     var student = await repo.GetByPhoneNumberAsync(phoneNumber);
     if (student is null)
     {
-      logger.LogWarning("Student with PhoneNumber {PhoneNumber} not found", phoneNumber);
-      return TypedResults.NotFound();
+      var message = $"Student with PhoneNumber {phoneNumber} was not found";
+      logger.LogWarning("Student with PhoneNumber {PhoneNumber} not found: {Message}", phoneNumber, message);
+      return TypedResults.NotFound(message);
     }
 
     var response = new GetStudentByPhoneNumberResponse(

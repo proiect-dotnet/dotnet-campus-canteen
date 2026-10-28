@@ -280,6 +280,127 @@ Scope: CRUD slices of MenuItem and DailyMenu are generated as CQRS; extra slices
 
 - **Verification:** Ran `dotnet build` (0 warnings, 0 errors), confirmed 0 lock statements via regex grep, and verified 12 handlers match 12 AddScoped registrations in HandlerExtensions.cs.
 
+---
+
+### Prompt Log: 2026-10-28 19:49:20 - Replace In-Memory Repositories with SQLite
+
+- **User Prompt:**
+  > `if there are any in memory repositories, replace them with sqlite repositories, without changing the endpoints themselves. remove the in memory repositories`
+
+- **Summary:** Replaced InMemoryStockRepository with a persistent EF Core SQLite implementation (SqliteStockRepository), mapped StockItem with default ingredient seed data in StockItemConfiguration, registered SqliteStockRepository as Scoped in DatabaseExtensions, and deleted InMemoryStockRepository without altering any endpoint or domain interface.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/StockItem.cs` | Created | Defined EF Core entity for ingredient stock and price persistence |
+| `Infrastructure/Configurations/StockItemConfiguration.cs` | Created | Configured Stocks table, keys, string enum conversion, and initial seed data |
+| `Infrastructure/SqliteStockRepository.cs` | Created | Implemented IStockRepository using EF Core with AppDbContext |
+| `Infrastructure/AppDbContext.cs` | Modified | Added DbSet<StockItem> Stocks property |
+| `Infrastructure/DatabaseExtensions.cs` | Modified | Registered SqliteStockRepository as scoped service replacing singleton in-memory repository |
+| `Infrastructure/InMemoryStockRepository.cs` | Deleted | Removed obsolete in-memory stock repository |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors), confirmed all 5 repositories are Scoped in DatabaseExtensions.cs, verified Features/ is untouched, and verified runtime database table creation and query execution.
+
+---
+
+### Prompt Log: 2026-10-28 20:10:00 - Refactor Persona Routing for Kitchen and Student
+
+- **User Prompt:**
+  > `first off: "refactor" so that things that have to do with the kitchen staff backend start with /kitchen/ (like changing order status, creating a dailymenuitem and such) and with /student/ for things that make sense for students to use`
+
+- **Summary:** Refactored application routing to segregate operations by user persona, exposing `/kitchen` (and `/api/v1/kitchen`) for staff operations such as order status updates, daily menu scheduling, and dish authoring, while exposing `/student` (and `/api/v1/student`) for student profile management, order placement, and catalog browsing, while maintaining legacy routes for backward compatibility.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Kitchen/KitchenEndpoints.cs` | Created | Mapped kitchen staff routes for order fulfillment, daily menu authoring, and menu item management |
+| `Features/Students/StudentEndpoints.cs` | Modified | Mapped student-facing routes under /student and /api/v1/student for profile management, order placement, and menu browsing |
+| `Features/EndpointExtensions.cs` | Modified | Registered kitchen endpoint routing alongside student, orders, and daily menu routes |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors). Booted the application and smoke-tested endpoints across `/kitchen`, `/api/v1/kitchen`, `/student`, `/api/v1/student`, and legacy `/api/v1` routes with curl, all returning 200 OK.
+
+---
+
+### Prompt Log: 2026-10-28 20:25:12 - Full Project Code Review
+
+- **User Prompt:**
+  > `/code-review`
+
+- **Summary:** Conducted an extensive static code review across Domain, Features, and Infrastructure layers, identifying 9 issues (1 High, 5 Medium, 3 Low) spanning database error masking, N+1 queries, unhandled edge cases in domain calculations, CQRS adoption gaps, and structured logging consistency.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `REVIEW.md` | Modified | Appended code review report with index table and 9 detailed finding subsections |
+
+- **Verification:** Verified all 9 anchor links in REVIEW.md, verified markdown table starts at column 0, and confirmed dotnet build succeeds with 0 warnings and 0 errors.
+
+---
+
+### Prompt Log: 2026-10-28 20:37:18 - Resolve 9 Code Review Issues
+
+- **User Prompt:**
+  > `sounds good, go ahead`
+
+- **Summary:** Resolved all 9 code review issues from REVIEW.md across Domain and Features layers. Converted UpdateOrder, UpdateMenuItemName, UpdateMenuItemImgUrl, and DeleteStudent to CQRS, eliminated N+1 database queries in GetMenuItemsHandler by pre-fetching ingredient stocks, guarded Order.Total against index out of range on empty lines, prevented error masking in student deletion, enforced 409 Conflict for duplicate student orders, and standardized typed NotFound<string> and structured {Message} logging throughout the application.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Domain/Orders/Order.cs` | Modified | Guarded Price Total calculation against empty lines collection |
+| `Features/MenuItems/GetMenuItems/GetMenuItemsHandler.cs` | Modified | Eliminated N+1 queries by batch pre-fetching ingredient stocks upfront |
+| `Features/Orders/UpdateOrder/UpdateOrderCommand.cs` | Created | Defined positional CQRS command record carrying update fields |
+| `Features/Orders/UpdateOrder/UpdateOrderHandler.cs` | Created | Implemented CQRS handler executing order status state transitions |
+| `Features/Orders/UpdateOrder/UpdateOrderEndpoint.cs` | Modified | Refactored endpoint to thin delegate invoking UpdateOrderHandler |
+| `Features/Orders/GetOrderById/GetOrderByIdEndpoint.cs` | Modified | Returned typed NotFound with descriptive error and structured {Message} logging |
+| `Features/MenuItems/UpdateMenuItemName/UpdateMenuItemNameCommand.cs` | Created | Defined positional CQRS command record carrying menu item name |
+| `Features/MenuItems/UpdateMenuItemName/UpdateMenuItemNameHandler.cs` | Created | Implemented CQRS handler updating menu item name via domain method |
+| `Features/MenuItems/UpdateMenuItemName/UpdateMenuItemNameEndpoint.cs` | Modified | Refactored endpoint to thin delegate invoking UpdateMenuItemNameHandler |
+| `Features/MenuItems/UpdateMenuItemImgUrl/UpdateMenuItemImgUrlCommand.cs` | Created | Defined positional CQRS command record carrying menu item image URL |
+| `Features/MenuItems/UpdateMenuItemImgUrl/UpdateMenuItemImgUrlHandler.cs` | Created | Implemented CQRS handler updating menu item image URL |
+| `Features/MenuItems/UpdateMenuItemImgUrl/UpdateMenuItemImgUrlEndpoint.cs` | Modified | Refactored endpoint to thin delegate invoking UpdateMenuItemImgUrlHandler |
+| `Features/Students/DeleteStudent/DeleteStudentCommand.cs` | Created | Defined positional CQRS command record carrying student ID |
+| `Features/Students/DeleteStudent/DeleteStudentHandler.cs` | Created | Implemented CQRS handler executing student deletion without error code masking |
+| `Features/Students/DeleteStudent/DeleteStudentEndpoint.cs` | Modified | Refactored endpoint to thin delegate returning typed status codes via ToHttpResult |
+| `Features/Students/AddOrderToStudent/AddOrderToStudentEndpoint.cs` | Modified | Validated order existence, mapped duplicates to 409 Conflict, and added {Message} logging |
+| `Features/Students/GetStudentById/GetStudentByIdEndpoint.cs` | Modified | Returned typed NotFound with descriptive error and structured {Message} logging |
+| `Features/Students/GetStudentByPhoneNumber/GetStudentByPhoneNumberEndpoint.cs` | Modified | Returned typed NotFound with descriptive error and structured {Message} logging |
+| `Features/Students/UpdateStudent/UpdateStudentEndpoint.cs` | Modified | Returned typed NotFound with descriptive error and structured {Message} logging |
+| `Features/Students/UpdateStudentFirstName/UpdateStudentFirstNameEndpoint.cs` | Modified | Added structured {Message} logging to validation warning and typed NotFound |
+| `Features/Students/UpdateStudentLastName/UpdateStudentLastNameEndpoint.cs` | Modified | Added structured {Message} logging to validation warning and typed NotFound |
+| `Features/Students/UpdateStudentPhoneNumber/UpdateStudentPhoneNumberEndpoint.cs` | Modified | Added structured {Message} logging to validation warning and typed NotFound |
+| `Features/DailyMenus/AddMenuItemToDailyMenu/AddMenuItemToDailyMenuEndpoint.cs` | Modified | Renamed structured log placeholder from {Id} to {MenuItemId} |
+| `Features/HandlerExtensions.cs` | Modified | Registered 4 new scoped CQRS handlers in dependency injection |
+| `REVIEW.md` | Modified | Marked all 9 review issues as resolved with fixed code snippets |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors), verified 16 handlers match 16 AddScoped registrations in HandlerExtensions.cs, and executed curl integration smoke tests verifying 404 error bodies, 409 duplicate conflicts, and 200 OK CQRS order status updates.
+
+---
+
+### Prompt Log: 2026-10-28 20:54:47 - Update Postman Collection
+
+- **User Prompt:**
+  > `lastly, make sure the postman collection is updated`
+
+- **Summary:** Updated CampusCanteenAPI.postman_collection.json to support order creation and fulfillment, updated assertions for duplicate conflict status codes (409), and added dedicated folders covering Order endpoints, Kitchen Staff persona routes, and Student persona routes.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `CampusCanteenAPI.postman_collection.json` | Modified | Added Orders and Persona folders, real order creation, and updated 409 duplicate assertions |
+
+- **Verification:** Executed full automated collection test via `newman run CampusCanteenAPI.postman_collection.json`: 94 requests and 108 assertions executed with 0 failures (100% pass rate).
+
+
+
+
+
+
 
 
 

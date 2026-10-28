@@ -33,7 +33,7 @@ public class AddMenuItemToDailyMenuEndpoint
     if (menuItem is null)
     {
       var message = $"MenuItem with ID {request.MenuItemId} not found";
-      logger.LogWarning("MenuItem with ID {Id} not found: {Message}", request.MenuItemId, message);
+      logger.LogWarning("MenuItem with ID {MenuItemId} not found: {Message}", request.MenuItemId, message);
       return TypedResults.NotFound(message);
     }
 

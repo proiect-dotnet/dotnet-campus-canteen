@@ -1,4 +1,4 @@
-using dotnet_campus_canteen.Domain.MenuItems;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemImgUrl;
@@ -10,37 +10,19 @@ public class UpdateMenuItemImgUrlEndpoint
     group.MapPatch("/{id:guid}/imgurl", Handle);
   }
 
-  private static async Task<Results<Ok<UpdateMenuItemImgUrlResponse>, NotFound, BadRequest<string>>> Handle(
+  private static async Task<Results<Ok<UpdateMenuItemImgUrlResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
       UpdateMenuItemImgUrlRequest request,
-      IMenuItemRepository repo,
-      ILogger<UpdateMenuItemImgUrlEndpoint> logger
+      ICommandHandler<UpdateMenuItemImgUrlCommand, UpdateMenuItemImgUrlResponse> handler
       )
   {
-    logger.LogInformation("Updating ImgUrl for MenuItem with ID {Id}", id);
-    var item = await repo.GetByIdAsync(id);
-    if (item is null)
-    {
-      logger.LogWarning("MenuItem with ID {Id} not found", id);
-      return TypedResults.NotFound();
-    }
-
-    var result = item.SetImgUrl(request.ImgUrl);
+    var command = new UpdateMenuItemImgUrlCommand(id, request.ImgUrl);
+    var result = await handler.HandleAsync(command);
     if (result.IsFailure)
     {
-      logger.LogWarning("Failed to update ImgUrl for MenuItem with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(result.Error!.Message);
+      return result.Error!.ToHttpResult<Ok<UpdateMenuItemImgUrlResponse>>();
     }
 
-    var updateRepoResult = await repo.UpdateAsync(item);
-    if (updateRepoResult.IsFailure)
-    {
-      logger.LogWarning("Failed to update ImgUrl for MenuItem with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);
-      return TypedResults.BadRequest(updateRepoResult.Error!.Message);
-    }
-
-    logger.LogInformation("Successfully updated ImgUrl for MenuItem with ID {Id}", id);
-    var response = new UpdateMenuItemImgUrlResponse(item.Id, item.ImgUrl);
-    return TypedResults.Ok(response);
+    return TypedResults.Ok(result.Value);
   }
 }
