@@ -55,7 +55,8 @@ Handler
     - not found → `new Error("<Entity>NotFound", $"<Entity> with ID {id} was not found")`
     - duplicate → `new Error("Duplicate<Thing>", "...")`
     - a domain method that returns `bool` (`Student.AddOrder` / `RemoveOrder`): `false` becomes `Error("DuplicateOrder", ...)` or `Error("OrderNotFound", ...)` respectively.
-15. Logging moves from the endpoint into the handler. Keep the existing messages and structured placeholders (`"Fetching MenuItem with ID {Id}"`, `"... not found"`, `"Successfully ..."`); use `LogInformation` for start/success and `LogWarning` for each failure. Every failure log line that handles a failed `Result` must include the error text through a structured `{Message}` placeholder filled with `Error.Message`, so the log says *why* the request failed. If an old message lacks it, keep its wording and append `: {Message}`, e.g. `"Failed to create MenuItem with Name {Name} due to validation error"` → `"Failed to create MenuItem with Name {Name} due to validation error: {Message}", command.Name, menuItemResult.Error!.Message`.
+    - validation that the old endpoint did inline, without a domain method (e.g. the currency check in UpdateMenuItem: `if (request.Currency.HasValue && !Enum.IsDefined(request.Currency.Value)) return TypedResults.BadRequest("Invalid currency value.");`) moves into the handler with the same condition and the same message text, and returns `Result.Failure<T>(new Error("Invalid<Thing>", "<same message>"))`, e.g. `new Error("InvalidCurrency", "Invalid currency value.")`. The code must not end in `NotFound`, start with `Duplicate` or end in `AlreadyExists`, so that it maps to 400 like before (rule 16). Its warning log follows rule 15. This is not a new business rule (rule 13): it is the old endpoint's check, moved.
+15. Logging moves from the endpoint into the handler. Keep the existing messages and structured placeholders (`"Fetching MenuItem with ID {Id}"`, `"... not found"`, `"Successfully ..."`); use `LogInformation` for start/success and `LogWarning` for each failure. Every failure log line that handles a failed `Result` must include the error text through a structured `{Message}` placeholder filled with `Error.Message`, so the log says *why* the request failed. This includes not-found warnings: create the `Error` first, then log `"<Entity> with ID {Id} not found: {Message}", id, error.Message` and return that same error. If an old message lacks it, keep its wording and append `: {Message}`, e.g. `"Failed to create MenuItem with Name {Name} due to validation error"` → `"Failed to create MenuItem with Name {Name} due to validation error: {Message}", command.Name, menuItemResult.Error!.Message`.
 
 Error → HTTP
 16. The HTTP meaning is read from `Error.Code` by `ErrorExtensions.GetKind()`. `Error` itself is not changed.
@@ -207,7 +208,7 @@ public static class ErrorExtensions
 }
 ```
 
-`Features/HandlerExtensions.cs`: one line per handler, grouped by resource with a `// <Resource>` comment, mirroring `Features/EndpointExtensions.cs`. Lifetime is **Scoped** because the repositories (and their `AppDbContext`) are scoped.
+`Features/HandlerExtensions.cs`: one line per handler, grouped by resource with a `// <Resource>` comment, mirroring `Features/EndpointExtensions.cs`. Lifetime is **Scoped** because the Sqlite repositories (and their `AppDbContext`) are scoped; a Scoped handler can also use the Singleton `IStockRepository`.
 ```csharp
 using dotnet_campus_canteen.Features.Common;
 using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
@@ -246,17 +247,18 @@ builder.Services.AddFeatureHandlers();
 
 The code below shows what a converted slice should look like, using the real `MenuItems` resource. It compiles against the current repo when added together with the shared files above.
 
-The example shows the **shape only**. Real slices may have more or different fields than the example (for example, the real `CreateMenuItemRequest` has an `Ingredients` field that the example below does not show), so always re-read the real slice files before converting them, and take the fields from those files, not from this example.
+The example shows the **shape only**. Real slices may have more or different fields than the example (the example includes `Ingredients` because the real `CreateMenuItemRequest` and `GetMenuItemByIdResponse` have it today, but they may change), so always re-read the real slice files before converting them, and take the fields from those files, not from this example.
 
 ### Command: CreateMenuItem
 
 `Features/MenuItems/CreateMenuItem/CreateMenuItemCommand.cs`
 ```csharp
+using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 
 namespace dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
 
-public record CreateMenuItemCommand(decimal Price, Currency Currency, string Name, string ImgUrl, string? Description);
+public record CreateMenuItemCommand(decimal Price, Currency Currency, string Name, string ImgUrl, string? Description, IReadOnlyCollection<Ingredient>? Ingredients);
 ```
 
 `Features/MenuItems/CreateMenuItem/CreateMenuItemHandler.cs`
@@ -282,7 +284,7 @@ public class CreateMenuItemHandler : ICommandHandler<CreateMenuItemCommand, Crea
   {
     _logger.LogInformation("Creating new MenuItem with Name: {ItemName} and Price: {Price} {Currency}", command.Name, command.Price, command.Currency);
     var price = new Price(command.Price, command.Currency);
-    var menuItemResult = MenuItem.Create(Guid.NewGuid(), price, command.Name, command.ImgUrl, command.Description);
+    var menuItemResult = MenuItem.Create(Guid.NewGuid(), price, command.Name, command.ImgUrl, command.Description, command.Ingredients);
     if (menuItemResult.IsFailure)
     {
       _logger.LogWarning("Failed to create MenuItem with Name {Name} due to validation error: {Message}", command.Name, menuItemResult.Error!.Message);
@@ -322,7 +324,7 @@ public class CreateMenuItemEndpoint
       ICommandHandler<CreateMenuItemCommand, CreateMenuItemResponse> handler
       )
   {
-    var command = new CreateMenuItemCommand(request.Price, request.Currency, request.Name, request.ImgUrl, request.Description);
+    var command = new CreateMenuItemCommand(request.Price, request.Currency, request.Name, request.ImgUrl, request.Description, request.Ingredients);
     var result = await handler.HandleAsync(command);
     if (result.IsFailure)
     {
@@ -370,11 +372,12 @@ public class GetMenuItemByIdHandler : IQueryHandler<GetMenuItemByIdQuery, GetMen
     var item = await _repo.GetByIdAsync(query.Id);
     if (item is null)
     {
-      _logger.LogWarning("MenuItem with ID {Id} not found", query.Id);
-      return Result.Failure<GetMenuItemByIdResponse>(new Error("MenuItemNotFound", $"MenuItem with ID {query.Id} was not found"));
+      var error = new Error("MenuItemNotFound", $"MenuItem with ID {query.Id} was not found");
+      _logger.LogWarning("MenuItem with ID {Id} not found: {Message}", query.Id, error.Message);
+      return Result.Failure<GetMenuItemByIdResponse>(error);
     }
 
-    var response = new GetMenuItemByIdResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl, item.Description);
+    var response = new GetMenuItemByIdResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl, item.Description, item.Ingredients);
     return Result.Success(response);
   }
 }
@@ -488,6 +491,7 @@ The handler implements `ICommandHandler<DeleteMenuItemCommand>` and returns `Tas
 5. **Create the handler.** Move the old `Handle` body into `HandleAsync`, statement for statement:
    - `return TypedResults.NotFound(...)` for a `null` entity → `return Result.Failure<T>(new Error("<Entity>NotFound", ...))`;
    - `return TypedResults.BadRequest(x.Error!.Message)` → `return Result.Failure<T>(x.Error!)`;
+   - `return TypedResults.BadRequest("literal text")` from a check written inline in the endpoint → `return Result.Failure<T>(new Error("Invalid<Thing>", "literal text"))` (rule 14, last bullet);
    - the success response construction → `return Result.Success(response)`;
    - logger calls move unchanged, except the `ILogger<>` type argument becomes the handler, and a failure log line without the error text gets `: {Message}` appended (rule 15).
 6. **Rewrite the endpoint** to the thin shape (rules 17–21). Keep the `Map` line byte-for-byte.
@@ -514,11 +518,14 @@ Run from the repo root in Git Bash (the Bash tool in Claude Code), not in PowerS
 
 1. **Build passes:** `dotnet build` reports `0 Error(s)` and no new warnings.
 2. **No throws in handlers:** `grep -rn "throw" Features --include=*Handler.cs` prints nothing.
-3. **Endpoints are thin.** All of these print nothing:
-   - `grep -rlE "Repository|ILogger|\.Create\(|\.Set[A-Z]" Features --include=*Endpoint.cs`
-   - `grep -rnE "foreach|for \(|while|switch" Features --include=*Endpoint.cs`
-
-   Also read each endpoint: its only `if` is `if (result.IsFailure)`.
+3. **Endpoints are thin (converted slices only).** The repo may be only partly converted, and old-style endpoints legitimately use repositories and loggers, so check only the `*Endpoint.cs` files in folders that contain a `*Command.cs` or `*Query.cs`. List them, then run both greps on that list; both must print nothing:
+   ```bash
+   EPS=$(for d in $(find Features \( -name "*Command.cs" -o -name "*Query.cs" \) -exec dirname {} \; | sort -u); do ls "$d"/*Endpoint.cs; done)
+   echo "$EPS"
+   grep -lE "Repository|ILogger|\.Create\(|\.Set[A-Z]" $EPS
+   grep -nE "foreach|for \(|while|switch" $EPS
+   ```
+   Also read each of those endpoints: its only `if` is `if (result.IsFailure)`.
 4. **Handlers use interfaces only:** `grep -rnE "AppDbContext|Sqlite|InMemory|EntityFrameworkCore|TypedResults|HttpContext" Features --include=*Handler.cs` prints nothing.
 5. **Queries do not mutate:** `grep -nE "\.(Add|Update|Delete)Async|\.(Set|Add|Remove|Mark|Cancel|Update)[A-Za-z]*\(" Features/*/Get*/*Handler.cs` prints nothing (query handlers are the ones in `Get*` folders and implement `IQueryHandler`).
 6. **One folder per use case:** every `*Command.cs` / `*Query.cs` sits next to exactly one `*Handler.cs` and one `*Endpoint.cs` with the same `<UseCase>` prefix. `find Features -name "*Handler.cs" -not -path "Features/Common/*" | wc -l` equals `grep -c "AddScoped" Features/HandlerExtensions.cs`. (`Features/Common/` is excluded because `ICommandHandler.cs` and `IQueryHandler.cs` also match `*Handler.cs` but are not handlers.)
