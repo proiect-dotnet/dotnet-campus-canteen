@@ -22,8 +22,10 @@ public class SqliteStockRepository : IStockRepository
 
   public IReadOnlyDictionary<Ingredient, int> GetAllStocks()
   {
+
     var stocks = _context.Stocks.AsNoTracking().ToDictionary(s => s.Ingredient, s => s.Quantity);
     return new ReadOnlyDictionary<Ingredient, int>(stocks);
+
   }
 
   public void SetStock(Ingredient ingredient, int quantity)
@@ -44,6 +46,7 @@ public class SqliteStockRepository : IStockRepository
     }
 
     _context.SaveChanges();
+
   }
 
   public void AddStock(Ingredient ingredient, int quantity)
@@ -64,6 +67,7 @@ public class SqliteStockRepository : IStockRepository
     }
 
     _context.SaveChanges();
+
   }
 
   public bool TryDeductStock(Ingredient ingredient, int quantity)
