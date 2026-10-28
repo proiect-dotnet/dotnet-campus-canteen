@@ -1,6 +1,8 @@
 using dotnet_campus_canteen.Domain.Common;
+using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Domain.Students;
 using dotnet_campus_canteen.Features.Common;
 
@@ -11,17 +13,20 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
   private readonly IOrderRepository _orderRepo;
   private readonly IStudentRepository _studentRepo;
   private readonly IMenuItemRepository _menuItemRepo;
+  private readonly IStockRepository _stockRepo;
   private readonly ILogger<CreateOrderHandler> _logger;
 
   public CreateOrderHandler(
       IOrderRepository orderRepo,
       IStudentRepository studentRepo,
       IMenuItemRepository menuItemRepo,
+      IStockRepository stockRepo,
       ILogger<CreateOrderHandler> logger)
   {
     _orderRepo = orderRepo;
     _studentRepo = studentRepo;
     _menuItemRepo = menuItemRepo;
+    _stockRepo = stockRepo;
     _logger = logger;
   }
 
@@ -62,7 +67,21 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
           return Result.Failure<CreateOrderResponse>(notFoundError);
         }
 
-        var lineResult = OrderLine.Create(Guid.NewGuid(), line.MenuItemId, line.Quantity, menuItem.Price);
+        if (line.RemovedIngredients is not null && line.RemovedIngredients.Count > 0)
+        {
+          var availableIngredients = menuItem.Ingredients.ToList();
+          foreach (var removed in line.RemovedIngredients)
+          {
+            if (!availableIngredients.Remove(removed))
+            {
+              var error = new Error("InvalidRemovedIngredient", $"Cannot remove ingredient '{removed}' because it is not part of MenuItem '{menuItem.Name}'");
+              _logger.LogWarning("Invalid removed ingredient for MenuItem {MenuItemId}: {Message}", line.MenuItemId, error.Message);
+              return Result.Failure<CreateOrderResponse>(error);
+            }
+          }
+        }
+
+        var lineResult = OrderLine.Create(Guid.NewGuid(), line.MenuItemId, line.Quantity, menuItem.Price, line.RemovedIngredients);
         if (lineResult.IsFailure)
         {
           _logger.LogWarning("Invalid OrderLine: {Message}", lineResult.Error!.Message);
@@ -73,10 +92,57 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       }
     }
 
+    // Calculate required stocks for remaining ingredients
+    var requiredStocks = new Dictionary<Ingredient, int>();
+    if (command.Lines is not null)
+    {
+      foreach (var line in command.Lines)
+      {
+        var menuItem = menuItemsMap[line.MenuItemId];
+        var remainingIngredients = menuItem.Ingredients.ToList();
+        if (line.RemovedIngredients is not null)
+        {
+          foreach (var removed in line.RemovedIngredients)
+          {
+            remainingIngredients.Remove(removed);
+          }
+        }
+
+        foreach (var ing in remainingIngredients)
+        {
+          requiredStocks[ing] = requiredStocks.GetValueOrDefault(ing, 0) + line.Quantity;
+        }
+      }
+    }
+
+    // Check availability
+    var currentStocks = _stockRepo.GetAllStocks();
+    foreach (var (ing, needed) in requiredStocks)
+    {
+      var available = currentStocks.TryGetValue(ing, out var qty) ? qty : 0;
+      if (available < needed)
+      {
+        var error = new Error("InsufficientStock", $"Not enough stock for ingredient '{ing}'. Required: {needed}, Available: {available}");
+        _logger.LogWarning("Insufficient stock for Order creation: {Message}", error.Message);
+        return Result.Failure<CreateOrderResponse>(error);
+      }
+    }
+
+    // Deduct stock
+    foreach (var (ing, needed) in requiredStocks)
+    {
+      _stockRepo.TryDeductStock(ing, needed);
+    }
+
     var newId = Guid.NewGuid();
     var orderResult = Order.Create(newId, command.StudentId, pickupWindowResult.Value, orderLines);
     if (orderResult.IsFailure)
     {
+      // Rollback deducted stock
+      foreach (var (ing, needed) in requiredStocks)
+      {
+        _stockRepo.AddStock(ing, needed);
+      }
       _logger.LogWarning("Failed to create Order: {Message}", orderResult.Error!.Message);
       return Result.Failure<CreateOrderResponse>(orderResult.Error!);
     }
@@ -85,6 +151,11 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     var addResult = await _orderRepo.AddAsync(order);
     if (addResult.IsFailure)
     {
+      // Rollback deducted stock
+      foreach (var (ing, needed) in requiredStocks)
+      {
+        _stockRepo.AddStock(ing, needed);
+      }
       _logger.LogWarning("Failed to create Order with ID {OrderId}: {Message}", order.Id, addResult.Error!.Message);
       return Result.Failure<CreateOrderResponse>(addResult.Error!);
     }
@@ -98,7 +169,7 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
   private static CreateOrderResponse MapToResponse(Order order)
   {
     var pickupDto = new OrderPickupWindowDto(order.PickupWindow.Start, order.PickupWindow.End);
-    var lineDtos = order.Lines.Select(l => new OrderLineDto(l.MenuItemId, l.Quantity, l.UnitPrice.Value, l.UnitPrice.Currency)).ToList();
+    var lineDtos = order.Lines.Select(l => new OrderLineDto(l.MenuItemId, l.Quantity, l.UnitPrice.Value, l.UnitPrice.Currency, l.RemovedIngredients)).ToList();
     var totalDto = new OrderPriceDto(order.Total.Value, order.Total.Currency);
     return new CreateOrderResponse(order.Id, order.StudentId, pickupDto, order.Status, lineDtos, totalDto);
   }

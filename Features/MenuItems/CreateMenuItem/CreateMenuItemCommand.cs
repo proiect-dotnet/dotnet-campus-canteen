@@ -3,4 +3,11 @@ using dotnet_campus_canteen.Domain.MenuItems;
 
 namespace dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
 
-public record CreateMenuItemCommand(decimal Price, Currency Currency, string Name, string ImgUrl, string? Description, IReadOnlyCollection<Ingredient>? Ingredients);
+public record CreateMenuItemCommand(
+    decimal Price,
+    Currency Currency,
+    string Name,
+    string ImgUrl,
+    string? Description,
+    IReadOnlyCollection<Ingredient>? Ingredients,
+    IReadOnlyDictionary<Ingredient, int>? IngredientCounts = null);

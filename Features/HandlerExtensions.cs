@@ -13,7 +13,10 @@ using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemImgUrl;
 using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemName;
 using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemPrice;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
+using dotnet_campus_canteen.Features.Orders.RemoveIngredientFromOrder;
 using dotnet_campus_canteen.Features.Orders.UpdateOrder;
+using dotnet_campus_canteen.Features.Stocks.GetStocks;
+using dotnet_campus_canteen.Features.Stocks.UpdateStockCount;
 using dotnet_campus_canteen.Features.Students.DeleteStudent;
 
 namespace dotnet_campus_canteen.Features;
@@ -42,6 +45,11 @@ public static class HandlerExtensions
     // Orders
     services.AddScoped<ICommandHandler<CreateOrderCommand, CreateOrderResponse>, CreateOrderHandler>();
     services.AddScoped<ICommandHandler<UpdateOrderCommand, UpdateOrderResponse>, UpdateOrderHandler>();
+    services.AddScoped<ICommandHandler<RemoveIngredientFromOrderCommand, RemoveIngredientFromOrderResponse>, RemoveIngredientFromOrderHandler>();
+
+    // Stocks
+    services.AddScoped<ICommandHandler<UpdateStockCountCommand, UpdateStockCountResponse>, UpdateStockCountHandler>();
+    services.AddScoped<IQueryHandler<GetStocksQuery, IReadOnlyList<StockDto>>, GetStocksHandler>();
 
     // Students
     services.AddScoped<ICommandHandler<DeleteStudentCommand>, DeleteStudentHandler>();

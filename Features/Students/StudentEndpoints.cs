@@ -6,6 +6,7 @@ using dotnet_campus_canteen.Features.MenuItems.GetMenuItems;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
 using dotnet_campus_canteen.Features.Orders.GetOrderById;
 using dotnet_campus_canteen.Features.Orders.GetOrders;
+using dotnet_campus_canteen.Features.Orders.RemoveIngredientFromOrder;
 using dotnet_campus_canteen.Features.Students.AddOrderToStudent;
 using dotnet_campus_canteen.Features.Students.CreateStudent;
 using dotnet_campus_canteen.Features.Students.DeleteStudent;
@@ -48,6 +49,7 @@ public static class StudentEndpoints
       CreateOrderEndpoint.Map(orderGroup);
       GetOrdersEndpoint.Map(orderGroup);
       GetOrderByIdEndpoint.Map(orderGroup);
+      RemoveIngredientFromOrderEndpoint.Map(orderGroup);
 
       // Student Menu & Daily Menus (browsing available food)
       var menuGroup = root.MapGroup("/menuitem");

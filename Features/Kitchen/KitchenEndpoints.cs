@@ -17,7 +17,10 @@ using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemPrice;
 using dotnet_campus_canteen.Features.Orders.DeleteOrder;
 using dotnet_campus_canteen.Features.Orders.GetOrderById;
 using dotnet_campus_canteen.Features.Orders.GetOrders;
+using dotnet_campus_canteen.Features.Orders.RemoveIngredientFromOrder;
 using dotnet_campus_canteen.Features.Orders.UpdateOrder;
+using dotnet_campus_canteen.Features.Stocks.GetStocks;
+using dotnet_campus_canteen.Features.Stocks.UpdateStockCount;
 
 namespace dotnet_campus_canteen.Features.Kitchen;
 
@@ -35,6 +38,7 @@ public static class KitchenEndpoints
       DeleteOrderEndpoint.Map(orderGroup);
       GetOrdersEndpoint.Map(orderGroup);
       GetOrderByIdEndpoint.Map(orderGroup);
+      RemoveIngredientFromOrderEndpoint.Map(orderGroup);
 
       // DailyMenus (Kitchen daily menu authoring & item scheduling)
       var dailyGroup = root.MapGroup("/dailymenus");
@@ -57,6 +61,11 @@ public static class KitchenEndpoints
       UpdateMenuItemImgUrlEndpoint.Map(menuGroup);
       GetMenuItemsEndpoint.Map(menuGroup);
       GetMenuItemByIdEndpoint.Map(menuGroup);
+
+      // Stocks (Kitchen inventory & stock counts)
+      var stockGroup = root.MapGroup("/stocks");
+      UpdateStockCountEndpoint.Map(stockGroup);
+      GetStocksEndpoint.Map(stockGroup);
     }
   }
 }

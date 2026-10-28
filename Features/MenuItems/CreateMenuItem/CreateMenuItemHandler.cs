@@ -20,7 +20,12 @@ public class CreateMenuItemHandler : ICommandHandler<CreateMenuItemCommand, Crea
     _logger.LogInformation("Creating new MenuItem with Name: {ItemName} and Price: {Price} {Currency}", command.Name, command.Price, command.Currency);
     var newId = Guid.NewGuid();
     var price = new Price(command.Price, command.Currency);
-    var menuItemResult = MenuItem.Create(newId, price, command.Name, command.ImgUrl, command.Description, command.Ingredients);
+    var ingredients = command.Ingredients;
+    if ((ingredients is null || ingredients.Count == 0) && command.IngredientCounts is not null)
+    {
+      ingredients = MenuItem.ExpandIngredientCounts(command.IngredientCounts);
+    }
+    var menuItemResult = MenuItem.Create(newId, price, command.Name, command.ImgUrl, command.Description, ingredients);
     if (menuItemResult.IsFailure)
     {
       _logger.LogWarning("Failed to create MenuItem with Name {name} due to validation error: {Message}", command.Name, menuItemResult.Error!.Message);
