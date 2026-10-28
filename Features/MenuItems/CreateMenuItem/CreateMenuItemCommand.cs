@@ -1,0 +1,6 @@
+using dotnet_campus_canteen.Domain.Ingredients;
+using dotnet_campus_canteen.Domain.MenuItems;
+
+namespace dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
+
+public record CreateMenuItemCommand(decimal Price, Currency Currency, string Name, string ImgUrl, string? Description, IReadOnlyCollection<Ingredient>? Ingredients);
