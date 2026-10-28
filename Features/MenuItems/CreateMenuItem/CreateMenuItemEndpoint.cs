@@ -15,7 +15,7 @@ public class CreateMenuItemEndpoint
       ICommandHandler<CreateMenuItemCommand, CreateMenuItemResponse> handler
       )
   {
-    var command = new CreateMenuItemCommand(request.Price, request.Currency, request.Name, request.ImgUrl, request.Description, request.Ingredients);
+    var command = new CreateMenuItemCommand(request.Price, request.Currency, request.Name, request.ImgUrl, request.Description, request.Ingredients, request.IngredientCounts);
     var result = await handler.HandleAsync(command);
     if (result.IsFailure)
     {

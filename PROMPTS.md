@@ -395,3 +395,84 @@ integration tests, not the isolated unit tests.
 updated to match the integration-test project. The obsolete root test project
 file was removed. The integration suite passed with **126 passed, 0 failed,
 0 skipped**.
+| `CampusCanteenAPI.postman_collection.json` | Modified | Added Orders and Persona folders, real order creation, and updated 409 duplicate assertions |
+
+- **Verification:** Executed full automated collection test via `newman run CampusCanteenAPI.postman_collection.json`: 94 requests and 108 assertions executed with 0 failures (100% pass rate).
+
+---
+
+### Prompt Log: 2026-10-28 22:37:00 - Stock Updates, Ingredient Customization, and Inventory Deduction
+
+- **User Prompt:**
+  > implement the following set of functionalities:
+  > 
+  > kitchen should be able to update stock counts 
+  > student should be able to remove certain ingredients from a menu item he ordered (add checks to not remove something that is not in the menu item)
+  > menu items each have a list of what ingredients they're made up of, including maybe even counts
+  > ordering a menu item subtracts that menu items ingredients from the total number of stocks
+
+- **Summary:** Implemented stock management endpoints for kitchen staff, added ingredient counts and recipe support to menu items, enabled students to customize orders by removing specific ingredients (with domain validation against item composition), and integrated stock inventory deduction and refunding into order placement and modification.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `CampusCanteenAPI.postman_collection.json` | Modified | Added requests testing kitchen stock updates, custom order removal, and invalid ingredient checks |
+| `Domain/MenuItems/MenuItem.cs` | Modified | Added IngredientCounts property and helper method to expand counts into ingredient collections |
+| `Domain/Orders/Order.cs` | Modified | Added RemoveIngredientFromLine domain method with status and composition validation |
+| `Domain/Orders/OrderLine.cs` | Modified | Added RemovedIngredients collection and RemoveIngredient method validating against menu item ingredients |
+| `Features/EndpointExtensions.cs` | Modified | Mapped stock endpoints to global route builder |
+| `Features/HandlerExtensions.cs` | Modified | Registered CQRS handlers for stock updates, stock queries, and ingredient removals |
+| `Features/Kitchen/KitchenEndpoints.cs` | Modified | Mapped stock management and order ingredient removal under kitchen route groups |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemCommand.cs` | Modified | Added optional IngredientCounts to command record |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemEndpoint.cs` | Modified | Forwarded IngredientCounts from request to command |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemHandler.cs` | Modified | Expanded IngredientCounts into ingredients collection when creating menu item |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemRequest.cs` | Modified | Added optional IngredientCounts to request record |
+| `Features/MenuItems/GetMenuItemById/GetMenuItemByIdHandler.cs` | Modified | Passed IngredientCounts when mapping entity to response DTO |
+| `Features/MenuItems/GetMenuItemById/GetMenuItemByIdResponse.cs` | Modified | Added optional IngredientCounts property to response record |
+| `Features/MenuItems/GetMenuItems/GetMenuItemsHandler.cs` | Modified | Evaluated stock counts against required ingredient quantities and mapped IngredientCounts |
+| `Features/MenuItems/GetMenuItems/GetMenuItemsResponse.cs` | Modified | Added optional IngredientCounts property to response record |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemCommand.cs` | Modified | Added optional IngredientCounts to update command record |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemEndpoint.cs` | Modified | Forwarded IngredientCounts from request to command |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemHandler.cs` | Modified | Handled IngredientCounts expansion and mapped IngredientCounts in response |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemRequest.cs` | Modified | Added optional IngredientCounts to request record |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemResponse.cs` | Modified | Added optional IngredientCounts property to response record |
+| `Features/Orders/CreateOrder/CreateOrderHandler.cs` | Modified | Validated removed ingredients, checked stock availability, and deducted required inventory |
+| `Features/Orders/CreateOrder/CreateOrderLineRequest.cs` | Modified | Added optional RemovedIngredients list to order line request |
+| `Features/Orders/OrderLineDto.cs` | Modified | Added optional RemovedIngredients list to order line DTO |
+| `Features/Orders/OrdersEndpoints.cs` | Modified | Mapped RemoveIngredientFromOrderEndpoint under orders route group |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderCommand.cs` | Created | Defined CQRS command record carrying order ID, menu item ID, and ingredient |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderEndpoint.cs` | Created | Exposed POST and DELETE routes for removing ingredients from ordered items |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderHandler.cs` | Created | Handled ingredient removal from placed order and refunded deducted stock |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderRequest.cs` | Created | Defined request record carrying menu item ID and ingredient to remove |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderResponse.cs` | Created | Defined response record returning removed ingredient and remaining removals |
+| `Features/Stocks/GetStocks/GetStocksEndpoint.cs` | Created | Exposed GET endpoints returning all stocks or filtered by ingredient |
+| `Features/Stocks/GetStocks/GetStocksHandler.cs` | Created | Handled stock querying across all ingredients from repository |
+| `Features/Stocks/GetStocks/GetStocksQuery.cs` | Created | Defined query record with optional ingredient filter |
+| `Features/Stocks/GetStocks/StockDto.cs` | Created | Defined stock item DTO containing ingredient, quantity, and price |
+| `Features/Stocks/StockEndpoints.cs` | Created | Configured minimal API route mapping for /api/v1/stocks |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountCommand.cs` | Created | Defined CQRS command record carrying ingredient and target quantity |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountEndpoint.cs` | Created | Exposed PUT and POST endpoints for kitchen stock count updates |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountHandler.cs` | Created | Validated quantity non-negativity and updated stock in repository |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountRequest.cs` | Created | Defined request record carrying optional ingredient and quantity |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountResponse.cs` | Created | Defined response record returning updated ingredient and quantity |
+| `Features/Students/StudentEndpoints.cs` | Modified | Mapped RemoveIngredientFromOrderEndpoint under student orders group |
+| `Infrastructure/Configurations/MenuItemConfiguration.cs` | Modified | Ignored computed IngredientCounts property in EF Core model configuration |
+| `Infrastructure/Configurations/OrderConfiguration.cs` | Modified | Serialized and deserialized RemovedIngredients list in OrderLine JSON converter |
+| `tests/dotnet-campus-canteen.Tests/StockAndIngredientOrderingTests.cs` | Created | Added comprehensive unit and integration tests verifying all 4 requirements |
+
+- **Verification:** Ran `dotnet test` (28/28 tests passed), verified 19 handlers match 19 AddScoped registrations in HandlerExtensions.cs, and executed full Newman test suite against running application: 99 requests and 115 assertions passed with 0 failures (100% pass rate).
+
+
+
+
+
+
+
+
+
+
+
+
+
+

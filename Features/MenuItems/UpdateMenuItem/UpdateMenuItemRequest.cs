@@ -12,13 +12,14 @@ public record class UpdateMenuItemRequest
   public Currency? Currency { get; init; }
   public string? ImgUrl { get; init; }
   public IReadOnlyCollection<Ingredient>? Ingredients { get; init; }
+  public IReadOnlyDictionary<Ingredient, int>? IngredientCounts { get; init; }
 
   public UpdateMenuItemRequest()
   {
   }
 
   [JsonConstructor]
-  public UpdateMenuItemRequest(string name, decimal price, string? description = null, Currency? currency = null, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null)
+  public UpdateMenuItemRequest(string name, decimal price, string? description = null, Currency? currency = null, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null, IReadOnlyDictionary<Ingredient, int>? ingredientCounts = null)
   {
     Name = name;
     Price = price;
@@ -26,9 +27,10 @@ public record class UpdateMenuItemRequest
     Currency = currency;
     ImgUrl = imgUrl;
     Ingredients = ingredients;
+    IngredientCounts = ingredientCounts;
   }
 
-  public UpdateMenuItemRequest(decimal price, Currency currency, string name, string? imgUrl = null, string? description = null, IReadOnlyCollection<Ingredient>? ingredients = null)
+  public UpdateMenuItemRequest(decimal price, Currency currency, string name, string? imgUrl = null, string? description = null, IReadOnlyCollection<Ingredient>? ingredients = null, IReadOnlyDictionary<Ingredient, int>? ingredientCounts = null)
   {
     Price = price;
     Currency = currency;
@@ -36,5 +38,6 @@ public record class UpdateMenuItemRequest
     ImgUrl = imgUrl;
     Description = description;
     Ingredients = ingredients;
+    IngredientCounts = ingredientCounts;
   }
 }

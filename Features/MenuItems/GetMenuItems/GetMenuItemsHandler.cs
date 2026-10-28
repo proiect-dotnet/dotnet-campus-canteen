@@ -25,7 +25,7 @@ public class GetMenuItemsHandler : IQueryHandler<GetMenuItemsQuery, IReadOnlyLis
     if (query.OnlyAvailable == true)
     {
       var stocks = _stockRepo.GetAllStocks();
-      items = items.Where(item => item.Ingredients.All(i => stocks.TryGetValue(i, out var q) && q >= 1)).ToList();
+      items = items.Where(item => item.IngredientCounts.All(pair => stocks.TryGetValue(pair.Key, out var q) && q >= pair.Value)).ToList();
     }
 
     IReadOnlyList<GetMenuItemsResponse> response = items.Select(MapToResponse).ToList();
@@ -34,6 +34,6 @@ public class GetMenuItemsHandler : IQueryHandler<GetMenuItemsQuery, IReadOnlyLis
 
   private static GetMenuItemsResponse MapToResponse(MenuItem item)
   {
-    return new GetMenuItemsResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl, item.Description, item.Ingredients);
+    return new GetMenuItemsResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl, item.Description, item.Ingredients, item.IngredientCounts);
   }
 }
