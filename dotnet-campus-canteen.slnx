@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="dotnet-campus-canteen.csproj" />
+  <Project Path="dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj" />
+</Solution>

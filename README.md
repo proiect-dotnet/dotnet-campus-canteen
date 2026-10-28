@@ -45,3 +45,18 @@
 ## Basic Flow Diagram (Claudiu has been used)
 
 ![Diagram](https://myimgs.org/storage/images/58464/Screenshot2026-10-13220746.png)
+
+
+## Running Tests
+
+```bash
+# Run all tests
+dotnet test --nologo -v minimal
+
+# Run with detailed output
+dotnet test --logger "console;verbosity=normal"
+
+# Run tests with code coverage report
+dotnet test --collect:"XPlat Code Coverage"
+reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:"coveragereport" -reporttypes:Html
+```
