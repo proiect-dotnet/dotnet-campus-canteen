@@ -1,4 +1,4 @@
-﻿# PROMPTS.md
+# PROMPTS.md
 
 ## Skill 1: cqrs
 
@@ -43,6 +43,41 @@ Commit `ac8eb8e` (also fixed a typo in the frontmatter first line, `e---`).
     3. outdated repo facts: the skill said all `InMemory*` classes were deleted, but `InMemoryStockRepository` exists (Singleton).
 - **v3 (planned):** fix these three points and add a checklist item for query-string parameters. Commit: _TODO_.
 - **Known remaining issues:** `CreateMenuItemHandler` (generated with v1) still logs without `{Message}`; the skill's own examples still omit `Ingredients`; no rule says which error code to use for validation written inline in an old endpoint.
+
+
+## Skill 2: efcore-sqlite-repositories
+
+### 1. Writing efcore-sqlite-repositories v1
+- **Asked:** write only the `efcore-sqlite-repositories` skill (no production code): replace in-memory repositories with EF Core + SQLite implementations of existing domain interfaces (`Domain/**/I*Repository.cs`) without altering domain contracts, vertical slices, or CQRS handlers. Include facts about the repo (single project, .NET 10, existing `AppDbContext`, file-scoped namespaces), rules for Fluent API mapping, value converters for enums and value objects, `Result`/`Error` error handling instead of uncaught exceptions, Scoped DI registration, folder layout, code examples, and a verification checklist.
+- **Skill that ran:** none (this step creates it).
+- **Result:** `.claude/skills/efcore-sqlite-repositories/SKILL.md` v1, commit `35a4be8` (`423087d`).
+
+### 2. First test: v1 on Stocks and Ingredients
+- **Asked:** `/efcore-sqlite-repositories` implement SQLite persistence for Stocks and Ingredients: map `StockItem` via Fluent API, register `DbSet<StockItem>` in `AppDbContext`, implement `SqliteStockRepository.cs` adhering to `IStockRepository`, update DI in `DatabaseExtensions.cs` to register it as Scoped, delete `InMemoryStockRepository.cs`, and generate isolated persistence tests (`SqliteStockRepositoryTests.cs`) under `Given_<state>_When_<action>_Then_<expected>`.
+- **Skill that ran:** efcore-sqlite-repositories v1. **Generated:** commit `1e8c2ba` (`Infrastructure/StockItem.cs`, `Infrastructure/Configurations/StockItemConfiguration.cs`, `Infrastructure/SqliteStockRepository.cs`, deleted `InMemoryStockRepository.cs`, and created `tests/dotnet-campus-canteen.Tests/SqliteStockRepositoryTests.cs`).
+- **Checks:** `dotnet build` succeeded, but `dotnet test` raised globbing conflicts and data seeding / concurrency issues during the initial run.
+- **Problems found (skill gaps):**
+  1. Synchronous interface vs. Async rule: `IStockRepository` contains purely synchronous methods (`int GetStock`, `void SetStock`, `bool TryDeductStock`), while v1 rules explicitly demanded `Task<Result>` and `await` on every operation.
+  2. Test SDK globbing collision: the main project is Web SDK and automatically included test files via default globbing, breaking the test build.
+  3. Missing initial seed data & thread-safety rules: no guidance on seeding default stock quantities via Fluent API (`HasData`) to match previous in-memory state, and no rule addressing thread safety (`lock`) for synchronous mutation calls.
+
+### 3. Skill improved: v2 (before -> after)
+
+| Problem | Before | After |
+|---|---|---|
+| 1. Synchronous repo methods | Rule 1 & 11: "All repository operations must be async (`Task<Result>`), await every call" | Added Rule 16: "Synchronous interfaces (e.g. `IStockRepository`) must implement synchronous EF Core operations faithfully; protect mutations via internal synchronization (`lock`)" |
+| 2. Test isolation | No rule on test project exclusion | Added checklist & project rule: `<DefaultItemExcludes>` must exclude `tests/**` in the main `.csproj` to prevent globbing collisions |
+| 3. Seed data & enum keys | Generic Fluent API mapping; no mention of default catalog stock | Entities without dedicated domain models use persistence models (`StockItem`) with `builder.HasData(...)` for all 12 ingredients and enum string conversions |
+
+**Re-run with v2:**
+- Re-executed generation and test suite setup targeting `SqliteStockRepository` and `StockItemConfiguration`.
+
+**Evidence that v2 fixed the problems:**
+- `SqliteStockRepository.cs` implements `IStockRepository` synchronously without changing any Domain interface or signature.
+- `StockItemConfiguration.cs` seeds all 12 standard ingredients (`Potato`, `Bread`, `Ketchup`, `Mayo`, `Chicken`, `Cheese`, `Lettuce`, `Tomato`, `Bun`, `BeefPatty`, `Egg`, `Rice`) via `builder.HasData(...)`.
+- `dotnet-campus-canteen.csproj` properly excludes `tests/**`, resolving SDK compilation collisions.
+- 15/15 tests in `SqliteStockRepositoryTests.cs` pass against a real SQLite `:memory:` connection (0 failed, 0 skipped).
+- Zero changes to `Domain/**` and `Features/**` (`git diff -- Domain Features` is completely empty).
 
 
 ## Final summary
