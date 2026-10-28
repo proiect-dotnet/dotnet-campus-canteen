@@ -1,4 +1,4 @@
-e---
+---
 name: cqrs
 description: Converts or creates CampusCanteen use cases as CQRS commands and queries with hand-written handlers (ICommandHandler / IQueryHandler, resolved through DI, no MediatR), returning Result / Result<T> and mapping Error to 400/404/409 with TypedResults. Use when asked to "convert a slice to CQRS", "refactor <UseCase> into a command/query", "add CQRS handlers", "create a new use case/endpoint for <Resource>", "move logic out of the endpoint into a handler", or any new Create/Update/Delete/Get slice under Features/.
 ---
@@ -55,7 +55,7 @@ Handler
     - not found → `new Error("<Entity>NotFound", $"<Entity> with ID {id} was not found")`
     - duplicate → `new Error("Duplicate<Thing>", "...")`
     - a domain method that returns `bool` (`Student.AddOrder` / `RemoveOrder`): `false` becomes `Error("DuplicateOrder", ...)` or `Error("OrderNotFound", ...)` respectively.
-15. Logging moves from the endpoint into the handler. Keep the existing messages and structured placeholders (`"Fetching MenuItem with ID {Id}"`, `"... not found"`, `"Successfully ..."`); use `LogInformation` for start/success and `LogWarning` for each failure.
+15. Logging moves from the endpoint into the handler. Keep the existing messages and structured placeholders (`"Fetching MenuItem with ID {Id}"`, `"... not found"`, `"Successfully ..."`); use `LogInformation` for start/success and `LogWarning` for each failure. Every failure log line that handles a failed `Result` must include the error text through a structured `{Message}` placeholder filled with `Error.Message`, so the log says *why* the request failed. If an old message lacks it, keep its wording and append `: {Message}`, e.g. `"Failed to create MenuItem with Name {Name} due to validation error"` → `"Failed to create MenuItem with Name {Name} due to validation error: {Message}", command.Name, menuItemResult.Error!.Message`.
 
 Error → HTTP
 16. The HTTP meaning is read from `Error.Code` by `ErrorExtensions.GetKind()`. `Error` itself is not changed.
@@ -245,6 +245,8 @@ builder.Services.AddFeatureHandlers();
 ## Example of the target shape (EXAMPLE, not a template to paste blindly)
 
 The code below shows what a converted slice should look like, using the real `MenuItems` resource. It compiles against the current repo when added together with the shared files above.
+
+The example shows the **shape only**. Real slices may have more or different fields than the example (for example, the real `CreateMenuItemRequest` has an `Ingredients` field that the example below does not show), so always re-read the real slice files before converting them, and take the fields from those files, not from this example.
 
 ### Command: CreateMenuItem
 
@@ -438,12 +440,12 @@ The handler implements `ICommandHandler<DeleteMenuItemCommand>` and returns `Tas
    - the `Location` URL format (for Create);
    - every log message.
 3. **Classify.** Decide command or query (rules 1–2) and pick the interface (rule 6).
-4. **Create the command or query record.** One parameter per route value and body field the old handler used, in request order, with route ids first.
+4. **Create the command or query record.** One parameter per route value and body field the old handler used, in request order, with route ids first. Copy ALL fields from the REAL current `<UseCase>Request` file (and from the real current entity or `<UseCase>Response` where relevant), not from the example in this skill, and pass every field on to the domain call. If the real request has fields that the example does not have (for example `Ingredients` on CreateMenuItem), include them.
 5. **Create the handler.** Move the old `Handle` body into `HandleAsync`, statement for statement:
    - `return TypedResults.NotFound(...)` for a `null` entity → `return Result.Failure<T>(new Error("<Entity>NotFound", ...))`;
    - `return TypedResults.BadRequest(x.Error!.Message)` → `return Result.Failure<T>(x.Error!)`;
    - the success response construction → `return Result.Success(response)`;
-   - logger calls move unchanged, except the `ILogger<>` type argument becomes the handler.
+   - logger calls move unchanged, except the `ILogger<>` type argument becomes the handler, and a failure log line without the error text gets `: {Message}` appended (rule 15).
 6. **Rewrite the endpoint** to the thin shape (rules 17–21). Keep the `Map` line byte-for-byte.
 7. **Keep `<UseCase>Request` / `<UseCase>Response` unchanged.** Delete nothing else. The old endpoint-only code is replaced in place, so no orphan files remain.
 8. **Register the handler.** Add its line to `Features/HandlerExtensions.cs` under its resource comment, with the needed `using`. The `<Resource>Endpoints.cs` aggregator does not change, because it still calls `<UseCase>Endpoint.Map(group)`.
@@ -464,7 +466,7 @@ The handler implements `ICommandHandler<DeleteMenuItemCommand>` and returns `Tas
 
 ## Checklist (run after generating; fix and re-run until every item passes)
 
-Run from the repo root (Git Bash):
+Run from the repo root in Git Bash (the Bash tool in Claude Code), not in PowerShell: the checks use `grep`, `find` and `wc`, and in PowerShell `find` is the Windows `find.exe` and `grep` / `wc` do not exist.
 
 1. **Build passes:** `dotnet build` reports `0 Error(s)` and no new warnings.
 2. **No throws in handlers:** `grep -rn "throw" Features --include=*Handler.cs` prints nothing.
@@ -475,13 +477,14 @@ Run from the repo root (Git Bash):
    Also read each endpoint: its only `if` is `if (result.IsFailure)`.
 4. **Handlers use interfaces only:** `grep -rnE "AppDbContext|Sqlite|InMemory|EntityFrameworkCore|TypedResults|HttpContext" Features --include=*Handler.cs` prints nothing.
 5. **Queries do not mutate:** `grep -nE "\.(Add|Update|Delete)Async|\.(Set|Add|Remove|Mark|Cancel|Update)[A-Za-z]*\(" Features/*/Get*/*Handler.cs` prints nothing (query handlers are the ones in `Get*` folders and implement `IQueryHandler`).
-6. **One folder per use case:** every `*Command.cs` / `*Query.cs` sits next to exactly one `*Handler.cs` and one `*Endpoint.cs` with the same `<UseCase>` prefix. `find Features -name "*Handler.cs" | wc -l` equals the number of `HandlerExtensions.cs` registration lines.
+6. **One folder per use case:** every `*Command.cs` / `*Query.cs` sits next to exactly one `*Handler.cs` and one `*Endpoint.cs` with the same `<UseCase>` prefix. `find Features -name "*Handler.cs" -not -path "Features/Common/*" | wc -l` equals `grep -c "AddScoped" Features/HandlerExtensions.cs`. (`Features/Common/` is excluded because `ICommandHandler.cs` and `IQueryHandler.cs` also match `*Handler.cs` but are not handlers.)
 7. **Every handler is registered:** each `*Handler` class name appears exactly once in `Features/HandlerExtensions.cs`, and `Program.cs` contains `AddFeatureHandlers()` once.
 8. **No mediator library:** `grep -rniE "mediatr|wolverine|\bmediator\b" --include=*.cs --include=*.csproj .` prints nothing.
 9. **Routes unchanged:** `git diff -- Features | grep -E "^[-+].*\.Map(Get|Post|Put|Patch|Delete)\("` prints nothing for converted slices (new use cases add only `+` lines).
 10. **Contracts unchanged:** `git diff --stat -- "Features/**/*Request.cs" "Features/**/*Response.cs"` is empty for converted slices.
 11. **Forbidden areas untouched:** `git diff --stat -- Domain Infrastructure "*.csproj"` is empty.
 12. **Status codes unchanged:** for each converted slice, compare the statuses noted in Procedure A.2 with the new mapping (rule 16). Every difference must be one of the known differences below. List them in your final report; any other difference is a bug.
+13. **All request fields carried over:** for each converted slice, every property of the old `<UseCase>Request` is present in the `<UseCase>Command` (or Query), is copied in the endpoint, and is passed on to the domain call in the handler. Compare against the real Request file, not against the example in this skill.
 
 ### Known, intentional status differences caused by rule 16 (report them, do not "fix" them)
 - `POST /api/v1/dailymenus/{id}/menuitems` with an item that is already on the menu (`DuplicateMenuItem`): 400 → **409**.
