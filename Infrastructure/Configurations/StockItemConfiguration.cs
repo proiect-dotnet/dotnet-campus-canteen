@@ -35,6 +35,7 @@ public class StockItemConfiguration : IEntityTypeConfiguration<StockItem>
       new StockItem { Ingredient = Ingredient.BeefPatty, Quantity = 50, Price = 10.00m },
       new StockItem { Ingredient = Ingredient.Egg, Quantity = 120, Price = 1.50m },
       new StockItem { Ingredient = Ingredient.Rice, Quantity = 90, Price = 4.00m }
+
     );
   }
 }
