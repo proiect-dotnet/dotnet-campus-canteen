@@ -9,6 +9,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="dotnet_campus_canteen.Domain.MenuItems" />
+    <Using Include="dotnet_campus_canteen.Domain.Ingredients" />
   </ItemGroup>
 
   <ItemGroup>

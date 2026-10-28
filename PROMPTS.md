@@ -186,3 +186,83 @@ integration-testing (D:\dotnet-campus-canteen\.agents\skills\integration-testing
 
 ### Outcome
 Initial test generation followed the skill instructions closely. When compilation and execution failures occurred due to syntax limitations (`using var (a, b)`), missing global usings, and string enum serialization in Minimal APIs, the skill `SKILL.md` was updated accordingly and all affected test files were regenerated rather than hand-edited. Following regeneration, all 107 tests compiled cleanly and passed with 100% success rate against isolated in-memory SQLite databases.
+
+
+---
+
+## [2026-10-28] — Review and update integration tests after dev branch merge (CQRS DailyMenus & MenuItems)
+
+### Prompt
+Use the existing integration-testing skill to review and update the integration tests after the recent merge from the dev branch.
+Tasks:
+1. Inspect the existing integration-testing skill, the current project structure, and all existing tests.
+2. Run dotnet test and report the actual results. Do not assume that the tests are failing.
+3. Compare the current API endpoints and behavior with the existing integration tests. Pay particular attention to the CQRS changes for DailyMenus and MenuItems.
+4. Identify which existing tests remain valid, which tests need updating, and which new behaviors are not covered.
+5. Verify important scenarios, including HTTP responses, input validation, missing resources, CRUD operations, returned results, and relevant error cases. Do not invent behavior that is not supported by the current implementation.
+6. Add new tests only where genuine coverage gaps exist. Avoid duplicate tests and do not automatically create one test for every new file or handler.
+7. Follow the existing architecture and conventions. Do not modify production code merely to make tests pass.
+8. Generate or update tests through the integration-testing skill, following its rules. Do not manually edit generated test code. If changes to the skill are necessary, update the skill and regenerate the affected tests.
+9. Run dotnet test again and report the total number of tests, passed tests, failed tests, and skipped tests.
+10. Update PROMPTS.md, preserving the existing content and adding the prompt used, the skill involved, any skill changes and their reasons, the commands executed, and the test results.
+11. Summary of retained, updated, and new tests, test results, and clarifications.
+
+### Skill used
+integration-testing (.agents/skills/integration-testing/SKILL.md & .claude/skills/integration-testing/SKILL.md)
+
+### Inspection findings
+- Pre-existing test suite: 107 tests across 32 test classes, all passing (107 passed, 0 failed, 0 skipped).
+- Merge from `dev` introduced CQRS architecture for `DailyMenus` and `MenuItems` with commands, queries, handlers, and result-to-HTTP mapping (`ErrorExtensions.ToHttpResult`).
+- A new endpoint slice was introduced in `DailyMenus`: `GET /api/v1/dailymenus/{id:guid}` via `GetDailyMenuByIdEndpoint` and `GetDailyMenuByIdHandler`. It had 0 integration tests.
+- `GetMenuItems` CQRS query handler added query-string filtering: `bool? onlyAvailable` (`GET /api/v1/menuitem?onlyAvailable=true`), filtering items where all ingredients are available in stock.
+- `DeleteMenuItem` CQRS command handler added cascade cleanup: deleting a menu item cascades to remove references to that item from all daily menus referencing it in the repository.
+- All other existing tests for `MenuItems`, `DailyMenus`, `Orders`, and `Students` continue to match endpoint behavior and remain valid.
+
+#### Endpoint inventory (CQRS slices reviewed)
+| Method | Group base | Full route | Success code | Failure conditions and codes | Notes / CQRS Handler |
+|--------|-----------|------------|--------------|------------------------------|----------------------|
+| POST   | `/api/v1/menuitem` | `/api/v1/menuitem` | 201 Created | 400 blank name, 400 negative price, 400 invalid imgUrl | `CreateMenuItemHandler` |
+| GET    | `/api/v1/menuitem` | `/api/v1/menuitem` | 200 OK | — | `GetMenuItemsHandler` (supports `?onlyAvailable=true`) |
+| GET    | `/api/v1/menuitem` | `/api/v1/menuitem/{id:guid}` | 200 OK | 404 not found | `GetMenuItemByIdHandler` |
+| PUT    | `/api/v1/menuitem` | `/api/v1/menuitem/{id:guid}` | 200 OK | 404 not found, 400 blank name, 400 negative price | `UpdateMenuItemHandler` |
+| DELETE | `/api/v1/menuitem` | `/api/v1/menuitem/{id:guid}` | 204 NoContent | 404 not found | `DeleteMenuItemHandler` (cascades to `DailyMenu.RemoveMenuItem`) |
+| PATCH  | `/api/v1/menuitem` | `/api/v1/menuitem/{id:guid}/price` | 200 OK | 404 not found, 400 negative price | `UpdateMenuItemPriceHandler` |
+| POST   | `/api/v1/dailymenus` | `/api/v1/dailymenus` | 201 Created | 400 past date | `CreateDailyMenuHandler` |
+| GET    | `/api/v1/dailymenus` | `/api/v1/dailymenus` | 200 OK | — | `GetDailyMenusHandler` |
+| GET    | `/api/v1/dailymenus` | `/api/v1/dailymenus/{id:guid}` | 200 OK | 404 not found | `GetDailyMenuByIdHandler` (new slice) |
+| GET    | `/api/v1/dailymenus` | `/api/v1/dailymenus/date/{date}` | 200 OK | 404 not found | `GetDailyMenuByDateEndpoint` |
+| PUT    | `/api/v1/dailymenus` | `/api/v1/dailymenus/{id:guid}` | 200 OK | 404 not found, 400 past date | `UpdateDailyMenuHandler` |
+| DELETE | `/api/v1/dailymenus` | `/api/v1/dailymenus/{id:guid}` | 204 NoContent | 404 not found | `DeleteDailyMenuHandler` |
+
+### Files created or modified
+| File | Action | Reason |
+|------|--------|--------|
+| `.agents/skills/integration-testing/SKILL.md` | Modified | Updated skill with guidance for query string testing, cascade side-effect assertions, global usings for `Domain.Ingredients`, and added `GetDailyMenuByIdTests` to structure. |
+| `.claude/skills/integration-testing/SKILL.md` | Created | Mirrored skill to `.claude/skills/` directory for Claude skill discovery compliance. |
+| `dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj` | Modified | Added global using `<Using Include="dotnet_campus_canteen.Domain.Ingredients" />` per updated skill. |
+| `dotnet-campus-canteen.Tests/Features/DailyMenus/GetDailyMenuByIdTests.cs` | Created | Added integration tests for new `GET /api/v1/dailymenus/{id:guid}` endpoint slice (happy path + 404 failure path). |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/GetMenuItemsTests.cs` | Modified (regenerated) | Added test for new CQRS query parameter `?onlyAvailable=true`. |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/DeleteMenuItemTests.cs` | Modified (regenerated) | Added test for new CQRS cascade delete behavior removing references from `DailyMenus`. |
+| `PROMPTS.md` | Modified | Preserved previous history and logged new review session, findings, commands, and test results. |
+
+### Commands executed
+- `git status`
+- `dotnet test --verbosity normal`
+- `git log -n 10 --oneline`
+- `git diff --stat 032346c..HEAD`
+- `dotnet test dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj --verbosity normal`
+
+### Test results
+- Initial run: Total: 107 passed, 0 failed, 0 skipped
+- Final run: Total: 111 passed, 0 failed, 0 skipped (Duration: 6.07s)
+
+### Skill changes made
+| Section changed | Before | After | Reason |
+|-----------------|--------|-------|--------|
+| Section 1.1 (`.csproj` template) | Global usings for `Xunit` and `MenuItems` | Added `<Using Include="dotnet_campus_canteen.Domain.Ingredients" />` | Eliminates repeated ingredient namespace imports in tests checking ingredient stocks and items. |
+| Section 3.1 (`Folder structure`) | DailyMenus listed without `GetDailyMenuByIdTests.cs` | Added `GetDailyMenuByIdTests.cs` under `DailyMenus/` | Reflects new CQRS slice for getting daily menu by ID. |
+| Section 4.3 (`Rules`) | Rules 1-8 without query-string and cascade rules | Added rules for Query-string parameters and Cascade side-effects | Standardizes integration test requirements for query filters and aggregate cascade side-effects. |
+| Section 4.5 (`Coverage requirement`) | Minimum happy path and failure path per slice | Added explicit note for query string filter paths and cascade delete cleanup verification | Guides future test generation to test query parameters and cascade mutations. |
+
+### Outcome
+Review identified that all 107 existing tests remained fully valid after the dev branch merge. Genuine gaps were identified: the newly introduced `GetDailyMenuById` endpoint had no tests, and new CQRS behaviors (`onlyAvailable` query filter in `GetMenuItems` and cascade reference removal in `DeleteMenuItem`) were uncovered. The skill was updated to cover query parameters and cascade verification, `GetDailyMenuByIdTests.cs` was generated, and `GetMenuItemsTests.cs` and `DeleteMenuItemTests.cs` were regenerated through the skill. The test suite grew from 107 to 111 tests, with all 111 tests passing against isolated in-memory SQLite instances.

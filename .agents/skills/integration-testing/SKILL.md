@@ -73,6 +73,7 @@ Create `dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj`:
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="dotnet_campus_canteen.Domain.MenuItems" />
+    <Using Include="dotnet_campus_canteen.Domain.Ingredients" />
   </ItemGroup>
 
   <ItemGroup>
@@ -150,6 +151,9 @@ dotnet-campus-canteen.Tests/
 │   │   ├── GetMenuItemByIdTests.cs
 │   │   └── ...
 │   ├── DailyMenus/
+│   │   ├── CreateDailyMenuTests.cs
+│   │   ├── GetDailyMenuByIdTests.cs
+│   │   └── ...
 │   ├── Students/
 │   └── Orders/
 └── dotnet-campus-canteen.Tests.csproj
@@ -354,6 +358,8 @@ public async Task Given_ValidRequest_When_CreateMenuItem_Then_Returns201AndPersi
 | No mocking library | Do not use Moq, NSubstitute, or any mocking framework. Infrastructure is the real SQLite factory. |
 | Real HTTP only | Never call a handler, repository, or use case directly. All calls go through `HttpClient`. |
 | Use FluentAssertions 7.* | All assertions use FluentAssertions. Do not use `Assert.Equal`, `Assert.True`, or bare xUnit asserts. |
+| Query-string parameters | When a query endpoint supports optional query-string parameters (e.g. `?onlyAvailable=true`), test the filtered path and verify both the response items and DB state. |
+| Cascade side-effects | When a command handler has cascade effects on other aggregates (e.g. `DeleteMenuItem` cascades to remove references from `DailyMenus`), assert that the affected aggregates in the database are properly updated. |
 
 ### 4.4 Parameterized tests
 
@@ -397,7 +403,9 @@ The failure scenario must be meaningful — it must test a code path that actual
 exists in the handler or the domain. Do not invent failure conditions.
 
 Additional tests are encouraged wherever the API has multiple distinct failure
-paths (e.g. not-found vs. invalid input vs. conflict).
+paths (e.g. not-found vs. invalid input vs. conflict), query filtering paths
+(such as `GET ...?onlyAvailable=true`), or command side effects (such as cascade
+cleanup of referencing entities on deletion).
 
 ---
 
