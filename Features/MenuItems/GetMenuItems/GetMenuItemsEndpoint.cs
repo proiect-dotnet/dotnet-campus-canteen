@@ -1,5 +1,4 @@
-using dotnet_campus_canteen.Domain.MenuItems;
-using dotnet_campus_canteen.Domain.Stocks;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.MenuItems.GetMenuItems;
@@ -11,25 +10,17 @@ public class GetMenuItemsEndpoint
     group.MapGet("/", Handle);
   }
 
-  private static async Task<Ok<List<GetMenuItemsResponse>>> Handle(
-      IMenuItemRepository repo,
-      IStockRepository stockRepo,
-      ILogger<GetMenuItemsEndpoint> logger,
-      bool? onlyAvailable = null
+  private static async Task<Results<Ok<IReadOnlyList<GetMenuItemsResponse>>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
+      bool? onlyAvailable,
+      IQueryHandler<GetMenuItemsQuery, IReadOnlyList<GetMenuItemsResponse>> handler
       )
   {
-    logger.LogInformation("Fetching all MenuItems");
-    var items = await repo.GetAllAsync();
-    if (onlyAvailable == true)
+    var result = await handler.HandleAsync(new GetMenuItemsQuery(onlyAvailable));
+    if (result.IsFailure)
     {
-      items = items.Where(item => item.Ingredients.All(i => stockRepo.GetStock(i) >= 1)).ToList();
+      return result.Error!.ToHttpResult<Ok<IReadOnlyList<GetMenuItemsResponse>>>();
     }
-    var response = items.Select(MapToResponse).ToList();
-    return TypedResults.Ok(response);
-  }
 
-  private static GetMenuItemsResponse MapToResponse(MenuItem item)
-  {
-    return new GetMenuItemsResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl, item.Description, item.Ingredients);
+    return TypedResults.Ok(result.Value);
   }
 }

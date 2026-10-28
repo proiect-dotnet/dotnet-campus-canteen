@@ -7,6 +7,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 builder.Services.InitDatabaseConnections(builder.Configuration);
+builder.Services.AddFeatureHandlers();
 
 var app = builder.Build();
 
