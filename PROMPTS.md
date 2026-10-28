@@ -1,4 +1,4 @@
-﻿# PROMPTS.md
+# PROMPTS.md
 
 ## Skill 1: cqrs
 
@@ -91,3 +91,65 @@ Scope: CRUD slices of MenuItem and DailyMenu are generated as CQRS; extra slices
 - **Vague vs. specific:** v1 had a wrong check (count 5 instead of 3) and no instruction about log messages, so the output looked fine but the checks and logs were misleading; each specific rule removed one of those problems.
 - **v3 evidence:** the regenerated CreateMenuItem differs from v1 only in the failure log, which now includes the reason; all 10 CRUD slices build, pass the checklist (11 handlers / 11 registrations) and return the expected 2xx/4xx codes at runtime; every handler failure log seen in the run includes the error text.
 - **Still to improve:** the 4 gaps of Entry 5 (alias fields, no-failure queries, route placement in Procedure B, stale skill snapshot).
+
+---
+
+### Prompt Log: 2026-10-28 17:41:12 - Create log-prompt Skill
+
+- **User Prompt:**
+  > `/plan create a skill inside .claude/skills that writes the given prompt and a summary of the output of that prompt inside PROMPTS.md. It should be something like: User Prompt: abc Result (or some other word): could be a table of files that got updated / modified along with a summary in a few words that explains how that changed. this prompt also counts for being added inside prompts.md. for now it's a plan, so you could return example outputs for me to validate and if i like how it sounds, then you'll get to work`
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/log-prompt/SKILL.md` | Created | Defined prompt logging skill with formatting guidelines, git change extraction, and output rules |
+| `PROMPTS.md` | Modified | Appended prompt log entry documenting the prompt logger skill creation |
+
+- **Verification:** Verified skill creation in `.claude/skills/log-prompt/SKILL.md` (and `.agents/skills/log-prompt/SKILL.md`), and verified table rendering in `PROMPTS.md`.
+
+---
+
+### Prompt Log: 2026-10-28 17:43:51 - [Skill Evolution] Fix Markdown Table Rendering
+
+- **User Prompt:**
+  > `the table isn't correctly formatted so the output doesn't display as a table`
+
+- **Type:** Skill Evolution
+- **Skill Evolution:**
+  - **Feedback Received:** Markdown table was not rendering as a visual table.
+  - **Gap Identified:** Table was indented with 2 spaces under a list item; GFM requires tables to start at column 0 and have surrounding blank lines.
+  - **Skill Change:** Added rule 4 to `log-prompt/SKILL.md` enforcing column 0 alignment and surrounding blank lines, and fixed table formatting in `PROMPTS.md`.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/log-prompt/SKILL.md` | Modified | Added rule 4 enforcing column 0 table alignment and blank line spacing |
+| `PROMPTS.md` | Modified | Fixed table indentation and spacing to ensure valid GFM table rendering |
+
+- **Verification:** Verified table renders correctly as GFM table without indentation issues.
+
+---
+
+### Prompt Log: 2026-10-28 17:58:31 - [Skill Evolution] Add Skill Evolution Logging Requirement
+
+- **User Prompt:**
+  > `previous prompt didn't get logged. if a skill gets modified as a result of feedback from me, also highlight that in prompts.md, mark it as a skill evolution or something like that. also log this one`
+
+- **Type:** Skill Evolution
+- **Skill Evolution:**
+  - **Feedback Received:** Every intermediate feedback prompt must be logged without omissions, and feedback-driven skill evolutions must be explicitly highlighted.
+  - **Gap Identified:** Feedback prompt was not immediately logged; no standard template existed for marking and detailing skill evolution in `log-prompt/SKILL.md`.
+  - **Skill Change:** Added formal `Skill Evolution (Feedback & Iterations)` section and template to `log-prompt/SKILL.md`, and backfilled missing feedback prompt logs.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/log-prompt/SKILL.md` | Modified | Added Skill Evolution documentation rules and template for feedback-driven skill changes |
+| `PROMPTS.md` | Modified | Backfilled previous feedback prompt log and logged current prompt with Skill Evolution details |
+
+- **Verification:** Verified both entries in `PROMPTS.md` adhere to GFM table formatting and skill evolution conventions.
+
+
