@@ -1,5 +1,6 @@
+using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 
 namespace dotnet_campus_canteen.Features.MenuItems.GetMenuItemById;
 
-public record class GetMenuItemByIdResponse(Guid Id, decimal Price, Currency Currency, string Name, string ImgUrl, string? Description = null);
+public record class GetMenuItemByIdResponse(Guid Id, decimal Price, Currency Currency, string Name, string ImgUrl, string? Description = null, IReadOnlyCollection<Ingredient>? Ingredients = null);

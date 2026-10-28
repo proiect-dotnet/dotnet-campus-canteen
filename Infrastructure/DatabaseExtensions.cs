@@ -1,6 +1,7 @@
 using dotnet_campus_canteen.Domain.DailyMenus;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Domain.Students;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,7 @@ public static class DatabaseExtensions
     services.AddScoped<IDailyMenuRepository, SqliteDailyMenuRepository>();
     services.AddScoped<IStudentRepository, SqliteStudentRepository>();
     services.AddScoped<IOrderRepository, SqliteOrderRepository>();
+    services.AddSingleton<IStockRepository, InMemoryStockRepository>();
 
     return services;
   }

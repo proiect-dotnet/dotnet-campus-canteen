@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 
 namespace dotnet_campus_canteen.Features.MenuItems.UpdateMenuItem;
@@ -10,27 +11,30 @@ public record class UpdateMenuItemRequest
   public decimal Price { get; init; }
   public Currency? Currency { get; init; }
   public string? ImgUrl { get; init; }
+  public IReadOnlyCollection<Ingredient>? Ingredients { get; init; }
 
   public UpdateMenuItemRequest()
   {
   }
 
   [JsonConstructor]
-  public UpdateMenuItemRequest(string name, decimal price, string? description = null, Currency? currency = null, string? imgUrl = null)
+  public UpdateMenuItemRequest(string name, decimal price, string? description = null, Currency? currency = null, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null)
   {
     Name = name;
     Price = price;
     Description = description;
     Currency = currency;
     ImgUrl = imgUrl;
+    Ingredients = ingredients;
   }
 
-  public UpdateMenuItemRequest(decimal price, Currency currency, string name, string? imgUrl = null, string? description = null)
+  public UpdateMenuItemRequest(decimal price, Currency currency, string name, string? imgUrl = null, string? description = null, IReadOnlyCollection<Ingredient>? ingredients = null)
   {
     Price = price;
     Currency = currency;
     Name = name;
     ImgUrl = imgUrl;
     Description = description;
+    Ingredients = ingredients;
   }
 }
