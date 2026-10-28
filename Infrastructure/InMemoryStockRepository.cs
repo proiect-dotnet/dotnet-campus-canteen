@@ -8,7 +8,6 @@ public class InMemoryStockRepository : IStockRepository
 {
   private readonly ConcurrentDictionary<Ingredient, int> _stocks;
   private readonly ConcurrentDictionary<Ingredient, decimal> _prices;
-  private readonly object _lock = new();
 
   public InMemoryStockRepository()
   {
@@ -72,10 +71,7 @@ public class InMemoryStockRepository : IStockRepository
       throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity to add cannot be negative.");
     }
 
-    lock (_lock)
-    {
-      _stocks[ingredient] = GetStock(ingredient) + quantity;
-    }
+    _stocks.AddOrUpdate(ingredient, quantity, (_, current) => current + quantity);
   }
 
   public bool TryDeductStock(Ingredient ingredient, int quantity)
@@ -91,7 +87,7 @@ public class InMemoryStockRepository : IStockRepository
       return true;
     }
 
-    lock (_lock)
+    while (true)
     {
       var currentStock = GetStock(ingredient);
       if (currentStock < quantity)
@@ -99,8 +95,10 @@ public class InMemoryStockRepository : IStockRepository
         return false;
       }
 
-      _stocks[ingredient] = currentStock - quantity;
-      return true;
+      if (_stocks.TryUpdate(ingredient, currentStock - quantity, currentStock))
+      {
+        return true;
+      }
     }
   }
 

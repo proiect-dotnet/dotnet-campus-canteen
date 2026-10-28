@@ -10,6 +10,7 @@ using dotnet_campus_canteen.Features.MenuItems.GetMenuItemById;
 using dotnet_campus_canteen.Features.MenuItems.GetMenuItems;
 using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItem;
 using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemPrice;
+using dotnet_campus_canteen.Features.Orders.CreateOrder;
 
 namespace dotnet_campus_canteen.Features;
 
@@ -31,6 +32,9 @@ public static class HandlerExtensions
     services.AddScoped<IQueryHandler<GetDailyMenusQuery, IReadOnlyList<GetDailyMenusResponse>>, GetDailyMenusHandler>();
     services.AddScoped<ICommandHandler<UpdateDailyMenuCommand, UpdateDailyMenuResponse>, UpdateDailyMenuHandler>();
     services.AddScoped<ICommandHandler<DeleteDailyMenuCommand>, DeleteDailyMenuHandler>();
+
+    // Orders
+    services.AddScoped<ICommandHandler<CreateOrderCommand, CreateOrderResponse>, CreateOrderHandler>();
 
     return services;
   }

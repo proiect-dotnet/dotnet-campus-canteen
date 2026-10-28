@@ -10,7 +10,7 @@ public class GetDailyMenuByDateEndpoint
     group.MapGet("/date/{date}", Handle);
   }
 
-  private static async Task<Results<Ok<GetDailyMenuByDateResponse>, NotFound>> Handle(
+  private static async Task<Results<Ok<GetDailyMenuByDateResponse>, NotFound<string>>> Handle(
       DateOnly date,
       IDailyMenuRepository repo,
       ILogger<GetDailyMenuByDateEndpoint> logger
@@ -20,8 +20,9 @@ public class GetDailyMenuByDateEndpoint
     var menu = await repo.GetByDateAsync(date);
     if (menu is null)
     {
-      logger.LogWarning("DailyMenu for date {Date} not found", date);
-      return TypedResults.NotFound();
+      var message = $"DailyMenu for date {date} was not found";
+      logger.LogWarning("DailyMenu for date {Date} not found: {Message}", date, message);
+      return TypedResults.NotFound(message);
     }
 
     var response = new GetDailyMenuByDateResponse(menu.Id, menu.MenuDate, menu.MenuItemIds);
