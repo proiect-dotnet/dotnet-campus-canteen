@@ -1,6 +1,6 @@
+
 <Solution>
-  <Folder Name="/tests/">
-    <Project Path="tests/dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj" />
-  </Folder>
   <Project Path="dotnet-campus-canteen.csproj" />
+  <Project Path="dotnet-campus-canteen.UnitTests/dotnet-campus-canteen.UnitTests.csproj" />
+  <Project Path="dotnet-campus-canteen.IntegrationTests/dotnet-campus-canteen.IntegrationTests.csproj" />
 </Solution>

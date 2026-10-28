@@ -45,3 +45,27 @@
 ## Basic Flow Diagram (Claudiu has been used)
 
 ![Diagram](https://myimgs.org/storage/images/58464/Screenshot2026-10-13220746.png)
+
+
+## Running Tests
+
+Run these commands from the repository root.
+
+```powershell
+# Run unit tests only
+dotnet test .\dotnet-campus-canteen.UnitTests\dotnet-campus-canteen.UnitTests.csproj
+
+# Run integration tests only
+dotnet test .\dotnet-campus-canteen.IntegrationTests\dotnet-campus-canteen.IntegrationTests.csproj
+
+# Run all tests
+dotnet test .\dotnet-campus-canteen.slnx
+
+# Run unit tests with coverage
+dotnet test .\dotnet-campus-canteen.UnitTests\dotnet-campus-canteen.UnitTests.csproj --collect:"XPlat Code Coverage"
+
+# Generate the HTML coverage report
+reportgenerator -reports:".\dotnet-campus-canteen.UnitTests\TestResults\*\coverage.cobertura.xml" -targetdir:".\coveragereport" -reporttypes:Html
+```
+
+Open `.\coveragereport\summary.html` to view the coverage report.

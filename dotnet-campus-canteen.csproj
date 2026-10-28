@@ -18,4 +18,8 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include=".agents\skills\integration-testing\SKILL.md" />
+  </ItemGroup>
+
 </Project>
