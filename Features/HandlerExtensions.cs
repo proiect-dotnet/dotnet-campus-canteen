@@ -1,4 +1,9 @@
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.DailyMenus.CreateDailyMenu;
+using dotnet_campus_canteen.Features.DailyMenus.DeleteDailyMenu;
+using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuById;
+using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenus;
+using dotnet_campus_canteen.Features.DailyMenus.UpdateDailyMenu;
 using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
 using dotnet_campus_canteen.Features.MenuItems.DeleteMenuItem;
 using dotnet_campus_canteen.Features.MenuItems.GetMenuItemById;
@@ -19,6 +24,13 @@ public static class HandlerExtensions
     services.AddScoped<ICommandHandler<UpdateMenuItemCommand, UpdateMenuItemResponse>, UpdateMenuItemHandler>();
     services.AddScoped<ICommandHandler<DeleteMenuItemCommand>, DeleteMenuItemHandler>();
     services.AddScoped<ICommandHandler<UpdateMenuItemPriceCommand, UpdateMenuItemPriceResponse>, UpdateMenuItemPriceHandler>();
+
+    // DailyMenus
+    services.AddScoped<ICommandHandler<CreateDailyMenuCommand, CreateDailyMenuResponse>, CreateDailyMenuHandler>();
+    services.AddScoped<IQueryHandler<GetDailyMenuByIdQuery, GetDailyMenuByIdResponse>, GetDailyMenuByIdHandler>();
+    services.AddScoped<IQueryHandler<GetDailyMenusQuery, IReadOnlyList<GetDailyMenusResponse>>, GetDailyMenusHandler>();
+    services.AddScoped<ICommandHandler<UpdateDailyMenuCommand, UpdateDailyMenuResponse>, UpdateDailyMenuHandler>();
+    services.AddScoped<ICommandHandler<DeleteDailyMenuCommand>, DeleteDailyMenuHandler>();
 
     return services;
   }

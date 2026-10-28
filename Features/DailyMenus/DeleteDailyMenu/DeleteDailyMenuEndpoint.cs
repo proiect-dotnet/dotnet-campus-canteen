@@ -1,4 +1,4 @@
-using dotnet_campus_canteen.Domain.DailyMenus;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.DailyMenus.DeleteDailyMenu;
@@ -10,21 +10,17 @@ public class DeleteDailyMenuEndpoint
     group.MapDelete("/{id:guid}", Handle);
   }
 
-  private static async Task<Results<NoContent, NotFound>> Handle(
+  private static async Task<Results<NoContent, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      IDailyMenuRepository repo,
-      ILogger<DeleteDailyMenuEndpoint> logger
+      ICommandHandler<DeleteDailyMenuCommand> handler
       )
   {
-    logger.LogInformation("Deleting DailyMenu with ID {Id}", id);
-    var deleteResult = await repo.DeleteAsync(id);
-    if (deleteResult.IsFailure)
+    var result = await handler.HandleAsync(new DeleteDailyMenuCommand(id));
+    if (result.IsFailure)
     {
-      logger.LogWarning("DailyMenu with ID {Id} not found", id);
-      return TypedResults.NotFound();
+      return result.Error!.ToHttpResult<NoContent>();
     }
 
-    logger.LogInformation("Successfully deleted DailyMenu with ID {Id}", id);
     return TypedResults.NoContent();
   }
 }
