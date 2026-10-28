@@ -1,4 +1,4 @@
-using dotnet_campus_canteen.Domain.DailyMenus;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.DailyMenus.GetDailyMenus;
@@ -10,19 +10,16 @@ public class GetDailyMenusEndpoint
     group.MapGet("/", Handle);
   }
 
-  private static async Task<Ok<List<GetDailyMenusResponse>>> Handle(
-      IDailyMenuRepository repo,
-      ILogger<GetDailyMenusEndpoint> logger
+  private static async Task<Results<Ok<IReadOnlyList<GetDailyMenusResponse>>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
+      IQueryHandler<GetDailyMenusQuery, IReadOnlyList<GetDailyMenusResponse>> handler
       )
   {
-    logger.LogInformation("Fetching all DailyMenus");
-    var items = await repo.GetAllAsync();
-    var response = items.Select(MapToResponse).ToList();
-    return TypedResults.Ok(response);
-  }
+    var result = await handler.HandleAsync(new GetDailyMenusQuery());
+    if (result.IsFailure)
+    {
+      return result.Error!.ToHttpResult<Ok<IReadOnlyList<GetDailyMenusResponse>>>();
+    }
 
-  private static GetDailyMenusResponse MapToResponse(DailyMenu menu)
-  {
-    return new GetDailyMenusResponse(menu.Id, menu.MenuDate, menu.MenuItemIds);
+    return TypedResults.Ok(result.Value);
   }
 }

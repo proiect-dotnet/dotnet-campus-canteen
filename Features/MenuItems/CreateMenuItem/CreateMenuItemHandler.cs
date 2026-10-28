@@ -23,7 +23,7 @@ public class CreateMenuItemHandler : ICommandHandler<CreateMenuItemCommand, Crea
     var menuItemResult = MenuItem.Create(newId, price, command.Name, command.ImgUrl, command.Description, command.Ingredients);
     if (menuItemResult.IsFailure)
     {
-      _logger.LogWarning("Failed to create MenuItem with Name {name} due to validation error", command.Name);
+      _logger.LogWarning("Failed to create MenuItem with Name {name} due to validation error: {Message}", command.Name, menuItemResult.Error!.Message);
       return Result.Failure<CreateMenuItemResponse>(menuItemResult.Error!);
     }
 
@@ -36,6 +36,7 @@ public class CreateMenuItemHandler : ICommandHandler<CreateMenuItemCommand, Crea
     }
 
     _logger.LogInformation("Successfully created MenuItem with ID {Id} and Name {Name}", menuItem.Id, menuItem.Name);
-    return Result.Success(new CreateMenuItemResponse(newId));
+    var response = new CreateMenuItemResponse(newId);
+    return Result.Success(response);
   }
 }

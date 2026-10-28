@@ -1,4 +1,4 @@
-using dotnet_campus_canteen.Domain.DailyMenus;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.DailyMenus.CreateDailyMenu;
@@ -10,32 +10,18 @@ public class CreateDailyMenuEndpoint
     group.MapPost("/", Handle);
   }
 
-  private static async Task<Results<Created<CreateDailyMenuResponse>, BadRequest<string>>> Handle(
+  private static async Task<Results<Created<CreateDailyMenuResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       CreateDailyMenuRequest request,
-      IDailyMenuRepository repo,
-      ILogger<CreateDailyMenuEndpoint> logger
+      ICommandHandler<CreateDailyMenuCommand, CreateDailyMenuResponse> handler
       )
   {
-    logger.LogInformation("Creating Daily Menu for date: {date}", request.Date);
-    Guid newId = Guid.NewGuid();
-    var result = DailyMenu.Create(newId, request.Date);
+    var command = new CreateDailyMenuCommand(request.Date);
+    var result = await handler.HandleAsync(command);
     if (result.IsFailure)
     {
-      logger.LogWarning("Failed to create and save daily menu to repo");
-      return TypedResults.BadRequest(result.Error!.Message);
+      return result.Error!.ToHttpResult<Created<CreateDailyMenuResponse>>();
     }
 
-    var dailyMenu = result.Value;
-    var addResult = await repo.AddAsync(dailyMenu);
-    if (addResult.IsFailure)
-    {
-      logger.LogWarning("Failed to create and save daily menu: {Message}", addResult.Error!.Message);
-      return TypedResults.BadRequest(addResult.Error!.Message);
-    }
-
-    logger.LogInformation("Successfully created and saved Daily Menu");
-
-    var response = new CreateDailyMenuResponse(newId);
-    return TypedResults.Created($"/api/v1/dailymenus/{newId}", response);
+    return TypedResults.Created($"/api/v1/dailymenus/{result.Value.Id}", result.Value);
   }
 }
