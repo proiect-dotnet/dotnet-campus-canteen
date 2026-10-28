@@ -90,7 +90,7 @@ public class AddMenuItemToDailyMenuTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task Given_DuplicateMenuItem_When_AddMenuItemToDailyMenu_Then_Returns400AndDatabaseUnchanged()
+    public async Task Given_DuplicateMenuItem_When_AddMenuItemToDailyMenu_Then_Returns409AndDatabaseUnchanged()
     {
         // Arrange
         var date = DateOnly.FromDateTime(DateTime.Today.AddDays(7));
@@ -109,7 +109,7 @@ public class AddMenuItemToDailyMenuTests : IntegrationTestBase
         var response = await Client.PostAsJsonAsync($"/api/v1/dailymenus/{dailyMenu.Id}/menuitems", request);
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         using var dbScope = CreateDbScope();
         var db = dbScope.Db;

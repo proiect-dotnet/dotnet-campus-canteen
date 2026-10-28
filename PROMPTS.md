@@ -351,3 +351,47 @@ outside the requested test scope, so date tests use today-relative values.
 The existing suite now contains isolated domain and handler tests alongside
 the integration tests. The final unit-test implementation compiles and runs
 successfully with 188 passing tests. No production files were modified.
+
+## Integration-test contract correction
+
+### Prompt used
+
+`Modify the tests so they match the endpoint contracts and the 4 failed tests become successful.`
+
+### Inspection findings
+
+- `AddOrderToStudent` requires the referenced order to exist before adding it
+  to a student's history and maps duplicate history entries to `409 Conflict`.
+- `RemoveOrderFromStudent` requires the order to already be in the student's
+  history before returning `204 No Content`.
+- `AddMenuItemToDailyMenu` maps duplicate menu items to `409 Conflict`.
+- The four failing tests were using random, non-existent order IDs or expected
+  `400 Bad Request` for duplicate conflicts.
+
+### Changes made
+
+| File | Change |
+|---|---|
+| `dotnet-campus-canteen.IntegrationTests/Features/Students/AddOrderToStudentTests.cs` | Seed a real student, menu item, and order; use the persisted order ID; expect `409` for duplicate history entries. |
+| `dotnet-campus-canteen.IntegrationTests/Features/Students/RemoveOrderFromStudentTests.cs` | Seed a real order and associate it with the student before testing removal. |
+| `dotnet-campus-canteen.IntegrationTests/Features/DailyMenus/AddMenuItemToDailyMenuTests.cs` | Expect `409 Conflict` for duplicate menu items and align the test name. |
+| `PROMPTS.md` | Recorded the inspection, decisions, changed files, and verification result. |
+
+### Verification
+
+- Command: `dotnet test .\dotnet-campus-canteen.IntegrationTests\dotnet-campus-canteen.IntegrationTests.csproj --no-restore --verbosity normal`
+- Result: **111 passed, 0 failed, 0 skipped, 111 total**.
+- Production code was not modified.
+
+## Repository-test placement correction
+
+The legacy `tests/dotnet-campus-canteen.Tests` project contained
+`SqliteStockRepositoryTests`, which exercises the concrete EF Core SQLite
+repository against a real SQLite database. It therefore belongs with the
+integration tests, not the isolated unit tests.
+
+`SqliteStockRepositoryTests.cs` was moved to
+`dotnet-campus-canteen.IntegrationTests/Infrastructure/` and its namespace was
+updated to match the integration-test project. The obsolete root test project
+file was removed. The integration suite passed with **126 passed, 0 failed,
+0 skipped**.

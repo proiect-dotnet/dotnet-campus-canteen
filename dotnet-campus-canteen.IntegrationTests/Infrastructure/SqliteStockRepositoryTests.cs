@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
-namespace dotnet_campus_canteen.Tests;
+namespace dotnet_campus_canteen.Tests.Infrastructure;
 
 public class SqliteStockRepositoryTests : IDisposable
 {
