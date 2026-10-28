@@ -10,7 +10,7 @@ public class GetOrderByIdEndpoint
     group.MapGet("/{id:guid}", Handle);
   }
 
-  private static async Task<Results<Ok<GetOrderByIdResponse>, NotFound>> Handle(
+  private static async Task<Results<Ok<GetOrderByIdResponse>, NotFound<string>>> Handle(
       Guid id,
       IOrderRepository repo,
       ILogger<GetOrderByIdEndpoint> logger
@@ -20,8 +20,9 @@ public class GetOrderByIdEndpoint
     var order = await repo.GetByIdAsync(id);
     if (order is null)
     {
-      logger.LogWarning("Order with ID {Id} not found", id);
-      return TypedResults.NotFound();
+      var message = $"Order with ID {id} was not found";
+      logger.LogWarning("Order with ID {Id} not found: {Message}", id, message);
+      return TypedResults.NotFound(message);
     }
 
     var response = MapToResponse(order);
