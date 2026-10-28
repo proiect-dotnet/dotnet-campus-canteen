@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/tests/">
+    <Project Path="tests/dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj" />
+  </Folder>
+  <Project Path="dotnet-campus-canteen.csproj" />
+</Solution>

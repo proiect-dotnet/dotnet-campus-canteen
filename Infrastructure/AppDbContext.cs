@@ -16,6 +16,7 @@ public class AppDbContext : DbContext
   public DbSet<DailyMenu> DailyMenus => Set<DailyMenu>();
   public DbSet<Student> Students => Set<Student>();
   public DbSet<Order> Orders => Set<Order>();
+  public DbSet<StockItem> Stocks => Set<StockItem>();
 
   protected override void OnModelCreating(ModelBuilder modelBuilder)
   {
