@@ -49,14 +49,23 @@
 
 ## Running Tests
 
-```bash
+Run these commands from the repository root.
+
+```powershell
+# Run unit tests only
+dotnet test .\dotnet-campus-canteen.UnitTests\dotnet-campus-canteen.UnitTests.csproj
+
+# Run integration tests only
+dotnet test .\dotnet-campus-canteen.IntegrationTests\dotnet-campus-canteen.IntegrationTests.csproj
+
 # Run all tests
-dotnet test --nologo -v minimal
+dotnet test .\dotnet-campus-canteen.slnx
 
-# Run with detailed output
-dotnet test --logger "console;verbosity=normal"
+# Run unit tests with coverage
+dotnet test .\dotnet-campus-canteen.UnitTests\dotnet-campus-canteen.UnitTests.csproj --collect:"XPlat Code Coverage"
 
-# Run tests with code coverage report
-dotnet test --collect:"XPlat Code Coverage"
-reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:"coveragereport" -reporttypes:Html
+# Generate the HTML coverage report
+reportgenerator -reports:".\dotnet-campus-canteen.UnitTests\TestResults\*\coverage.cobertura.xml" -targetdir:".\coveragereport" -reporttypes:Html
 ```
+
+Open `.\coveragereport\summary.html` to view the coverage report.

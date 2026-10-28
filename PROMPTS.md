@@ -266,3 +266,88 @@ integration-testing (.agents/skills/integration-testing/SKILL.md & .claude/skill
 
 ### Outcome
 Review identified that all 107 existing tests remained fully valid after the dev branch merge. Genuine gaps were identified: the newly introduced `GetDailyMenuById` endpoint had no tests, and new CQRS behaviors (`onlyAvailable` query filter in `GetMenuItems` and cascade reference removal in `DeleteMenuItem`) were uncovered. The skill was updated to cover query parameters and cascade verification, `GetDailyMenuByIdTests.cs` was generated, and `GetMenuItemsTests.cs` and `DeleteMenuItemTests.cs` were regenerated through the skill. The test suite grew from 107 to 111 tests, with all 111 tests passing against isolated in-memory SQLite instances.
+
+---
+
+## [2026-10-28] — Generate isolated unit tests
+
+### Prompt
+`/skill:unit-testing Apply this skill to the entire dotnet-campus-canteen project, using the current implementation. Inspect the existing codebase, including CQRS command handlers, query handlers, repository interfaces, validation logic, and all relevant features in DailyMenus, MenuItems, Orders, and Students. Implement meaningful isolated unit tests, run dotnet test, document decisions and results, and do not modify unrelated files.`
+
+### Skill used
+unit-testing (`.agents/skills/unit-testing/SKILL.md`)
+
+### Inspection findings
+
+| Production unit | Success behaviors | Failure/edge behaviors | Test double |
+|---|---|---|---|
+| `MenuItem` | create, set name/price/image, update details | blank name, negative price, invalid URL, failed mutation preserves state | none |
+| `DailyMenu` | create, add/remove item, set date | past date, duplicate item, missing item | none |
+| `Order`, `OrderLine`, `PickupWindow` | valid line/order, total, status transitions | invalid quantity/window, empty student/lines, duplicate item, mixed currencies, terminal transition | none |
+| `Student` | create, update details, add/remove order | blank fields, duplicate/missing order | none |
+| MenuItem handlers | create, get-by-id, get-all/filter, update, price update, delete cascade | validation, not found, repository failure, unavailable ingredients | `FakeMenuItemRepository`, `FakeDailyMenuRepository`, `FakeStockRepository` |
+| DailyMenu handlers | create, get-by-id, get-all, update, delete | past date, not found, repository failure | `FakeDailyMenuRepository` |
+
+Orders and Students currently have no CQRS handler classes in the source;
+their domain behavior was unit-tested while their endpoint behavior remained
+covered by the existing integration tests. Existing integration tests were
+not duplicated with HTTP, routing, EF Core, SQLite, or `WebApplicationFactory`
+unit tests. `DailyMenu.ValidateMenuDate` directly reads `DateTime.Now`; no
+production seam was added because that would change the current implementation
+outside the requested test scope, so date tests use today-relative values.
+
+### Files generated or modified
+
+| File | Action | Reason |
+|---|---|---|
+| `dotnet-campus-canteen.Tests/TestDoubles/FakeRepositories.cs` | Created | Hand-written repository and stock fakes for isolated handler tests |
+| `dotnet-campus-canteen.Tests/Domain/Common/ResultTests.cs` | Created | Result success/failure and invalid-state behavior |
+| `dotnet-campus-canteen.Tests/Domain/MenuItems/MenuItemTests.cs` | Created | MenuItem validation and state transitions |
+| `dotnet-campus-canteen.Tests/Domain/DailyMenus/DailyMenuTests.cs` | Created | DailyMenu date and item collection behavior |
+| `dotnet-campus-canteen.Tests/Domain/Students/StudentTests.cs` | Created | Student validation, updates, and order history |
+| `dotnet-campus-canteen.Tests/Domain/Orders/OrderTests.cs` | Created | Order, line, pickup-window, totals, and status rules |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/HandlersTests.cs` | Created | All current MenuItem CQRS handler branches |
+| `dotnet-campus-canteen.Tests/Features/DailyMenus/HandlersTests.cs` | Created | All current DailyMenu CQRS handler branches |
+| `dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj` | Modified | Added `coverlet.collector` 6.0.4 for coverage collection |
+| `PROMPTS.md` | Modified | Preserved history and appended this unit-testing run |
+
+### Iteration and correction
+
+- Initial unit-test run failed to compile because one generated handler test
+  used an incorrect `Domain.DailyMenus.DailyMenu` qualification.
+- The affected test source was regenerated with the inspected
+  `dotnet_campus_canteen.Domain.DailyMenus` import; no production code was
+  changed.
+- Coverage collection initially reported that `XPlat Code Coverage` was
+  unavailable. The necessary `coverlet.collector` package was added to the
+  existing test project, restored, and coverage collection succeeded.
+- ReportGenerator was installed as the required coverage tool and produced
+  `coveragereport/summary.html`.
+
+### Commands executed
+
+- `dotnet test .\dotnet-campus-canteen.Tests\dotnet-campus-canteen.Tests.csproj --no-restore --verbosity minimal`
+- `dotnet restore .\dotnet-campus-canteen.Tests\dotnet-campus-canteen.Tests.csproj`
+- `dotnet test .\dotnet-campus-canteen.Tests\dotnet-campus-canteen.Tests.csproj --collect:"XPlat Code Coverage" --verbosity minimal`
+- `dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.4.17`
+- `reportgenerator -reports:".\dotnet-campus-canteen.Tests\TestResults\*\coverage.cobertura.xml" -targetdir:".\coveragereport" -reporttypes:HtmlSummary`
+- `git status --short`
+
+### Test results
+
+- Initial compile/run after implementation: 170 passed, 0 failed, 0 skipped.
+- Final `dotnet test`: **188 passed, 0 failed, 0 skipped, 188 total**.
+- Final coverage collection also ran all **188** tests successfully.
+- ReportGenerator summary over the collected Cobertura files: 88.6% line
+  coverage and 81.7% branch coverage for the whole production assembly.
+- All currently implemented CQRS handlers reached 100% line coverage in the
+  report. Whole-assembly coverage is lower because endpoint, infrastructure,
+  generated/bootstrap, and some remaining domain/common branches are outside
+  this focused unit-test pass; endpoints and persistence remain integration
+  concerns.
+
+### Outcome
+
+The existing suite now contains isolated domain and handler tests alongside
+the integration tests. The final unit-test implementation compiles and runs
+successfully with 188 passing tests. No production files were modified.
