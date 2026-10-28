@@ -28,6 +28,8 @@ Entries must be appended to the **end** of `PROMPTS.md` using the following stru
 - **User Prompt:**
   > <Exact verbatim user prompt>
 
+- **Summary:** <A concise 1-3 sentence summary presenting what changed, why, and key highlights of the work.>
+
 - **Result / Changes:**
 
 | File | Status | Description |
@@ -46,6 +48,7 @@ When a prompt modifies or refines a skill in response to user feedback:
    - **Feedback Received**: The exact critique or request from the user.
    - **Gap Identified**: What was missing, unclear, or incorrectly handled previously.
    - **Skill Change**: What rule, instruction, or checklist was added or updated to prevent recurrence.
+4. Include a `- **Summary:**` bullet presenting the evolution and overall impact.
 
 Example:
 ```markdown
@@ -60,6 +63,8 @@ Example:
   - **Gap Identified:** <Root cause/gap in the previous version>
   - **Skill Change:** <Rule/guideline updated in SKILL.md>
 
+- **Summary:** <Brief presentation of what changed in the skill.>
+
 - **Result / Changes:**
 
 | File | Status | Description |
@@ -71,10 +76,11 @@ Example:
 
 ### Table Column Rules
 
-1. **`File`**: Use the repo-relative file path in backticks (e.g. `` `.claude/skills/log-prompt/SKILL.md` ``, `` `PROMPTS.md` ``).
+1. **`File`**: Use the repo-relative file path in backticks (e.g. `` `.claude/skills/log-prompt/SKILL.md` ``).
 2. **`Status`**: One of `Created`, `Modified`, `Deleted`, or `Renamed`.
 3. **`Description`**: A concise, factual summary (5–15 words) explaining *how* and *why* the file changed. Avoid generic phrases like "updated code"; describe the specific functionality or structure changed.
 4. **Table Alignment & Positioning**: The Markdown table **MUST** start at column 0 (do not indent under `- **Result / Changes:**`) and **MUST** be separated from preceding and following content by an empty line. Indenting a table inside a bullet list prevents Markdown parsers from rendering it as a table.
+5. **Ignore `PROMPTS.md`**: **Always ignore `PROMPTS.md`** when compiling the changed files table. Because `PROMPTS.md` is the log file being modified by the logging action itself, listing it in every entry is redundant. Never include `PROMPTS.md` in the `Result / Changes` table.
 
 ## Step-by-Step Procedure
 
@@ -84,28 +90,32 @@ Example:
 
 2. **Inspect File Modifications**:
    - Run `git status --short` or `git diff --stat` to identify all changed files.
-   - Separate files by status:
+   - **Filter out `PROMPTS.md`**: Disregard changes to `PROMPTS.md` from the list.
+   - Separate remaining files by status:
      - `??` / `A` &rarr; `Created`
      - `M` &rarr; `Modified`
      - `D` &rarr; `Deleted`
      - `R` &rarr; `Renamed`
    - Include any newly created files that are currently untracked if they are part of the prompt's deliverables.
-   - If no files were changed (e.g. read-only question or analysis), output a single row:
-     `| None | - | Analysis / Answer provided with no file modifications |`
+   - If no files were changed besides `PROMPTS.md` (e.g. read-only question, analysis, or prompt logging only), output a single row:
+     `| None | - | Analysis / Answer provided with no project file modifications |`
 
-3. **Formulate Descriptions**:
+3. **Write Overall Summary / Presentation**:
+   - Write a concise 1-3 sentence summary presenting the overarching changes, the motivation, and key outcomes. This provides a high-level overview before readers inspect the individual files in the table.
+
+4. **Formulate Descriptions**:
    - For each changed file, inspect the diff (`git diff <file>` or examine the newly created file) to write an accurate, concise explanation of the change.
 
-4. **Capture Verification Details**:
+5. **Capture Verification Details**:
    - Note automated checks (e.g., `dotnet build` succeeded, unit tests passed) or manual checks performed.
 
-5. **Append to `PROMPTS.md`**:
+6. **Append to `PROMPTS.md`**:
    - Read the current content of `PROMPTS.md`.
    - Ensure the file ends with a blank line.
    - Append the new entry at the very end of the file.
    - Never overwrite, delete, or reorder existing sections.
 
-6. **Verify Output**:
+7. **Verify Output**:
    - Confirm table formatting is valid markdown and properly aligned.
 
 ## Example
@@ -115,6 +125,8 @@ Example:
 
 - **User Prompt:**
   > `/cqrs convert GetOrders to a query`
+
+- **Summary:** Converted the GetOrders slice from a fat endpoint into a CQRS query with a dedicated handler, delegating database queries to IOrderRepository and registering the handler in HandlerExtensions.
 
 - **Result / Changes:**
 

@@ -152,4 +152,90 @@ Scope: CRUD slices of MenuItem and DailyMenu are generated as CQRS; extra slices
 
 - **Verification:** Verified both entries in `PROMPTS.md` adhere to GFM table formatting and skill evolution conventions.
 
+---
+
+### Prompt Log: 2026-10-28 18:22:54 - Create code-review Skill
+
+- **User Prompt:**
+  > `/plan Create a skill inside .claude/skills named code-review. It's supposed to analyze the lines of code from the project and return a review.md file which is supposed to return something like: file:line severity category problem proposed fix. Severity would be low (style choices / inconsistencies), medium (potential bugs / sketchy implementations), high (compilation issues / unsafe code). Category of your choosing. Problem is self explanatory. Proposed fix. Category / problem wouldn't be a long string, it would be a few words + a subsection for each going a bit more in depth but not too long. Output to review.md with timestamp, future reviews append to review.md, present an index linking to sections, support scoping like /code-review <directory> defaulting to entire project.`
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/code-review/SKILL.md` | Created | Defined code review skill with severity taxonomy, index table linking, and review.md formatting |
+| `PROMPTS.md` | Modified | Appended prompt log entry documenting the code-review skill creation |
+
+- **Verification:** Verified skill markdown structure, path symlink accessibility, and dotnet build integrity.
+
+---
+
+### Prompt Log: 2026-10-28 18:26:27 - [Skill Evolution] Capitalize Review Output Filename to REVIEW.md
+
+- **User Prompt:**
+  > `the review.md file should be in all caps`
+
+- **Type:** Skill Evolution
+- **Skill Evolution:**
+  - **Feedback Received:** The review output markdown file must be in all caps (`REVIEW.md`).
+  - **Gap Identified:** `code-review/SKILL.md` was configured to write to lowercase `review.md`, which was inconsistent with project markdown naming conventions (`PROMPTS.md`, `README.md`, `HOWTORUN.md`).
+  - **Skill Change:** Replaced all occurrences of `review.md` with `REVIEW.md` in `.claude/skills/code-review/SKILL.md`.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/code-review/SKILL.md` | Modified | Changed all review output file references from review.md to uppercase REVIEW.md |
+| `PROMPTS.md` | Modified | Appended Skill Evolution prompt log entry documenting the output file capitalization |
+
+- **Verification:** Verified 0 occurrences of lowercase `review.md` remain in `.claude/skills/code-review/SKILL.md`.
+
+---
+
+### Prompt Log: 2026-10-28 18:29:53 - [Skill Evolution] Ignore PROMPTS.md in Changes Table
+
+- **User Prompt:**
+  > `log-prompt should ignore the prompts.md file updates when it logs something, ofc it'll modify prompts.md`
+
+- **Type:** Skill Evolution
+- **Skill Evolution:**
+  - **Feedback Received:** `log-prompt` must ignore `PROMPTS.md` modifications when compiling the changes table.
+  - **Gap Identified:** `PROMPTS.md` was listed in every entry's changes table, causing self-referential redundancy.
+  - **Skill Change:** Added rule 5 to `.claude/skills/log-prompt/SKILL.md` and updated step 2 to filter out `PROMPTS.md` from the output table.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/log-prompt/SKILL.md` | Modified | Added rule 5 and step 2 filter to exclude PROMPTS.md from changes tables |
+
+- **Verification:** Verified PROMPTS.md is excluded from the changes table and log-prompt skill rules are updated.
+
+---
+
+### Prompt Log: 2026-10-28 18:32:23 - [Skill Evolution] Add High-Level Changes Summary to Prompt Logs
+
+- **User Prompt:**
+  > `log prompt should also present a summary of what changes, a few words about that, a short presentation of sorts`
+
+- **Type:** Skill Evolution
+- **Skill Evolution:**
+  - **Feedback Received:** Include a summary of what changes as a short presentation before the file table.
+  - **Gap Identified:** The prompt log previously jumped directly into per-file table rows without an introductory high-level summary of what was accomplished.
+  - **Skill Change:** Added a `- **Summary:**` section directly above `- **Result / Changes:**` in `.claude/skills/log-prompt/SKILL.md`.
+
+- **Summary:** Enhanced the `log-prompt` skill specification to require a concise 1–3 sentence presentation of overall changes before the file diffs table, giving an immediate high-level overview of what the prompt achieved.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/log-prompt/SKILL.md` | Modified | Added high-level Summary of Changes requirement to template, procedure, and examples |
+
+- **Verification:** Verified .claude/skills/log-prompt/SKILL.md contains the new summary section and markdown table renders properly.
+
+
+
+
+
 
