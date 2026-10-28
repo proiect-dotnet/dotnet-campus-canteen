@@ -17,6 +17,23 @@ public class MenuItem
 
   public IReadOnlyCollection<Ingredient> Ingredients { get; private set; } = [];
 
+  public IReadOnlyDictionary<Ingredient, int> IngredientCounts =>
+    Ingredients.GroupBy(i => i).ToDictionary(g => g.Key, g => g.Count());
+
+  public static IReadOnlyCollection<Ingredient> ExpandIngredientCounts(IReadOnlyDictionary<Ingredient, int>? counts)
+  {
+    if (counts is null) return [];
+    var list = new List<Ingredient>();
+    foreach (var (ing, count) in counts)
+    {
+      for (int i = 0; i < count; i++)
+      {
+        list.Add(ing);
+      }
+    }
+    return list;
+  }
+
   private MenuItem(Guid id, Price price, string name, string imgUrl = "", string? description = null, IReadOnlyCollection<Ingredient>? ingredients = null)
   {
     Id = id;

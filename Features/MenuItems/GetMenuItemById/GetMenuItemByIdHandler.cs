@@ -26,7 +26,7 @@ public class GetMenuItemByIdHandler : IQueryHandler<GetMenuItemByIdQuery, GetMen
       return Result.Failure<GetMenuItemByIdResponse>(error);
     }
 
-    var response = new GetMenuItemByIdResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl, item.Description, item.Ingredients);
+    var response = new GetMenuItemByIdResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl, item.Description, item.Ingredients, item.IngredientCounts);
     return Result.Success(response);
   }
 }

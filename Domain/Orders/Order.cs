@@ -1,4 +1,5 @@
 using dotnet_campus_canteen.Domain.Common;
+using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 
 namespace dotnet_campus_canteen.Domain.Orders;
@@ -104,5 +105,21 @@ public class Order
 
     Status = OrderStatus.NoShow;
     return Result.Success();
+  }
+
+  public Result RemoveIngredientFromLine(Guid lineOrMenuItemId, Ingredient ingredient, MenuItem menuItem)
+  {
+    if (Status != OrderStatus.Placed)
+    {
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Cannot modify ingredients for Order when status is {Status} | Modifications are only allowed when status is {OrderStatus.Placed}"));
+    }
+
+    var line = _lines.FirstOrDefault(l => l.Id == lineOrMenuItemId || l.MenuItemId == lineOrMenuItemId);
+    if (line is null)
+    {
+      return Result.Failure(new Error("OrderLineNotFound", $"Order line with ID {lineOrMenuItemId} was not found in Order {Id}"));
+    }
+
+    return line.RemoveIngredient(ingredient, menuItem.Ingredients);
   }
 }

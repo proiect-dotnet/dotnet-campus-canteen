@@ -10,4 +10,5 @@ public record class UpdateMenuItemResponse(
     string Name,
     string ImgUrl,
     string? Description = null,
-    IReadOnlyCollection<Ingredient>? Ingredients = null);
+    IReadOnlyCollection<Ingredient>? Ingredients = null,
+    IReadOnlyDictionary<Ingredient, int>? IngredientCounts = null);

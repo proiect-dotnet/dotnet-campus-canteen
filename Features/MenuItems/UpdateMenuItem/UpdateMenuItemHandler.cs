@@ -36,7 +36,13 @@ public class UpdateMenuItemHandler : ICommandHandler<UpdateMenuItemCommand, Upda
     var currency = command.Currency ?? item.Price.Currency;
     var price = new Price(command.Price, currency);
 
-    var updateResult = item.UpdateDetails(command.Name, price, command.Description, command.ImgUrl, command.Ingredients);
+    var ingredients = command.Ingredients;
+    if ((ingredients is null || ingredients.Count == 0) && command.IngredientCounts is not null)
+    {
+      ingredients = MenuItem.ExpandIngredientCounts(command.IngredientCounts);
+    }
+
+    var updateResult = item.UpdateDetails(command.Name, price, command.Description, command.ImgUrl, ingredients);
     if (updateResult.IsFailure)
     {
       _logger.LogWarning("Failed to update MenuItem with ID {Id} due to validation error: {Message}", command.Id, updateResult.Error!.Message);
@@ -59,7 +65,8 @@ public class UpdateMenuItemHandler : ICommandHandler<UpdateMenuItemCommand, Upda
         item.Name,
         item.ImgUrl,
         item.Description,
-        item.Ingredients);
+        item.Ingredients,
+        item.IngredientCounts);
 
     return Result.Success(response);
   }

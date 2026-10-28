@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using Microsoft.EntityFrameworkCore;
@@ -125,7 +126,21 @@ public class OrderLineJsonConverter : JsonConverter<OrderLine>
     var currencyStr = priceElement.GetProperty("currency").GetString();
     var currency = Enum.Parse<Currency>(currencyStr!, ignoreCase: true);
     var unitPrice = new Price(val, currency);
-    return OrderLine.Create(id, menuItemId, quantity, unitPrice).Value;
+
+    List<Ingredient>? removedIngredients = null;
+    if (root.TryGetProperty("removedIngredients", out var removedElem) && removedElem.ValueKind == JsonValueKind.Array)
+    {
+      removedIngredients = new List<Ingredient>();
+      foreach (var item in removedElem.EnumerateArray())
+      {
+        if (Enum.TryParse<Ingredient>(item.GetString(), ignoreCase: true, out var ing))
+        {
+          removedIngredients.Add(ing);
+        }
+      }
+    }
+
+    return OrderLine.Create(id, menuItemId, quantity, unitPrice, removedIngredients).Value;
   }
 
   public override void Write(Utf8JsonWriter writer, OrderLine value, JsonSerializerOptions options)
@@ -138,6 +153,12 @@ public class OrderLineJsonConverter : JsonConverter<OrderLine>
     writer.WriteNumber("value", value.UnitPrice.Value);
     writer.WriteString("currency", value.UnitPrice.Currency.ToString());
     writer.WriteEndObject();
+    writer.WriteStartArray("removedIngredients");
+    foreach (var ing in value.RemovedIngredients)
+    {
+      writer.WriteStringValue(ing.ToString());
+    }
+    writer.WriteEndArray();
     writer.WriteEndObject();
   }
 }
