@@ -10,7 +10,7 @@ public class RemoveOrderFromStudentEndpoint
     group.MapDelete("/{id:guid}/orders/{orderId:guid}", Handle);
   }
 
-  private static async Task<Results<NoContent, NotFound<string>>> Handle(
+  private static async Task<Results<NoContent, NotFound<string>, BadRequest<string>>> Handle(
       Guid id,
       Guid orderId,
       IStudentRepository repo,
@@ -22,22 +22,24 @@ public class RemoveOrderFromStudentEndpoint
     var student = await repo.GetByIdAsync(id);
     if (student is null)
     {
-      logger.LogWarning("Student with ID {Id} not found", id);
-      return TypedResults.NotFound($"Student with ID {id} not found");
+      var message = $"Student with ID {id} not found";
+      logger.LogWarning("Student with ID {Id} not found: {Message}", id, message);
+      return TypedResults.NotFound(message);
     }
 
     var removed = student.RemoveOrder(orderId);
     if (!removed)
     {
-      logger.LogWarning("Order {OrderId} not found in Student {StudentId}", orderId, id);
-      return TypedResults.NotFound($"Order {orderId} not found in Student {id}");
+      var message = $"Order {orderId} not found in Student {id}";
+      logger.LogWarning("Order {OrderId} not found in Student {StudentId}: {Message}", orderId, id, message);
+      return TypedResults.NotFound(message);
     }
 
     var updateRepoResult = await repo.UpdateAsync(student);
     if (updateRepoResult.IsFailure)
     {
       logger.LogWarning("Failed to update Student with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);
-      return TypedResults.NotFound(updateRepoResult.Error!.Message);
+      return TypedResults.BadRequest(updateRepoResult.Error!.Message);
     }
 
     logger.LogInformation("Successfully removed Order {OrderId} from Student {StudentId}", orderId, id);

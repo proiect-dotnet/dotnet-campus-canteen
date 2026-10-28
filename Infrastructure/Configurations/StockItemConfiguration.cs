@@ -20,22 +20,22 @@ public class StockItemConfiguration : IEntityTypeConfiguration<StockItem>
       .IsRequired();
 
     builder.Property(s => s.Price)
-      .HasPrecision(18, 2)
       .IsRequired();
 
     builder.HasData(
-      new StockItem(Ingredient.Potato, 100, 2.50m),
-      new StockItem(Ingredient.Bread, 50, 3.00m),
-      new StockItem(Ingredient.Ketchup, 200, 1.50m),
-      new StockItem(Ingredient.Mayo, 150, 1.50m),
-      new StockItem(Ingredient.Chicken, 40, 12.00m),
-      new StockItem(Ingredient.Cheese, 60, 5.00m),
-      new StockItem(Ingredient.Lettuce, 30, 2.00m),
-      new StockItem(Ingredient.Tomato, 45, 3.50m),
-      new StockItem(Ingredient.Bun, 80, 2.00m),
-      new StockItem(Ingredient.BeefPatty, 50, 10.00m),
-      new StockItem(Ingredient.Egg, 120, 1.50m),
-      new StockItem(Ingredient.Rice, 90, 4.00m)
+      new StockItem { Ingredient = Ingredient.Potato, Quantity = 100, Price = 2.50m },
+      new StockItem { Ingredient = Ingredient.Bread, Quantity = 50, Price = 3.00m },
+      new StockItem { Ingredient = Ingredient.Ketchup, Quantity = 200, Price = 1.50m },
+      new StockItem { Ingredient = Ingredient.Mayo, Quantity = 150, Price = 1.50m },
+      new StockItem { Ingredient = Ingredient.Chicken, Quantity = 40, Price = 12.00m },
+      new StockItem { Ingredient = Ingredient.Cheese, Quantity = 60, Price = 5.00m },
+      new StockItem { Ingredient = Ingredient.Lettuce, Quantity = 30, Price = 2.00m },
+      new StockItem { Ingredient = Ingredient.Tomato, Quantity = 45, Price = 3.50m },
+      new StockItem { Ingredient = Ingredient.Bun, Quantity = 80, Price = 2.00m },
+      new StockItem { Ingredient = Ingredient.BeefPatty, Quantity = 50, Price = 10.00m },
+      new StockItem { Ingredient = Ingredient.Egg, Quantity = 120, Price = 1.50m },
+      new StockItem { Ingredient = Ingredient.Rice, Quantity = 90, Price = 4.00m }
+
     );
   }
 }

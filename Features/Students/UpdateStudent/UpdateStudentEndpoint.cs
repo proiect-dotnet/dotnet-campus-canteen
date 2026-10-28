@@ -10,7 +10,7 @@ public class UpdateStudentEndpoint
     group.MapPut("/{id:guid}", Handle);
   }
 
-  private static async Task<Results<Ok<UpdateStudentResponse>, NotFound, BadRequest<string>>> Handle(
+  private static async Task<Results<Ok<UpdateStudentResponse>, NotFound<string>, BadRequest<string>>> Handle(
       Guid id,
       UpdateStudentRequest request,
       IStudentRepository repo,
@@ -21,30 +21,35 @@ public class UpdateStudentEndpoint
     var student = await repo.GetByIdAsync(id);
     if (student is null)
     {
-      logger.LogWarning("Student with ID {Id} not found", id);
-      return TypedResults.NotFound();
+      var message = $"Student with ID {id} was not found";
+      logger.LogWarning("Student with ID {Id} not found: {Message}", id, message);
+      return TypedResults.NotFound(message);
     }
 
-    var fnResult = student.SetFirstName(request.FirstName);
-    if (fnResult.IsFailure)
+    var fnCheck = Student.ValidateFirstName(request.FirstName);
+    if (fnCheck.IsFailure)
     {
-      logger.LogWarning("Failed to update Student with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(fnResult.Error!.Message);
+      logger.LogWarning("Failed to update Student with ID {Id} due to validation error: {Message}", id, fnCheck.Error!.Message);
+      return TypedResults.BadRequest(fnCheck.Error!.Message);
     }
 
-    var lnResult = student.SetLastName(request.LastName);
-    if (lnResult.IsFailure)
+    var lnCheck = Student.ValidateLastName(request.LastName);
+    if (lnCheck.IsFailure)
     {
-      logger.LogWarning("Failed to update Student with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(lnResult.Error!.Message);
+      logger.LogWarning("Failed to update Student with ID {Id} due to validation error: {Message}", id, lnCheck.Error!.Message);
+      return TypedResults.BadRequest(lnCheck.Error!.Message);
     }
 
-    var pnResult = student.SetPhoneNumber(request.PhoneNumber);
-    if (pnResult.IsFailure)
+    var pnCheck = Student.ValidatePhoneNumber(request.PhoneNumber);
+    if (pnCheck.IsFailure)
     {
-      logger.LogWarning("Failed to update Student with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(pnResult.Error!.Message);
+      logger.LogWarning("Failed to update Student with ID {Id} due to validation error: {Message}", id, pnCheck.Error!.Message);
+      return TypedResults.BadRequest(pnCheck.Error!.Message);
     }
+
+    student.SetFirstName(request.FirstName);
+    student.SetLastName(request.LastName);
+    student.SetPhoneNumber(request.PhoneNumber);
 
     var updateRepoResult = await repo.UpdateAsync(student);
     if (updateRepoResult.IsFailure)

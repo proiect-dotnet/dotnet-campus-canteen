@@ -10,7 +10,7 @@ public class RemoveMenuItemFromDailyMenuEndpoint
     group.MapDelete("/{id:guid}/menuitems/{menuItemId:guid}", Handle);
   }
 
-  private static async Task<Results<NoContent, NotFound<string>>> Handle(
+  private static async Task<Results<NoContent, NotFound<string>, BadRequest<string>>> Handle(
       Guid id,
       Guid menuItemId,
       IDailyMenuRepository repo,
@@ -22,14 +22,15 @@ public class RemoveMenuItemFromDailyMenuEndpoint
     var dailyMenu = await repo.GetByIdAsync(id);
     if (dailyMenu is null)
     {
-      logger.LogWarning("DailyMenu with ID {Id} not found", id);
-      return TypedResults.NotFound($"DailyMenu with ID {id} not found");
+      var message = $"DailyMenu with ID {id} not found";
+      logger.LogWarning("DailyMenu with ID {Id} not found: {Message}", id, message);
+      return TypedResults.NotFound(message);
     }
 
     var removeResult = dailyMenu.RemoveMenuItem(menuItemId);
     if (removeResult.IsFailure)
     {
-      logger.LogWarning("MenuItem {MenuItemId} not found in DailyMenu {DailyMenuId}", menuItemId, id);
+      logger.LogWarning("MenuItem {MenuItemId} not found in DailyMenu {DailyMenuId}: {Message}", menuItemId, id, removeResult.Error!.Message);
       return TypedResults.NotFound(removeResult.Error!.Message);
     }
 
@@ -37,7 +38,7 @@ public class RemoveMenuItemFromDailyMenuEndpoint
     if (updateResult.IsFailure)
     {
       logger.LogWarning("Failed to update DailyMenu with ID {Id}: {Message}", id, updateResult.Error!.Message);
-      return TypedResults.NotFound(updateResult.Error!.Message);
+      return TypedResults.BadRequest(updateResult.Error!.Message);
     }
 
     logger.LogInformation("Successfully removed MenuItem {MenuItemId} from DailyMenu {DailyMenuId}", menuItemId, id);

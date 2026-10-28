@@ -9,7 +9,12 @@ using dotnet_campus_canteen.Features.MenuItems.DeleteMenuItem;
 using dotnet_campus_canteen.Features.MenuItems.GetMenuItemById;
 using dotnet_campus_canteen.Features.MenuItems.GetMenuItems;
 using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItem;
+using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemImgUrl;
+using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemName;
 using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemPrice;
+using dotnet_campus_canteen.Features.Orders.CreateOrder;
+using dotnet_campus_canteen.Features.Orders.UpdateOrder;
+using dotnet_campus_canteen.Features.Students.DeleteStudent;
 
 namespace dotnet_campus_canteen.Features;
 
@@ -24,6 +29,8 @@ public static class HandlerExtensions
     services.AddScoped<ICommandHandler<UpdateMenuItemCommand, UpdateMenuItemResponse>, UpdateMenuItemHandler>();
     services.AddScoped<ICommandHandler<DeleteMenuItemCommand>, DeleteMenuItemHandler>();
     services.AddScoped<ICommandHandler<UpdateMenuItemPriceCommand, UpdateMenuItemPriceResponse>, UpdateMenuItemPriceHandler>();
+    services.AddScoped<ICommandHandler<UpdateMenuItemNameCommand, UpdateMenuItemNameResponse>, UpdateMenuItemNameHandler>();
+    services.AddScoped<ICommandHandler<UpdateMenuItemImgUrlCommand, UpdateMenuItemImgUrlResponse>, UpdateMenuItemImgUrlHandler>();
 
     // DailyMenus
     services.AddScoped<ICommandHandler<CreateDailyMenuCommand, CreateDailyMenuResponse>, CreateDailyMenuHandler>();
@@ -31,6 +38,13 @@ public static class HandlerExtensions
     services.AddScoped<IQueryHandler<GetDailyMenusQuery, IReadOnlyList<GetDailyMenusResponse>>, GetDailyMenusHandler>();
     services.AddScoped<ICommandHandler<UpdateDailyMenuCommand, UpdateDailyMenuResponse>, UpdateDailyMenuHandler>();
     services.AddScoped<ICommandHandler<DeleteDailyMenuCommand>, DeleteDailyMenuHandler>();
+
+    // Orders
+    services.AddScoped<ICommandHandler<CreateOrderCommand, CreateOrderResponse>, CreateOrderHandler>();
+    services.AddScoped<ICommandHandler<UpdateOrderCommand, UpdateOrderResponse>, UpdateOrderHandler>();
+
+    // Students
+    services.AddScoped<ICommandHandler<DeleteStudentCommand>, DeleteStudentHandler>();
 
     return services;
   }

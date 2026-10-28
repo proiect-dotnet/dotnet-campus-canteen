@@ -11,7 +11,7 @@ public class AddMenuItemToDailyMenuEndpoint
     group.MapPost("/{id:guid}/menuitems", Handle);
   }
 
-  private static async Task<Results<Ok<AddMenuItemToDailyMenuResponse>, NotFound<string>, BadRequest<string>>> Handle(
+  private static async Task<Results<Ok<AddMenuItemToDailyMenuResponse>, NotFound<string>, Conflict<string>, BadRequest<string>>> Handle(
       Guid id,
       AddMenuItemToDailyMenuRequest request,
       IDailyMenuRepository dailyMenuRepo,
@@ -24,22 +24,24 @@ public class AddMenuItemToDailyMenuEndpoint
     var dailyMenu = await dailyMenuRepo.GetByIdAsync(id);
     if (dailyMenu is null)
     {
-      logger.LogWarning("DailyMenu with ID {Id} not found", id);
-      return TypedResults.NotFound($"DailyMenu with ID {id} not found");
+      var message = $"DailyMenu with ID {id} not found";
+      logger.LogWarning("DailyMenu with ID {Id} not found: {Message}", id, message);
+      return TypedResults.NotFound(message);
     }
 
     var menuItem = await menuItemRepo.GetByIdAsync(request.MenuItemId);
     if (menuItem is null)
     {
-      logger.LogWarning("MenuItem with ID {Id} not found", request.MenuItemId);
-      return TypedResults.NotFound($"MenuItem with ID {request.MenuItemId} not found");
+      var message = $"MenuItem with ID {request.MenuItemId} not found";
+      logger.LogWarning("MenuItem with ID {MenuItemId} not found: {Message}", request.MenuItemId, message);
+      return TypedResults.NotFound(message);
     }
 
     var addResult = dailyMenu.AddMenuItem(request.MenuItemId);
     if (addResult.IsFailure)
     {
-      logger.LogWarning("MenuItem {MenuItemId} is already in DailyMenu {DailyMenuId}", request.MenuItemId, id);
-      return TypedResults.BadRequest(addResult.Error!.Message);
+      logger.LogWarning("MenuItem {MenuItemId} is already in DailyMenu {DailyMenuId}: {Message}", request.MenuItemId, id, addResult.Error!.Message);
+      return TypedResults.Conflict(addResult.Error!.Message);
     }
 
     var updateResult = await dailyMenuRepo.UpdateAsync(dailyMenu);

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.Stocks;
 using Microsoft.EntityFrameworkCore;
@@ -7,7 +8,6 @@ namespace dotnet_campus_canteen.Infrastructure;
 public class SqliteStockRepository : IStockRepository
 {
   private readonly AppDbContext _context;
-  private readonly object _lock = new();
 
   public SqliteStockRepository(AppDbContext context)
   {
@@ -22,9 +22,10 @@ public class SqliteStockRepository : IStockRepository
 
   public IReadOnlyDictionary<Ingredient, int> GetAllStocks()
   {
-    return _context.Stocks
-      .AsNoTracking()
-      .ToDictionary(s => s.Ingredient, s => s.Quantity);
+
+    var stocks = _context.Stocks.AsNoTracking().ToDictionary(s => s.Ingredient, s => s.Quantity);
+    return new ReadOnlyDictionary<Ingredient, int>(stocks);
+
   }
 
   public void SetStock(Ingredient ingredient, int quantity)
@@ -34,21 +35,18 @@ public class SqliteStockRepository : IStockRepository
       throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity cannot be negative.");
     }
 
-    lock (_lock)
+    var item = _context.Stocks.Find(ingredient);
+    if (item is not null)
     {
-      var item = _context.Stocks.Find(ingredient);
-      if (item is null)
-      {
-        item = new StockItem(ingredient, quantity, 0m);
-        _context.Stocks.Add(item);
-      }
-      else
-      {
-        item.Quantity = quantity;
-      }
-
-      _context.SaveChanges();
+      item.Quantity = quantity;
     }
+    else
+    {
+      _context.Stocks.Add(new StockItem { Ingredient = ingredient, Quantity = quantity });
+    }
+
+    _context.SaveChanges();
+
   }
 
   public void AddStock(Ingredient ingredient, int quantity)
@@ -58,21 +56,18 @@ public class SqliteStockRepository : IStockRepository
       throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity to add cannot be negative.");
     }
 
-    lock (_lock)
+    var item = _context.Stocks.Find(ingredient);
+    if (item is not null)
     {
-      var item = _context.Stocks.Find(ingredient);
-      if (item is null)
-      {
-        item = new StockItem(ingredient, quantity, 0m);
-        _context.Stocks.Add(item);
-      }
-      else
-      {
-        item.Quantity += quantity;
-      }
-
-      _context.SaveChanges();
+      item.Quantity += quantity;
     }
+    else
+    {
+      _context.Stocks.Add(new StockItem { Ingredient = ingredient, Quantity = quantity });
+    }
+
+    _context.SaveChanges();
+
   }
 
   public bool TryDeductStock(Ingredient ingredient, int quantity)
@@ -88,18 +83,15 @@ public class SqliteStockRepository : IStockRepository
       return true;
     }
 
-    lock (_lock)
+    var item = _context.Stocks.Find(ingredient);
+    if (item is null || item.Quantity < quantity)
     {
-      var item = _context.Stocks.Find(ingredient);
-      if (item is null || item.Quantity < quantity)
-      {
-        return false;
-      }
-
-      item.Quantity -= quantity;
-      _context.SaveChanges();
-      return true;
+      return false;
     }
+
+    item.Quantity -= quantity;
+    _context.SaveChanges();
+    return true;
   }
 
   public decimal GetPrice(Ingredient ingredient)
@@ -110,9 +102,8 @@ public class SqliteStockRepository : IStockRepository
 
   public IReadOnlyDictionary<Ingredient, decimal> GetAllPrices()
   {
-    return _context.Stocks
-      .AsNoTracking()
-      .ToDictionary(s => s.Ingredient, s => s.Price);
+    var prices = _context.Stocks.AsNoTracking().ToDictionary(s => s.Ingredient, s => s.Price);
+    return new ReadOnlyDictionary<Ingredient, decimal>(prices);
   }
 
   public void SetPrice(Ingredient ingredient, decimal price)
@@ -122,20 +113,16 @@ public class SqliteStockRepository : IStockRepository
       throw new ArgumentOutOfRangeException(nameof(price), "Price cannot be negative.");
     }
 
-    lock (_lock)
+    var item = _context.Stocks.Find(ingredient);
+    if (item is not null)
     {
-      var item = _context.Stocks.Find(ingredient);
-      if (item is null)
-      {
-        item = new StockItem(ingredient, 0, price);
-        _context.Stocks.Add(item);
-      }
-      else
-      {
-        item.Price = price;
-      }
-
-      _context.SaveChanges();
+      item.Price = price;
     }
+    else
+    {
+      _context.Stocks.Add(new StockItem { Ingredient = ingredient, Price = price });
+    }
+
+    _context.SaveChanges();
   }
 }

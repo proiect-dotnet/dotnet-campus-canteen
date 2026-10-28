@@ -10,7 +10,7 @@ public class DeleteOrderEndpoint
     group.MapDelete("/{id:guid}", Handle);
   }
 
-  private static async Task<Results<NoContent, NotFound>> Handle(
+  private static async Task<Results<NoContent, NotFound<string>, BadRequest<string>>> Handle(
       Guid id,
       IOrderRepository repo,
       ILogger<DeleteOrderEndpoint> logger
@@ -20,8 +20,14 @@ public class DeleteOrderEndpoint
     var deleteResult = await repo.DeleteAsync(id);
     if (deleteResult.IsFailure)
     {
-      logger.LogWarning("Order with ID {Id} not found", id);
-      return TypedResults.NotFound();
+      if (deleteResult.Error!.Code.EndsWith("NotFound", StringComparison.Ordinal))
+      {
+        logger.LogWarning("Order with ID {Id} not found: {Message}", id, deleteResult.Error!.Message);
+        return TypedResults.NotFound(deleteResult.Error!.Message);
+      }
+
+      logger.LogWarning("Failed to delete Order with ID {Id}: {Message}", id, deleteResult.Error!.Message);
+      return TypedResults.BadRequest(deleteResult.Error!.Message);
     }
 
     logger.LogInformation("Successfully deleted Order with ID {Id}", id);

@@ -19,7 +19,7 @@ public class Order
 
   public Price Total => new(
     _lines.Sum(line => line.UnitPrice.Value * line.Quantity),
-    _lines[0].UnitPrice.Currency
+    _lines.Count > 0 ? _lines[0].UnitPrice.Currency : Currency.USD
   );
 
   private Order(Guid id, Guid studentId, PickupWindow pickupWindow, IEnumerable<OrderLine> lines)

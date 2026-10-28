@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Students;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -10,30 +11,41 @@ public class AddOrderToStudentEndpoint
     group.MapPost("/{id:guid}/orders", Handle);
   }
 
-  private static async Task<Results<Ok<AddOrderToStudentResponse>, NotFound<string>, BadRequest<string>>> Handle(
+  private static async Task<Results<Ok<AddOrderToStudentResponse>, NotFound<string>, Conflict<string>, BadRequest<string>>> Handle(
       Guid id,
       AddOrderToStudentRequest request,
-      IStudentRepository repo,
+      IStudentRepository studentRepo,
+      IOrderRepository orderRepo,
       ILogger<AddOrderToStudentEndpoint> logger
       )
   {
     logger.LogInformation("Adding Order {OrderId} to Student {StudentId}", request.OrderId, id);
 
-    var student = await repo.GetByIdAsync(id);
+    var student = await studentRepo.GetByIdAsync(id);
     if (student is null)
     {
-      logger.LogWarning("Student with ID {Id} not found", id);
-      return TypedResults.NotFound($"Student with ID {id} not found");
+      var message = $"Student with ID {id} not found";
+      logger.LogWarning("Student with ID {Id} not found: {Message}", id, message);
+      return TypedResults.NotFound(message);
+    }
+
+    var order = await orderRepo.GetByIdAsync(request.OrderId);
+    if (order is null)
+    {
+      var message = $"Order with ID {request.OrderId} not found";
+      logger.LogWarning("Order with ID {OrderId} not found: {Message}", request.OrderId, message);
+      return TypedResults.NotFound(message);
     }
 
     var added = student.AddOrder(request.OrderId);
     if (!added)
     {
-      logger.LogWarning("Order {OrderId} is already in Student {StudentId}", request.OrderId, id);
-      return TypedResults.BadRequest($"Order {request.OrderId} is already in Student {id}");
+      var message = $"Order {request.OrderId} is already in Student {id}";
+      logger.LogWarning("Order {OrderId} is already in Student {StudentId}: {Message}", request.OrderId, id, message);
+      return TypedResults.Conflict(message);
     }
 
-    var updateRepoResult = await repo.UpdateAsync(student);
+    var updateRepoResult = await studentRepo.UpdateAsync(student);
     if (updateRepoResult.IsFailure)
     {
       logger.LogWarning("Failed to update Student with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);

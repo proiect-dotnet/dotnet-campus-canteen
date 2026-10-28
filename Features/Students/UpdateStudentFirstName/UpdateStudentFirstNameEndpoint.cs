@@ -10,7 +10,7 @@ public class UpdateStudentFirstNameEndpoint
     group.MapPatch("/{id:guid}/firstname", Handle);
   }
 
-  private static async Task<Results<Ok<UpdateStudentFirstNameResponse>, NotFound, BadRequest<string>>> Handle(
+  private static async Task<Results<Ok<UpdateStudentFirstNameResponse>, NotFound<string>, BadRequest<string>>> Handle(
       Guid id,
       UpdateStudentFirstNameRequest request,
       IStudentRepository repo,
@@ -21,14 +21,15 @@ public class UpdateStudentFirstNameEndpoint
     var student = await repo.GetByIdAsync(id);
     if (student is null)
     {
-      logger.LogWarning("Student with ID {Id} not found", id);
-      return TypedResults.NotFound();
+      var message = $"Student with ID {id} was not found";
+      logger.LogWarning("Student with ID {Id} not found: {Message}", id, message);
+      return TypedResults.NotFound(message);
     }
 
     var result = student.SetFirstName(request.FirstName);
     if (result.IsFailure)
     {
-      logger.LogWarning("Failed to update FirstName for Student with ID {Id} due to validation error", id);
+      logger.LogWarning("Failed to update FirstName for Student with ID {Id} due to validation error: {Message}", id, result.Error!.Message);
       return TypedResults.BadRequest(result.Error!.Message);
     }
 

@@ -21,7 +21,7 @@ public class CreateStudentEndpoint
     var result = Student.Create(newId, request.FirstName, request.LastName, request.PhoneNumber);
     if (result.IsFailure)
     {
-      logger.LogWarning("Failed to create Student with Name {FirstName} {LastName} due to validation error", request.FirstName, request.LastName);
+      logger.LogWarning("Failed to create Student with Name {FirstName} {LastName} due to validation error: {Message}", request.FirstName, request.LastName, result.Error!.Message);
       return TypedResults.BadRequest(result.Error!.Message);
     }
 
