@@ -65,7 +65,10 @@ dotnet test .\dotnet-campus-canteen.slnx
 dotnet test .\dotnet-campus-canteen.UnitTests\dotnet-campus-canteen.UnitTests.csproj --collect:"XPlat Code Coverage"
 
 # Generate the HTML coverage report
-reportgenerator -reports:".\dotnet-campus-canteen.UnitTests\TestResults\*\coverage.cobertura.xml" -targetdir:".\coveragereport" -reporttypes:Html
+reportgenerator `
+  -reports:".\dotnet-campus-canteen.UnitTests\TestResults\*\coverage.cobertura.xml;.\dotnet-campus-canteen.IntegrationTests\TestResults\*\coverage.cobertura.xml" `
+  -targetdir:".\coveragereport" `
+  -reporttypes:Html
 ```
 
 Open `.\coveragereport\summary.html` to view the coverage report.
