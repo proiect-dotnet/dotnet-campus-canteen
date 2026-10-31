@@ -961,3 +961,52 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 | `tests/dotnet-campus-canteen.Tests/StockAndIngredientOrderingTests.cs` | Created | Added comprehensive unit and integration tests verifying all 4 requirements |
 
 - **Verification:** Ran `dotnet test` (28/28 tests passed), verified 19 handlers match 19 AddScoped registrations in HandlerExtensions.cs, and executed full Newman test suite against running application: 99 requests and 115 assertions passed with 0 failures (100% pass rate).
+
+---
+
+### Prompt Log: 2026-10-31 - ML Demand Forecast and Kitchen Stock-Needs Report
+
+- **User Prompt (summary):**
+  > Implement the ML part of CampusCanteen: an `IDemandForecaster` port in Domain, a deterministic synthetic order-history generator (~120 days, weekly pattern, slight upward trend, noise, fixed seed), an ML.NET `ForecastBySsa` implementation in Infrastructure registered in DI, a 14-day backtest comparing model MAE with a "same weekday last week" baseline, two query endpoints (`GET /api/v1/forecast/orders?days=7`, `GET /api/v1/forecast/stock-needs?days=7`) validating `days` in 1..14 through `Result`, a warning log per ingredient shortage, unit and integration tests, verification with build/test/run, and documentation. No git state changes.
+
+- **Skills used:** `cqrs` (both endpoints as query slices), `unit-testing` (domain, infrastructure forecasting and handler tests), `integration-testing` (one test class per endpoint, 200 and 400).
+
+- **Design decisions:**
+  - Ports in `Domain/Forecasting`: `IDemandForecaster` (history + horizon -> non-negative daily counts) and `IOrderHistoryProvider` (so the synthetic data can later be replaced by real orders without touching handlers). Pure domain logic: `ForecastHorizon` (1..14, default 7, error `InvalidForecastHorizon` -> 400), `StockNeedsCalculator`, `ForecastEvaluator` (MAE, naive baseline, backtest).
+  - Menu-mix assumption: one order = one portion of one menu item, orders spread evenly over all menu items; need per ingredient = ceil(totalOrders x count of that ingredient over all items / item count).
+  - `SsaDemandForecaster`: `windowSize = 28`, `seriesLength = 56`, `trainSize = history length`, `horizon = requested days`, automatic rank; negative or non-finite predictions are clamped to 0. Fitted per call (~120 points), so it is stateless and registered as a singleton.
+  - History ends today (via `TimeProvider`), so the forecast starts tomorrow and weekends line up with the real calendar.
+
+- **Problems found:**
+  1. `rank` passed to `ForecastBySsa` had no effect: ML.NET ignores it unless `rankSelectionMethod: RankSelectionMethod.Fixed`. Fixed in the forecaster (Fixed when a rank is given, Exact otherwise).
+  2. SSA tuning (backtest on 6 synthetic series: seeds 42/1/7, two end dates): `windowSize = 7` lost to the baseline on every series (avg MAE 10.50 vs 6.69); `14` won on 4/6 (6.27); `28` won on 6/6 (5.54). `seriesLength` had no measurable effect; automatic rank was as good as the best fixed rank.
+  3. `dotnet run` against the existing local `campus_canteen.db` returned 500 on `stock-needs` with `no such table: Stocks`. The pre-existing `GET /api/v1/stocks` fails the same way: the gitignored DB file predates the `Stocks` table and `EnsureCreated()` does not add tables to an existing DB. Not caused by this change; the demo was run against a fresh DB (`ConnectionStrings__DefaultConnection` override). Deleting the local `campus_canteen.db` fixes it.
+  4. The `cqrs` skill facts are outdated: `IStockRepository` is now `SqliteStockRepository` (Scoped), not `InMemoryStockRepository` (Singleton). The skill forbids `Domain/**`, `Infrastructure/**` and `*.csproj` edits and new route prefixes; this task explicitly required a Domain port, an Infrastructure implementation, a NuGet package and the `/api/v1/forecast` prefix.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `dotnet-campus-canteen.csproj` | Modified | Added `Microsoft.ML.TimeSeries` 5.0.1 |
+| `Program.cs` | Modified | Added `builder.Services.AddForecasting();` |
+| `Features/EndpointExtensions.cs` | Modified | Mapped `MapForecastEndpoints()` |
+| `Features/HandlerExtensions.cs` | Modified | Registered the two forecasting query handlers |
+| `Domain/Forecasting/*` | Created | `IDemandForecaster`, `IOrderHistoryProvider`, `DailyOrderCount`, `ForecastHorizon`, `StockNeedsCalculator`, `IngredientNeed`, `ForecastEvaluator`, `ForecastEvaluation` |
+| `Infrastructure/Forecasting/*` | Created | `SyntheticOrderHistoryGenerator`, `SyntheticOrderHistoryProvider`, `SsaDemandForecaster`, `DemandInput`, `DemandForecastOutput`, `ForecastingExtensions` |
+| `Features/Forecasting/ForecastEndpoints.cs` | Created | `/api/v1/forecast` route group |
+| `Features/Forecasting/GetOrderForecast/*` | Created | Query, handler, response, thin endpoint |
+| `Features/Forecasting/GetStockNeeds/*` | Created | Query, handler (logs one warning per shortage), response, `StockNeedDto` (ingredient serialized as string), thin endpoint |
+| `dotnet-campus-canteen.UnitTests/TestDoubles/FakeForecasting.cs` | Created | `FakeOrderHistoryProvider`, `FakeDemandForecaster` |
+| `dotnet-campus-canteen.UnitTests/Domain/Forecasting/*` | Created | `StockNeedsCalculatorTests`, `ForecastHorizonTests`, `ForecastEvaluatorTests` |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/Forecasting/*` | Created | `SyntheticOrderHistoryGeneratorTests`, `SsaDemandForecasterTests` (incl. backtest printing both MAEs) |
+| `dotnet-campus-canteen.UnitTests/Features/Forecasting/HandlersTests.cs` | Created | Handler tests for both queries |
+| `dotnet-campus-canteen.IntegrationTests/Features/Forecasting/*` | Created | `GetOrderForecastTests`, `GetStockNeedsTests` (200 + 400, DB unchanged) |
+| `README.md` | Modified | Added "Forecasting" section |
+
+- **Verification:**
+  - `dotnet build dotnet-campus-canteen.slnx`: 0 warnings, 0 errors.
+  - `dotnet test dotnet-campus-canteen.slnx`: unit 123/123, integration 132/132 passed (46 new unit, 6 new integration).
+  - Backtest (seed 42, history ending 2026-10-31, last 14 days held out): **SSA MAE 5.93 vs baseline MAE 7.57**.
+  - Coverage (`dotnet test ... --collect:"XPlat Code Coverage"`): new Domain code and both handlers 100% lines and branches; `SsaDemandForecaster` 100% lines, 14/16 branches (the non-finite-value guard is unreachable with SSA output). Endpoints, DI wiring and `SyntheticOrderHistoryProvider` are covered by the integration tests.
+  - `dotnet run` + curl: `orders?days=7` -> 200, `orders?days=20` -> 400, `stock-needs?days=7` -> 200 with shortage warnings in the log, `stock-needs?days=0` -> 400.
+  - cqrs checklist: all items pass (item 11 lists the explicitly requested Domain/Infrastructure/csproj changes).
