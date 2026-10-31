@@ -1,5 +1,6 @@
 using dotnet_campus_canteen.Features;
 using dotnet_campus_canteen.Infrastructure;
+using dotnet_campus_canteen.Infrastructure.Forecasting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -8,6 +9,7 @@ builder.Services.AddSwaggerGen();
 
 builder.Services.InitDatabaseConnections(builder.Configuration);
 builder.Services.AddFeatureHandlers();
+builder.Services.AddForecasting();
 
 var app = builder.Build();
 
