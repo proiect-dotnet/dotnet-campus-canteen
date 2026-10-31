@@ -4,6 +4,8 @@ using dotnet_campus_canteen.Features.DailyMenus.DeleteDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuById;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenus;
 using dotnet_campus_canteen.Features.DailyMenus.UpdateDailyMenu;
+using dotnet_campus_canteen.Features.Forecasting.GetOrderForecast;
+using dotnet_campus_canteen.Features.Forecasting.GetStockNeeds;
 using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
 using dotnet_campus_canteen.Features.MenuItems.DeleteMenuItem;
 using dotnet_campus_canteen.Features.MenuItems.GetMenuItemById;
@@ -53,6 +55,10 @@ public static class HandlerExtensions
 
     // Students
     services.AddScoped<ICommandHandler<DeleteStudentCommand>, DeleteStudentHandler>();
+
+    // Forecasting
+    services.AddScoped<IQueryHandler<GetOrderForecastQuery, IReadOnlyList<GetOrderForecastResponse>>, GetOrderForecastHandler>();
+    services.AddScoped<IQueryHandler<GetStockNeedsQuery, GetStockNeedsResponse>, GetStockNeedsHandler>();
 
     return services;
   }
