@@ -21,7 +21,7 @@ Commit `ac8eb8e` (also fixed a typo in the frontmatter first line, `e---`).
 
 | Problem | Before | After |
 |---|---|---|
-| 1. Fields | A.4: "One parameter per ... body field the old handler used" | A.4 adds: "Copy ALL fields from the REAL current `<UseCase>Request`, not from the example"; the example is marked "shape only"; new checklist item 13 compares the command with the real Request |
+| 1. Fields | A.4: "One parameter per ... body field the old handler used" | A.4 adds: "Copy ALL fields from the REAL current `[UseCase]Request`, not from the example"; the example is marked "shape only"; new checklist item 13 compares the command with the real Request |
 | 2. Count check | `find Features -name "*Handler.cs" \| wc -l` | `find Features -name "*Handler.cs" -not -path "Features/Common/*" \| wc -l` must equal `grep -c "AddScoped" Features/HandlerExtensions.cs` |
 | 3. Log | "Keep the existing messages" | Every failure log must include the error text with `{Message}` |
 
@@ -50,7 +50,7 @@ Commit `ac8eb8e` (also fixed a typo in the frontmatter first line, `e---`).
 | 18 | `Handle`: route values, Request, handler interface | query-string value stays a plain `Handle` parameter before the handler; drop `= null` if needed |
 | 11 | "`await` every repository call" | `await` only methods returning `Task`; sync ones (`IStockRepository.GetStock`) called directly; any repo lifetime allowed |
 | Repo facts | "all `Sqlite*`; InMemory classes were deleted"; repos Scoped | `InMemoryStockRepository` exists, Singleton; handlers Scoped; re-verify facts at every use |
-| 14 | no rule for inline endpoint checks | inline check moves to the handler as `Error("Invalid<Thing>", same text)` -> 400 |
+| 14 | no rule for inline endpoint checks | inline check moves to the handler as `Error("Invalid[Thing]", same text)` -> 400 |
 | 15 | `{Message}` on failure logs | also on not-found warnings (create `Error` first, log `error.Message`) |
 | Examples | GetMenuItemById not-found log without `{Message}`; no `Ingredients` | log has `{Message}`; Create command/handler/endpoint and GetById response include `Ingredients` |
 | Checklist 3 | greps all `*Endpoint.cs` repo-wide (fails while partly converted) | only endpoints in folders with a `*Command.cs`/`*Query.cs` (listed first) |
@@ -94,11 +94,11 @@ Scope: CRUD slices of MenuItem and DailyMenu are generated as CQRS; extra slices
 - **Result:** `.claude/skills/efcore-sqlite-repositories/SKILL.md` v1, commit `35a4be8` (`423087d`).
 
 ### 2. First test: v1 on Stocks and Ingredients
-- **Asked:** `/efcore-sqlite-repositories` implement SQLite persistence for Stocks and Ingredients: map `StockItem` via Fluent API, register `DbSet<StockItem>` in `AppDbContext`, implement `SqliteStockRepository.cs` adhering to `IStockRepository`, update DI in `DatabaseExtensions.cs` to register it as Scoped, delete `InMemoryStockRepository.cs`, and generate isolated persistence tests (`SqliteStockRepositoryTests.cs`) under `Given_<state>_When_<action>_Then_<expected>`.
+- **Asked:** `/efcore-sqlite-repositories` implement SQLite persistence for Stocks and Ingredients: map `StockItem` via Fluent API, register `DbSet[StockItem]` in `AppDbContext`, implement `SqliteStockRepository.cs` adhering to `IStockRepository`, update DI in `DatabaseExtensions.cs` to register it as Scoped, delete `InMemoryStockRepository.cs`, and generate isolated persistence tests (`SqliteStockRepositoryTests.cs`) under `Given_[state]_When_[action]_Then_[expected]`.
 - **Skill that ran:** efcore-sqlite-repositories v1. **Generated:** commit `1e8c2ba` (`Infrastructure/StockItem.cs`, `Infrastructure/Configurations/StockItemConfiguration.cs`, `Infrastructure/SqliteStockRepository.cs`, deleted `InMemoryStockRepository.cs`, and created `tests/dotnet-campus-canteen.Tests/SqliteStockRepositoryTests.cs`).
 - **Checks:** `dotnet build` succeeded, but `dotnet test` raised globbing conflicts and data seeding / concurrency issues during the initial run.
 - **Problems found (skill gaps):**
-  1. Synchronous interface vs. Async rule: `IStockRepository` contains purely synchronous methods (`int GetStock`, `void SetStock`, `bool TryDeductStock`), while v1 rules explicitly demanded `Task<Result>` and `await` on every operation.
+  1. Synchronous interface vs. Async rule: `IStockRepository` contains purely synchronous methods (`int GetStock`, `void SetStock`, `bool TryDeductStock`), while v1 rules explicitly demanded `Task[Result]` and `await` on every operation.
   2. Test SDK globbing collision: the main project is Web SDK and automatically included test files via default globbing, breaking the test build.
   3. Missing initial seed data & thread-safety rules: no guidance on seeding default stock quantities via Fluent API (`HasData`) to match previous in-memory state, and no rule addressing thread safety (`lock`) for synchronous mutation calls.
 
@@ -106,8 +106,8 @@ Scope: CRUD slices of MenuItem and DailyMenu are generated as CQRS; extra slices
 
 | Problem | Before | After |
 |---|---|---|
-| 1. Synchronous repo methods | Rule 1 & 11: "All repository operations must be async (`Task<Result>`), await every call" | Added Rule 16: "Synchronous interfaces (e.g. `IStockRepository`) must implement synchronous EF Core operations faithfully; protect mutations via internal synchronization (`lock`)" |
-| 2. Test isolation | No rule on test project exclusion | Added checklist & project rule: `<DefaultItemExcludes>` must exclude `tests/**` in the main `.csproj` to prevent globbing collisions |
+| 1. Synchronous repo methods | Rule 1 & 11: "All repository operations must be async (`Task[Result]`), await every call" | Added Rule 16: "Synchronous interfaces (e.g. `IStockRepository`) must implement synchronous EF Core operations faithfully; protect mutations via internal synchronization (`lock`)" |
+| 2. Test isolation | No rule on test project exclusion | Added checklist & project rule: `[DefaultItemExcludes]` must exclude `tests/**` in the main `.csproj` to prevent globbing collisions |
 | 3. Seed data & enum keys | Generic Fluent API mapping; no mention of default catalog stock | Entities without dedicated domain models use persistence models (`StockItem`) with `builder.HasData(...)` for all 12 ingredients and enum string conversions |
 
 **Re-run with v2:**
@@ -137,7 +137,7 @@ You continue the API from last week (domain + in-memory repositories, organized 
 following them. Your grade depends on how good your skills are and on what they produce.
 The rule. Every line of production and test code must be generated by Claude using a skill you wrote. You may edit SKILL.md files and re-run, but you may not hand-edit generated code. If the output
 is wrong, fix the skill and generate again. Keep a short PROMPTS.md log (what you asked, which skill ran, what you changed in the skill and why).
-What a skill is. A folder .claude/skills/<skill-name>/SKILL.md in your repo. It has a YAML header (name, description: what it does and when to use it) followed by Markdown instructions: rules,
+What a skill is. A folder .claude/skills/[skill-name]/SKILL.md in your repo. It has a YAML header (name, description: what it does and when to use it) followed by Markdown instructions: rules,
 naming, folder layout, and a small example of the expected output. A vague skill produces vague code.
 Skills to write, in this order
 1. cqrs: Commands and Queries
@@ -149,13 +149,13 @@ Skills to write, in this order
    Replace the in-memory repositories with EF Core + SQLite implementations of the same interfaces. No slice or handler may change.
 3. unit-testing
    xUnit + FluentAssertions. Pin FluentAssertions to 7.* (Apache 2.0).
-   Naming: class <ClassUnderTest>Tests, method Given_<state>_When_<action>_Then_<expected>, for example Given_ExpiredReservation_When_Confirming_Then_ReturnsConflict.
+   Naming: class [ClassUnderTest]Tests, method Given_[state]_When_[action]_Then_[expected], for example Given_ExpiredReservation_When_Confirming_Then_ReturnsConflict.
    Best practices to encode: Arrange-Act-Assert with blank lines between the blocks; one behavior per test; no logic (if, loops) inside tests; [Theory] for input variants; hand-written fakes, no mocking
    library; a fake clock instead of DateTime.Now; no dependence on test order; tests mirror the production folder structure; assert on behavior, not on implementation details.
    Coverage: 100% of the domain and handlers. Measure it (for example with coverlet and ReportGenerator). Exclude only what cannot be unit-tested (Program.cs, generated code), and list every exclusion
    with a one-line justification. Endpoints are covered by the integration tests.
 4. integration-testing
-   WebApplicationFactory<Program> and a real SQLite database: in-memory SQLite with one connection kept open for the test's lifetime, a fresh database per test, real HTTP calls.
+   `WebApplicationFactory[Program]` and a real SQLite database: in-memory SQLite with one connection kept open for the test's lifetime, a fresh database per test, real HTTP calls.
    Every test asserts status code, response body and the database state. Cover at least one happy path and one failure per slice. Same Given_When_Then naming.
 5. code-review (last, after everything else works)
    The skill reviews the code (read-only, it never edits) and returns one Markdown table:
@@ -250,7 +250,7 @@ integration-testing (D:\dotnet-campus-canteen\.agents\skills\integration-testing
 
 | File | Action | Reason |
 |------|--------|--------|
-| `Program.cs` | Appended `public partial class Program {}` | Required for `WebApplicationFactory<Program>` |
+| `Program.cs` | Appended `public partial class Program {}` | Required for `WebApplicationFactory[Program]` |
 | `dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj` | Created | Test project file |
 | `dotnet-campus-canteen.sln` | Created | Solution file |
 | `dotnet-campus-canteen.Tests/Infrastructure/CanteenWebApplicationFactory.cs` | Created | Isolated in-memory SQLite factory |
@@ -301,7 +301,7 @@ integration-testing (D:\dotnet-campus-canteen\.agents\skills\integration-testing
 |------|----------|--------|------------|
 | All compilation (534 errors) | 0 compilation errors | CS1001, CS1002, CS1003, CS1525 | C# does not support tuple deconstruction in `using var (scope, db) = CreateDbScope();`. Fixed in skill by returning disposable `DbScope` and using `using var dbScope = CreateDbScope(); var db = dbScope.Db;`. |
 | Root project compilation | Only production code compiled | Root `.csproj` compiled tests | Subfolder project included in root globbing `**/*.cs`. Resolved cleanly by adding `Directory.Build.props` without modifying production `.csproj`. |
-| Compilation (235 errors) | 0 compilation errors | CS0246 `Fact`, `IAsyncLifetime` not found | xUnit attributes require `using Xunit;`. Added `<Using Include="Xunit" />` in skill's `.csproj` template. |
+| Compilation (235 errors) | 0 compilation errors | CS0246 `Fact`, `IAsyncLifetime` not found | xUnit attributes require `using Xunit;`. Added `[Using Include="Xunit"]` in skill's `.csproj` template. |
 | 30 MenuItem & Order tests | 201 Created / 200 OK | 400 Bad Request / empty body | Skill template used `Currency = "EUR"` (string). System.Text.Json Minimal API defaults serialize/deserialize enums as integers. Updated skill and regenerated tests with `Currency = Currency.EUR`. |
 
 ---
@@ -309,7 +309,7 @@ integration-testing (D:\dotnet-campus-canteen\.agents\skills\integration-testing
 ### Skill changes made
 | Section changed | Before | After | Reason |
 |-----------------|--------|-------|--------|
-| Section 1.1 (`.csproj` template) | `<ImplicitUsings>enable</ImplicitUsings>` without global usings | Added `<Using Include="Xunit" />` and `<Using Include="dotnet_campus_canteen.Domain.MenuItems" />` | Ensured xUnit and domain enum symbols are available across all test files without boilerplate. |
+| Section 1.1 (`.csproj` template) | `[ImplicitUsings]enable[/ImplicitUsings]` without global usings | Added `[Using Include="Xunit"]` and `[Using Include="dotnet_campus_canteen.Domain.MenuItems"]` | Ensured xUnit and domain enum symbols are available across all test files without boilerplate. |
 | Section 3.3 (`CreateDbScope()`) | Returned `(IServiceScope Scope, AppDbContext Db)` | Added `DbScope : IDisposable` class and returned `DbScope` | C# syntax forbids tuple deconstruction in using declarations (`using var (scope, db)`). |
 | Section 4.2, 4.4, 8 (Scope usage) | `using var (scope, db) = CreateDbScope();` | `using var dbScope = CreateDbScope(); var db = dbScope.Db;` | Fixed invalid C# syntax in skill examples. |
 | Section 4.2, 4.4, 8 (Request data & routes) | `Currency = "EUR"`, `/menu-items` | `Currency = Currency.EUR`, `/api/v1/menuitem` | Fixed route to match actual API route and typed enum to match System.Text.Json Minimal API binding. |
@@ -371,7 +371,7 @@ integration-testing (.agents/skills/integration-testing/SKILL.md & .claude/skill
 |------|--------|--------|
 | `.agents/skills/integration-testing/SKILL.md` | Modified | Updated skill with guidance for query string testing, cascade side-effect assertions, global usings for `Domain.Ingredients`, and added `GetDailyMenuByIdTests` to structure. |
 | `.claude/skills/integration-testing/SKILL.md` | Created | Mirrored skill to `.claude/skills/` directory for Claude skill discovery compliance. |
-| `dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj` | Modified | Added global using `<Using Include="dotnet_campus_canteen.Domain.Ingredients" />` per updated skill. |
+| `dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj` | Modified | Added global using `[Using Include="dotnet_campus_canteen.Domain.Ingredients"]` per updated skill. |
 | `dotnet-campus-canteen.Tests/Features/DailyMenus/GetDailyMenuByIdTests.cs` | Created | Added integration tests for new `GET /api/v1/dailymenus/{id:guid}` endpoint slice (happy path + 404 failure path). |
 | `dotnet-campus-canteen.Tests/Features/MenuItems/GetMenuItemsTests.cs` | Modified (regenerated) | Added test for new CQRS query parameter `?onlyAvailable=true`. |
 | `dotnet-campus-canteen.Tests/Features/MenuItems/DeleteMenuItemTests.cs` | Modified (regenerated) | Added test for new CQRS cascade delete behavior removing references from `DailyMenus`. |
@@ -391,7 +391,7 @@ integration-testing (.agents/skills/integration-testing/SKILL.md & .claude/skill
 ### Skill changes made
 | Section changed | Before | After | Reason |
 |-----------------|--------|-------|--------|
-| Section 1.1 (`.csproj` template) | Global usings for `Xunit` and `MenuItems` | Added `<Using Include="dotnet_campus_canteen.Domain.Ingredients" />` | Eliminates repeated ingredient namespace imports in tests checking ingredient stocks and items. |
+| Section 1.1 (`.csproj` template) | Global usings for `Xunit` and `MenuItems` | Added `[Using Include="dotnet_campus_canteen.Domain.Ingredients"]` | Eliminates repeated ingredient namespace imports in tests checking ingredient stocks and items. |
 | Section 3.1 (`Folder structure`) | DailyMenus listed without `GetDailyMenuByIdTests.cs` | Added `GetDailyMenuByIdTests.cs` under `DailyMenus/` | Reflects new CQRS slice for getting daily menu by ID. |
 | Section 4.3 (`Rules`) | Rules 1-8 without query-string and cascade rules | Added rules for Query-string parameters and Cascade side-effects | Standardizes integration test requirements for query filters and aggregate cascade side-effects. |
 | Section 4.5 (`Coverage requirement`) | Minimum happy path and failure path per slice | Added explicit note for query string filter paths and cascade delete cleanup verification | Guides future test generation to test query parameters and cascade mutations. |
@@ -659,7 +659,7 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 ### Prompt Log: 2026-10-28 18:22:54 - Create code-review Skill
 
 - **User Prompt:**
-  > `/plan Create a skill inside .claude/skills named code-review. It's supposed to analyze the lines of code from the project and return a review.md file which is supposed to return something like: file:line severity category problem proposed fix. Severity would be low (style choices / inconsistencies), medium (potential bugs / sketchy implementations), high (compilation issues / unsafe code). Category of your choosing. Problem is self explanatory. Proposed fix. Category / problem wouldn't be a long string, it would be a few words + a subsection for each going a bit more in depth but not too long. Output to review.md with timestamp, future reviews append to review.md, present an index linking to sections, support scoping like /code-review <directory> defaulting to entire project.`
+  > `/plan Create a skill inside .claude/skills named code-review. It's supposed to analyze the lines of code from the project and return a review.md file which is supposed to return something like: file:line severity category problem proposed fix. Severity would be low (style choices / inconsistencies), medium (potential bugs / sketchy implementations), high (compilation issues / unsafe code). Category of your choosing. Problem is self explanatory. Proposed fix. Category / problem wouldn't be a long string, it would be a few words + a subsection for each going a bit more in depth but not too long. Output to review.md with timestamp, future reviews append to review.md, present an index linking to sections, support scoping like /code-review [directory] defaulting to entire project.`
 
 - **Result / Changes:**
 
@@ -777,7 +777,7 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 | `Features/Students/UpdateStudent/UpdateStudentEndpoint.cs` | Modified | Added upfront validation across all fields before applying in-memory mutations |
 | `Features/Students/CreateStudent/CreateStudentEndpoint.cs` | Modified | Added structured {Message} placeholder to validation warning log |
 | `Features/Orders/DeleteOrder/DeleteOrderEndpoint.cs` | Modified | Added structured {Message} logging and typed error message handling |
-| `Features/DailyMenus/GetDailyMenuByDate/GetDailyMenuByDateEndpoint.cs` | Modified | Return typed NotFound<string> response with descriptive error message |
+| `Features/DailyMenus/GetDailyMenuByDate/GetDailyMenuByDateEndpoint.cs` | Modified | Return typed NotFound[string] response with descriptive error message |
 | `REVIEW.md` | Modified | Updated all 10 findings to Resolved status with code snippets |
 
 - **Verification:** Ran `dotnet build` (0 warnings, 0 errors), confirmed 0 lock statements via regex grep, and verified 12 handlers match 12 AddScoped registrations in HandlerExtensions.cs.
@@ -798,7 +798,7 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 | `Infrastructure/StockItem.cs` | Created | Defined EF Core entity for ingredient stock and price persistence |
 | `Infrastructure/Configurations/StockItemConfiguration.cs` | Created | Configured Stocks table, keys, string enum conversion, and initial seed data |
 | `Infrastructure/SqliteStockRepository.cs` | Created | Implemented IStockRepository using EF Core with AppDbContext |
-| `Infrastructure/AppDbContext.cs` | Modified | Added DbSet<StockItem> Stocks property |
+| `Infrastructure/AppDbContext.cs` | Modified | Added DbSet[StockItem] Stocks property |
 | `Infrastructure/DatabaseExtensions.cs` | Modified | Registered SqliteStockRepository as scoped service replacing singleton in-memory repository |
 | `Infrastructure/InMemoryStockRepository.cs` | Deleted | Removed obsolete in-memory stock repository |
 
@@ -970,7 +970,16 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
   > move the tests from tests/ to unit / integration tests, don't test just move them and make sure they work
 
 - **Summary:** Moved the remaining tests from the legacy `tests/` directory (`StockAndIngredientOrderingTests.cs`) into `dotnet-campus-canteen.IntegrationTests/Infrastructure/`, updated the namespace to match integration test conventions, deleted the obsolete `tests/` directory, and verified all 216 tests build and pass.
-=======
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/StockAndIngredientOrderingTests.cs` | Renamed / Modified | Moved from legacy tests directory and updated namespace to `dotnet_campus_canteen.Tests.Infrastructure` |
+| `tests/dotnet-campus-canteen.Tests/StockAndIngredientOrderingTests.cs` | Deleted | Removed obsolete file from deprecated tests directory |
+
+- **Verification:** Ran `dotnet build` (succeeded with 0 warnings/errors) and `dotnet test` (all 77 unit tests and 139 integration tests passed, 216/216 total).
+
 ---
 
 ### Prompt Log: 2026-10-31 - ML Demand Forecast and Kitchen Stock-Needs Report
@@ -996,13 +1005,6 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 
 | File | Status | Description |
 |---|---|---|
-<<<<<<< HEAD
-| `dotnet-campus-canteen.IntegrationTests/Infrastructure/StockAndIngredientOrderingTests.cs` | Renamed / Modified | Moved from legacy tests directory and updated namespace to `dotnet_campus_canteen.Tests.Infrastructure` |
-| `tests/dotnet-campus-canteen.Tests/StockAndIngredientOrderingTests.cs` | Deleted | Removed obsolete file from deprecated tests directory |
-| `PROMPTS.md` | Modified | Appended prompt execution log entry |
-
-- **Verification:** Ran `dotnet build` (succeeded with 0 warnings/errors) and `dotnet test` (all 77 unit tests and 139 integration tests passed, 216/216 total).
-=======
 | `dotnet-campus-canteen.csproj` | Modified | Added `Microsoft.ML.TimeSeries` 5.0.1 |
 | `Program.cs` | Modified | Added `builder.Services.AddForecasting();` |
 | `Features/EndpointExtensions.cs` | Modified | Mapped `MapForecastEndpoints()` |
@@ -1026,3 +1028,51 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
   - Coverage (`dotnet test ... --collect:"XPlat Code Coverage"`): new Domain code and both handlers 100% lines and branches; `SsaDemandForecaster` 100% lines, 14/16 branches (the non-finite-value guard is unreachable with SSA output). Endpoints, DI wiring and `SyntheticOrderHistoryProvider` are covered by the integration tests.
   - `dotnet run` + curl: `orders?days=7` -> 200, `orders?days=20` -> 400, `stock-needs?days=7` -> 200 with shortage warnings in the log, `stock-needs?days=0` -> 400.
   - cqrs checklist: all items pass (item 11 lists the explicitly requested Domain/Infrastructure/csproj changes).
+
+---
+
+### Prompt Log: 2026-11-01 15:43:00 - Pickup Window Crowdedness Validation and Closest Window Suggestion
+
+- **User Prompt:**
+  > /plan get familiar with the project structure. after that, make sure that each time a student orders and selects a pickup window, it's not too crowded. if that's already implemented, do nothing. if the window is too crowded, return an error and suggest the closest pickup window that is available. a pickup window is too crowded when 15-25 people already have that pickup window reserved.
+
+- **Summary:** Implemented crowded pickup window validation during order creation, rejecting orders when the 15-minute pickup window has reached its capacity limit (default 20, configurable in `appsettings.json` between 15 and 25) with HTTP 400 Bad Request, suggesting the closest available window (prioritizing later windows `+15 min` on ties, avoiding past windows), and keeping stock intact.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Domain/Orders/PickupWindowAvailabilityService.cs` | Created | Evaluated window capacity and computed closest available window |
+| `Features/Orders/PickupWindowOptions.cs` | Created | Defined configuration options for maximum orders per pickup window |
+| `Features/Orders/CreateOrder/CreateOrderHandler.cs` | Modified | Added crowdedness check before inventory deduction and returned suggestion |
+| `Program.cs` | Modified | Registered PickupWindowOptions configuration section in dependency injection container |
+| `appsettings.json` | Modified | Configured default MaxOrdersPerWindow capacity limit of 20 |
+| `dotnet-campus-canteen.UnitTests/Domain/Orders/PickupWindowAvailabilityServiceTests.cs` | Created | Added unit tests verifying crowdedness calculation and window suggestion |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/CreateOrderHandlerTests.cs` | Created | Added handler unit tests verifying rejection, stock preservation, and options |
+| `dotnet-campus-canteen.IntegrationTests/Features/Orders/CreateOrderTests.cs` | Modified | Added integration tests verifying HTTP 400 rejection and cancelled order behavior |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors) and `dotnet test --filter "FullyQualifiedName!~Forecasting"` (all 91 unit tests and 141 integration tests passed, 232/232 total).
+
+---
+
+### Prompt Log: 2026-11-01 15:57:00 - [Skill Evolution] Avoid Angle Bracket Placeholders for Obsidian Compatibility
+
+- **User Prompt:**
+  > modify the log-prompt skill inside .claude/skills to avoid `<this_syntax>`, it works with github but on obsidian it messes with the rendering, also go through prompts.md and clear the tags marked like this `<example>`
+
+- **Type:** Skill Evolution
+- **Skill Evolution:**
+  - **Feedback Received:** Avoid angle bracket placeholders in `.claude/skills/log-prompt/SKILL.md` and `PROMPTS.md` because unescaped angle brackets break markdown rendering in Obsidian.
+  - **Gap Identified:** Template examples used angle-bracket syntax which Obsidian and CommonMark engines interpret as unescaped HTML tags, hiding or stripping content.
+  - **Skill Change:** Replaced all angle-bracket placeholder templates with square brackets notation `[placeholder]` and added an explicit rule prohibiting angle brackets in log entries and templates.
+
+- **Summary:** Updated the `log-prompt` skill to replace all angle bracket templates with square bracket notation, added an explicit Obsidian compatibility rule against angle bracket tags, and scrubbed all existing angle bracket tags across `PROMPTS.md`.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/log-prompt/SKILL.md` | Modified | Replaced angle bracket templates with square brackets and added Obsidian compatibility rule |
+
+- **Verification:** Ran regex checks verifying 0 raw angle bracket tags remaining in `PROMPTS.md` and confirmed `.claude/skills/log-prompt/SKILL.md` adheres to square bracket syntax.
+

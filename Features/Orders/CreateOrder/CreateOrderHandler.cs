@@ -5,6 +5,7 @@ using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Domain.Students;
 using dotnet_campus_canteen.Features.Common;
+using Microsoft.Extensions.Options;
 
 namespace dotnet_campus_canteen.Features.Orders.CreateOrder;
 
@@ -15,19 +16,25 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
   private readonly IMenuItemRepository _menuItemRepo;
   private readonly IStockRepository _stockRepo;
   private readonly ILogger<CreateOrderHandler> _logger;
+  private readonly int _maxOrdersPerWindow;
 
   public CreateOrderHandler(
       IOrderRepository orderRepo,
       IStudentRepository studentRepo,
       IMenuItemRepository menuItemRepo,
       IStockRepository stockRepo,
-      ILogger<CreateOrderHandler> logger)
+      ILogger<CreateOrderHandler> logger,
+      IOptions<PickupWindowOptions>? options = null)
   {
     _orderRepo = orderRepo;
     _studentRepo = studentRepo;
     _menuItemRepo = menuItemRepo;
     _stockRepo = stockRepo;
     _logger = logger;
+    var configuredLimit = options?.Value?.MaxOrdersPerWindow;
+    _maxOrdersPerWindow = configuredLimit is >= 15 and <= 25
+        ? configuredLimit.Value
+        : PickupWindowAvailabilityService.DefaultMaxOrdersPerWindow;
   }
 
   public async Task<Result<CreateOrderResponse>> HandleAsync(CreateOrderCommand command)
@@ -49,6 +56,22 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     {
       _logger.LogWarning("Invalid PickupWindow for Order: {Message}", pickupWindowResult.Error!.Message);
       return Result.Failure<CreateOrderResponse>(pickupWindowResult.Error!);
+    }
+
+    var pickupWindow = pickupWindowResult.Value;
+
+    var existingOrders = await _orderRepo.GetAllAsync();
+    if (PickupWindowAvailabilityService.IsWindowCrowded(pickupWindow, existingOrders, _maxOrdersPerWindow))
+    {
+      var closestWindow = PickupWindowAvailabilityService.FindClosestAvailableWindow(
+          pickupWindow, existingOrders, _maxOrdersPerWindow, DateTime.UtcNow);
+
+      var error = closestWindow is not null
+          ? new Error("PickupWindowCrowded", $"Pickup window is too crowded. Closest available pickup window is {closestWindow.Start:s} - {closestWindow.End:s} | Provided Start: {pickupWindow.Start:s}, End: {pickupWindow.End:s}")
+          : new Error("PickupWindowCrowded", $"Pickup window is too crowded | Provided Start: {pickupWindow.Start:s}, End: {pickupWindow.End:s}");
+
+      _logger.LogWarning("PickupWindow {PickupWindow} is too crowded for Order: {Message}", pickupWindow, error.Message);
+      return Result.Failure<CreateOrderResponse>(error);
     }
 
     var requestedMenuItemIds = command.Lines?.Select(l => l.MenuItemId).Distinct().ToList() ?? [];
@@ -135,7 +158,7 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     }
 
     var newId = Guid.NewGuid();
-    var orderResult = Order.Create(newId, command.StudentId, pickupWindowResult.Value, orderLines);
+    var orderResult = Order.Create(newId, command.StudentId, pickupWindow, orderLines);
     if (orderResult.IsFailure)
     {
       // Rollback deducted stock
