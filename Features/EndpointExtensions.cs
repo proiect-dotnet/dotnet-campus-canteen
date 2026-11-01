@@ -1,4 +1,5 @@
 using dotnet_campus_canteen.Features.DailyMenus;
+using dotnet_campus_canteen.Features.Forecasting;
 using dotnet_campus_canteen.Features.Kitchen;
 using dotnet_campus_canteen.Features.MenuItems;
 using dotnet_campus_canteen.Features.Orders;
@@ -17,6 +18,7 @@ public static class EndpointExtensions
     app.MapOrdersEndpoints();
     app.MapKitchenEndpoints();
     app.MapStockEndpoints();
+    app.MapForecastEndpoints();
 
     return app;
   }
