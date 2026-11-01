@@ -15,7 +15,7 @@ builder.Services.AddForecasting();
 
 var app = builder.Build();
 
-app.InitializeDatabase();
+await app.InitializeDatabaseAsync(args);
 
 if (app.Environment.IsDevelopment())
 {

@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Domain.Students;
+using dotnet_campus_canteen.Infrastructure.DataSeeding;
 using Microsoft.EntityFrameworkCore;
 
 namespace dotnet_campus_canteen.Infrastructure;
@@ -22,6 +23,7 @@ public static class DatabaseExtensions
     services.AddScoped<IStudentRepository, SqliteStudentRepository>();
     services.AddScoped<IOrderRepository, SqliteOrderRepository>();
     services.AddScoped<IStockRepository, SqliteStockRepository>();
+    services.AddScoped<IDataSeeder, DataSeeder>();
 
     return services;
   }
@@ -35,6 +37,35 @@ public static class DatabaseExtensions
   {
     builder.Services.InitDatabaseConnections(builder.Configuration);
     return builder;
+  }
+
+  public static async Task<WebApplication> InitializeDatabaseAsync(this WebApplication app, string[]? args = null)
+  {
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+    bool shouldRecreate = (args != null && args.Any(a =>
+        string.Equals(a, "--recreate-db", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(a, "--fresh-db", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(a, "-r", StringComparison.OrdinalIgnoreCase)))
+      || app.Configuration.GetValue<bool>("recreate-db")
+      || app.Configuration.GetValue<bool>("fresh-db");
+
+    if (shouldRecreate)
+    {
+      await db.Database.EnsureDeletedAsync();
+      await db.Database.EnsureCreatedAsync();
+
+      var seeder = scope.ServiceProvider.GetRequiredService<IDataSeeder>();
+      await seeder.SeedAsync(db);
+      app.Logger.LogInformation("Database recreated and seeded with fresh valid random data.");
+    }
+    else
+    {
+      await db.Database.EnsureCreatedAsync();
+    }
+
+    return app;
   }
 
   public static WebApplication InitializeDatabase(this WebApplication app)
