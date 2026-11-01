@@ -74,6 +74,28 @@ public class Order
     return Result.Success(new Order(id, studentId, pickupWindow, linesList));
   }
 
+  public Result MarkCooking()
+  {
+    if (Status != OrderStatus.Placed)
+    {
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as Cooking when status is {Status} | Transition is only allowed from {OrderStatus.Placed}"));
+    }
+
+    Status = OrderStatus.Cooking;
+    return Result.Success();
+  }
+
+  public Result MarkReady()
+  {
+    if (Status != OrderStatus.Cooking)
+    {
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as Ready when status is {Status} | Transition is only allowed from {OrderStatus.Cooking}"));
+    }
+
+    Status = OrderStatus.Ready;
+    return Result.Success();
+  }
+
   public Result Cancel()
   {
     if (Status != OrderStatus.Placed)
@@ -87,9 +109,9 @@ public class Order
 
   public Result MarkPickedUp()
   {
-    if (Status != OrderStatus.Placed)
+    if (Status != OrderStatus.Placed && Status != OrderStatus.Cooking && Status != OrderStatus.Ready)
     {
-      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as PickedUp when status is {Status} | Transition is only allowed from {OrderStatus.Placed}"));
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as PickedUp when status is {Status} | Transition is only allowed from {OrderStatus.Placed}, {OrderStatus.Cooking}, or {OrderStatus.Ready}"));
     }
 
     Status = OrderStatus.PickedUp;
@@ -98,9 +120,9 @@ public class Order
 
   public Result MarkNoShow()
   {
-    if (Status != OrderStatus.Placed)
+    if (Status != OrderStatus.Placed && Status != OrderStatus.Cooking && Status != OrderStatus.Ready)
     {
-      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as NoShow when status is {Status} | Transition is only allowed from {OrderStatus.Placed}"));
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as NoShow when status is {Status} | Transition is only allowed from {OrderStatus.Placed}, {OrderStatus.Cooking}, or {OrderStatus.Ready}"));
     }
 
     Status = OrderStatus.NoShow;

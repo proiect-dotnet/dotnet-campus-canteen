@@ -1076,3 +1076,105 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 
 - **Verification:** Ran regex checks verifying 0 raw angle bracket tags remaining in `PROMPTS.md` and confirmed `.claude/skills/log-prompt/SKILL.md` adheres to square bracket syntax.
 
+
+
+---
+
+### Prompt Log: 2026-11-01 16:14:41 - Concurrent Order Atomic Stock Deduction
+
+- **User Prompt:**
+  > `/plan now make a plan for how you're going to handle the case in which 2 students order at the same time the last available menu item. for example, 2 students may order at the same time the last french fries, only one of them gets it`
+  >
+  > Follow-up: `actually, go ahead and to the first one, thread safe one`
+
+- **Summary:** Implemented thread-safe, atomic batch stock deduction (`TryDeductStocks`) in `SqliteStockRepository` with in-process lock synchronization and EF Core entity reloading, preventing race conditions where multiple students order the last portion simultaneously.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Domain/Stocks/IStockRepository.cs` | Modified | Added TryDeductStocks method signature for atomic multi-ingredient check and deduction |
+| `Infrastructure/SqliteStockRepository.cs` | Modified | Implemented TryDeductStocks with thread-lock synchronization and change-tracker entity reloading |
+| `Features/Orders/CreateOrder/CreateOrderHandler.cs` | Modified | Replaced check-then-deduct sequence with single atomic TryDeductStocks call |
+| `dotnet-campus-canteen.UnitTests/TestDoubles/FakeRepositories.cs` | Modified | Implemented TryDeductStocks on FakeStockRepository |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/CreateOrderHandlerTests.cs` | Modified | Added unit test verifying insufficient stock failure and stock preservation |
+| `dotnet-campus-canteen.IntegrationTests/Features/Orders/ConcurrentOrderTests.cs` | Created | Added concurrent HTTP integration test using Task.WhenAll asserting only one order succeeds |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors) and `dotnet test --filter "FullyQualifiedName!~Forecasting"` (all 234 unit and integration tests passed).
+
+---
+
+### Prompt Log: 2026-11-01 16:32:55 - Test and Development Data Seeding Service with Terminal Flag
+
+- **User Prompt:**
+  > `/plan now go ahead and create a plan for how you're going to implement a service that populates the tables with random data, valid data, that can be used for tests. the tests module may have something like this already, but do make it so that when running in dev, it creates a brand new db with an all new data set, running in regular mode could still use the same db, if i want to delete it, i'll delete it myself.`
+  >
+  > Follow-up: `/plan is there the possibility of passing a terminal arg that could denote the creation of a new db? if so, that should be the way to do it`
+  >
+  > Follow-up: `/plan all's good, go ahead and create it with --recreate-db`
+
+- **Summary:** Implemented a valid random data seeding service (`DataSeeder`, `IDataSeeder`, `DataSeederOptions`) for development and testing, triggered via `--recreate-db` terminal argument on application startup while preserving existing database contents when launched normally.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/DataSeeding/DataSeederOptions.cs` | Created | Defined configurable entity counts and optional deterministic seed for random generation |
+| `Infrastructure/DataSeeding/IDataSeeder.cs` | Created | Defined asynchronous interface for seeding database tables |
+| `Infrastructure/DataSeeding/DataSeeder.cs` | Created | Implemented valid random data generation adhering to domain invariants |
+| `Infrastructure/DatabaseExtensions.cs` | Modified | Registered IDataSeeder and added InitializeDatabaseAsync checking --recreate-db terminal argument |
+| `Program.cs` | Modified | Updated application startup to await InitializeDatabaseAsync with terminal args |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/DataSeeding/DataSeederTests.cs` | Created | Added tests verifying entity generation counts, determinism, and domain invariants |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/DataSeeding/DataSeederEndpointTests.cs` | Created | Added integration tests asserting seeded data is queryable via API endpoints |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/DataSeeding/DatabaseRecreateFlagTests.cs` | Created | Added tests verifying database wiping with flag and preservation without flag |
+
+- **Verification:** Ran `dotnet test --filter "FullyQualifiedName!~Forecasting"` (all 244 unit and integration tests passed), and executed `dotnet run -- --recreate-db` verifying console log confirmation and valid seeded entities returned via HTTP GET.
+
+---
+
+### Prompt Log: 2026-11-01 16:50:55 - User Order Cancellation and Kitchen Cooking Status Enforcement
+
+- **User Prompt:**
+  > `/plan make a plan for how you're going to implement the ability of the user cancelling orders. before the kitchen updates the order status to cooking or something like that, the user may cancel the order. any other time would get rejected.`
+  >
+  > Follow-up: `looks good`
+
+- **Summary:** Implemented user order cancellation restricted strictly to the `Placed` status, rejecting cancellation attempts with HTTP 400 once the kitchen moves the order to `Cooking` (or any subsequent stage), and automatically restocking reserved ingredients to inventory upon successful cancellation.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Domain/Orders/OrderStatus.cs` | Modified | Added Cooking and Ready enum values to OrderStatus |
+| `Domain/Orders/Order.cs` | Modified | Added MarkCooking and MarkReady, enforced Cancel allowed only from Placed, updated transitions |
+| `Features/Orders/CancelOrder/CancelOrderCommand.cs` | Created | Defined command record for cancelling an order by ID |
+| `Features/Orders/CancelOrder/CancelOrderResponse.cs` | Created | Defined response DTO for cancelled order details |
+| `Features/Orders/CancelOrder/CancelOrderHandler.cs` | Created | Implemented cancellation handler with inventory restocking into IStockRepository |
+| `Features/Orders/CancelOrder/CancelOrderEndpoint.cs` | Created | Mapped POST /{id:guid}/cancel endpoint returning 200 or 400/404 on failure |
+| `Features/Orders/UpdateOrder/UpdateOrderHandler.cs` | Modified | Added Cooking and Ready transition handling and restock on Cancelled |
+| `Features/Orders/OrdersEndpoints.cs` | Modified | Registered cancel endpoint under /api/v1/orders/{id}/cancel |
+| `Features/Students/StudentEndpoints.cs` | Modified | Registered cancel endpoint under student order routes |
+| `Features/HandlerExtensions.cs` | Modified | Registered CancelOrderHandler in dependency injection container |
+| `dotnet-campus-canteen.UnitTests/Domain/Orders/OrderTests.cs` | Modified | Added unit tests for MarkCooking, MarkReady, and cancellation rejection from Cooking |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/CancelOrderHandlerTests.cs` | Created | Added handler unit tests for cancellation, restocking, and transition rejection |
+| `dotnet-campus-canteen.IntegrationTests/Features/Orders/CancelOrderIntegrationTests.cs` | Created | Added integration tests verifying API cancellation, ingredient restocking, and rejection when cooking |
+| `dotnet-campus-canteen.IntegrationTests/Features/Orders/UpdateOrderTests.cs` | Modified | Added integration tests for updating to Cooking and rejecting cancellation from Cooking |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors) and `dotnet test --filter "FullyQualifiedName!~Forecasting"` (all 102 unit tests and 159 integration tests passed, 261/261 total).
+
+---
+
+### Prompt Log: 2026-11-01 16:53:14 - Backfill Missing Prompt Logs and Standing Logging Policy
+
+- **User Prompt:**
+  > `you haven't saved the last few prompts to prompts.md. you should always do that, unless instructed not to. the last prompt that was saved is the one where i told you to modify the log-prompt skill`
+
+- **Summary:** Backfilled the missing prompt logs for concurrent order stock deduction, test/dev data seeding with `--recreate-db`, and order cancellation with kitchen cooking status enforcement, and established the standing policy to always log prompts to `PROMPTS.md` unless explicitly instructed otherwise.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `None` | - | Backfilled previous prompt entries into PROMPTS.md and established standing logging rule |
+
+- **Verification:** Verified `PROMPTS.md` formatting, Obsidian compatibility, table alignment, and chronological audit trail.

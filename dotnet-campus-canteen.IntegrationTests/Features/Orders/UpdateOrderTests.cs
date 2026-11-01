@@ -97,4 +97,49 @@ public class UpdateOrderTests : IntegrationTestBase
         saved.Should().NotBeNull();
         saved!.Status.Should().Be(OrderStatus.Cancelled);
     }
+
+    [Fact]
+    public async Task Given_PlacedOrder_When_UpdateOrderToCooking_Then_Returns200AndPersistsStatus()
+    {
+        // Arrange
+        var order = await SeedOrderAsync();
+        var updateRequest = new { Status = OrderStatus.Cooking };
+
+        // Act
+        var response = await Client.PutAsJsonAsync($"/api/v1/orders/{order.Id}", updateRequest);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = await response.Content.ReadFromJsonAsync<UpdateOrderResponse>();
+        body.Should().NotBeNull();
+        body!.Id.Should().Be(order.Id);
+        body.Status.Should().Be(OrderStatus.Cooking);
+
+        using var dbScope = CreateDbScope();
+        var saved = await dbScope.Db.Orders.FindAsync(order.Id);
+        saved.Should().NotBeNull();
+        saved!.Status.Should().Be(OrderStatus.Cooking);
+    }
+
+    [Fact]
+    public async Task Given_CookingOrder_When_UpdateOrderToCancelled_Then_Returns400AndStatusRemainsCooking()
+    {
+        // Arrange
+        var order = await SeedOrderAsync();
+        await Client.PutAsJsonAsync($"/api/v1/orders/{order.Id}", new { Status = OrderStatus.Cooking });
+
+        // Act
+        var response = await Client.PutAsJsonAsync($"/api/v1/orders/{order.Id}", new { Status = OrderStatus.Cancelled });
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var error = await response.Content.ReadAsStringAsync();
+        error.Should().Contain("Cooking");
+
+        using var dbScope = CreateDbScope();
+        var saved = await dbScope.Db.Orders.FindAsync(order.Id);
+        saved.Should().NotBeNull();
+        saved!.Status.Should().Be(OrderStatus.Cooking);
+    }
 }
