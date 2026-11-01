@@ -115,6 +115,32 @@ public sealed class FakeStockRepository : IStockRepository
         return true;
     }
 
+    public bool TryDeductStocks(
+        IReadOnlyDictionary<Ingredient, int> requiredStocks,
+        out Ingredient missingIngredient,
+        out int availableQuantity)
+    {
+        foreach (var (ing, needed) in requiredStocks)
+        {
+            var available = GetStock(ing);
+            if (available < needed)
+            {
+                missingIngredient = ing;
+                availableQuantity = available;
+                return false;
+            }
+        }
+
+        foreach (var (ing, needed) in requiredStocks)
+        {
+            _stocks[ing] = GetStock(ing) - needed;
+        }
+
+        missingIngredient = default;
+        availableQuantity = 0;
+        return true;
+    }
+
     public decimal GetPrice(Ingredient ingredient) =>
         _prices.TryGetValue(ingredient, out var price) ? price : 0m;
 

@@ -168,4 +168,34 @@ public sealed class CreateOrderHandlerTests
         result.IsFailure.Should().BeTrue();
         result.Error!.Code.Should().Be("PickupWindowCrowded");
     }
+
+    [Fact]
+    public async Task Given_InsufficientStock_When_CreatingOrder_Then_FailsWithInsufficientStockAndLeavesStockUnchanged()
+    {
+        // Arrange
+        var (student, item) = SeedStudentAndMenuItem();
+        var handler = CreateHandler();
+
+        // Set stock of BeefPatty to 0
+        _stockRepo.SetStock(Ingredient.BeefPatty, 0);
+
+        var baseTime = DateTime.UtcNow.AddHours(2);
+        var requestedWindow = PickupWindow.Create(baseTime, baseTime.AddMinutes(15)).Value;
+
+        var command = new CreateOrderCommand(
+            student.Id,
+            new CreateOrderPickupWindowRequest(requestedWindow.Start, requestedWindow.End),
+            null,
+            null,
+            [new CreateOrderLineRequest(item.Id, 1, null)]);
+
+        // Act
+        var result = await handler.HandleAsync(command);
+
+        // Assert
+        result.IsFailure.Should().BeTrue();
+        result.Error!.Code.Should().Be("InsufficientStock");
+        _stockRepo.GetStock(Ingredient.BeefPatty).Should().Be(0);
+        _orderRepo.Orders.Should().BeEmpty();
+    }
 }

@@ -138,23 +138,12 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       }
     }
 
-    // Check availability
-    var currentStocks = _stockRepo.GetAllStocks();
-    foreach (var (ing, needed) in requiredStocks)
+    // Deduct stock atomically
+    if (!_stockRepo.TryDeductStocks(requiredStocks, out var missingIngredient, out var availableQty))
     {
-      var available = currentStocks.TryGetValue(ing, out var qty) ? qty : 0;
-      if (available < needed)
-      {
-        var error = new Error("InsufficientStock", $"Not enough stock for ingredient '{ing}'. Required: {needed}, Available: {available}");
-        _logger.LogWarning("Insufficient stock for Order creation: {Message}", error.Message);
-        return Result.Failure<CreateOrderResponse>(error);
-      }
-    }
-
-    // Deduct stock
-    foreach (var (ing, needed) in requiredStocks)
-    {
-      _stockRepo.TryDeductStock(ing, needed);
+      var error = new Error("InsufficientStock", $"Not enough stock for ingredient '{missingIngredient}'. Required: {requiredStocks[missingIngredient]}, Available: {availableQty}");
+      _logger.LogWarning("Insufficient stock for Order creation: {Message}", error.Message);
+      return Result.Failure<CreateOrderResponse>(error);
     }
 
     var newId = Guid.NewGuid();
