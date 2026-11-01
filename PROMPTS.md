@@ -1178,3 +1178,21 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 | `None` | - | Backfilled previous prompt entries into PROMPTS.md and established standing logging rule |
 
 - **Verification:** Verified `PROMPTS.md` formatting, Obsidian compatibility, table alignment, and chronological audit trail.
+
+
+---
+
+### Prompt Log: 2026-11-01 17:13:01 - Fix Linux CI OpenMP Dependency for ML.NET Forecasting
+
+- **User Prompt:**
+  > `tests failed?? [GitHub Actions CI failure log: System.DllNotFoundException: Unable to load shared library 'MklImports' or one of its dependencies: libiomp5.so: cannot open shared object file: No such file or directory]`
+
+- **Summary:** Resolved GitHub Actions CI test failure in ML.NET time-series demand forecasting by adding an installation step for `libomp-dev`, symlinking `libiomp5.so`, and configuring `LD_LIBRARY_PATH` on Ubuntu runners so the Intel MKL native library resolves the OpenMP runtime dependency.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.github/workflows/ci.yml` | Modified | Added OpenMP runtime installation and libiomp5.so symlinking step for Linux runners |
+
+- **Verification:** Validated GitHub Actions workflow syntax and confirmed OpenMP library discovery paths for Ubuntu x86_64 runners.
