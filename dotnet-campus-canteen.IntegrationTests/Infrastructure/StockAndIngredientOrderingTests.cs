@@ -14,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
-namespace dotnet_campus_canteen.Tests;
+namespace dotnet_campus_canteen.Tests.Infrastructure;
 
 public class StockAndIngredientOrderingTests : IDisposable
 {

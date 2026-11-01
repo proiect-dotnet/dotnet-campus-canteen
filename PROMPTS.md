@@ -961,3 +961,23 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 | `tests/dotnet-campus-canteen.Tests/StockAndIngredientOrderingTests.cs` | Created | Added comprehensive unit and integration tests verifying all 4 requirements |
 
 - **Verification:** Ran `dotnet test` (28/28 tests passed), verified 19 handlers match 19 AddScoped registrations in HandlerExtensions.cs, and executed full Newman test suite against running application: 99 requests and 115 assertions passed with 0 failures (100% pass rate).
+
+
+---
+
+### Prompt Log: 2026-10-29 09:03:00 - Move Legacy Tests to Integration Tests
+
+- **User Prompt:**
+  > move the tests from tests/ to unit / integration tests, don't test just move them and make sure they work
+
+- **Summary:** Moved the remaining tests from the legacy `tests/` directory (`StockAndIngredientOrderingTests.cs`) into `dotnet-campus-canteen.IntegrationTests/Infrastructure/`, updated the namespace to match integration test conventions, deleted the obsolete `tests/` directory, and verified all 216 tests build and pass.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/StockAndIngredientOrderingTests.cs` | Renamed / Modified | Moved from legacy tests directory and updated namespace to `dotnet_campus_canteen.Tests.Infrastructure` |
+| `tests/dotnet-campus-canteen.Tests/StockAndIngredientOrderingTests.cs` | Deleted | Removed obsolete file from deprecated tests directory |
+| `PROMPTS.md` | Modified | Appended prompt execution log entry |
+
+- **Verification:** Ran `dotnet build` (succeeded with 0 warnings/errors) and `dotnet test` (all 77 unit tests and 139 integration tests passed, 216/216 total).

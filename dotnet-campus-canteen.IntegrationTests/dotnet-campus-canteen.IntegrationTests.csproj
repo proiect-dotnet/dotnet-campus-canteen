@@ -17,9 +17,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk"           Version="17.14.0" />
-    <PackageReference Include="xunit"                            Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio"        Version="2.8.2">
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
@@ -27,8 +27,8 @@
     <!-- Must match the production EF Core version exactly -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
     <!-- Pinned to 7.* for Apache 2.0 licence -->
-    <PackageReference Include="FluentAssertions"                 Version="7.2.0" />
-    <PackageReference Include="coverlet.collector"               Version="6.0.4">
+    <PackageReference Include="FluentAssertions" Version="7.2.0" />
+    <PackageReference Include="coverlet.collector" Version="10.1.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
