@@ -170,4 +170,91 @@ public class CreateOrderTests : IntegrationTestBase
         var db = dbScope.Db;
         db.Orders.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task Given_CrowdedPickupWindow_When_CreateOrder_Then_Returns400WithSuggestedWindowAndDatabaseUnchanged()
+    {
+        // Arrange
+        var (studentId, menuItemId) = await SeedStudentAndMenuItemAsync();
+        var pickupStart = DateTime.UtcNow.AddHours(2);
+        var pickupEnd = pickupStart.AddMinutes(15);
+
+        // Seed 20 orders in this pickup window (default capacity limit)
+        for (int i = 0; i < 20; i++)
+        {
+            var seedResponse = await Client.PostAsJsonAsync("/api/v1/orders", new
+            {
+                StudentId = studentId,
+                PickupWindow = new { Start = pickupStart, End = pickupEnd },
+                Lines = new[] { new { MenuItemId = menuItemId, Quantity = 1 } }
+            });
+            seedResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+
+        var orderRequest = new
+        {
+            StudentId = studentId,
+            PickupWindow = new { Start = pickupStart, End = pickupEnd },
+            Lines = new[] { new { MenuItemId = menuItemId, Quantity = 1 } }
+        };
+
+        // Act - Attempt 21st order
+        var response = await Client.PostAsJsonAsync("/api/v1/orders", orderRequest);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var error = await response.Content.ReadAsStringAsync();
+        error.Should().Contain("Pickup window is too crowded");
+        error.Should().Contain("Closest available pickup window is");
+        error.Should().Contain(pickupEnd.ToString("s"));
+
+        using var dbScope = CreateDbScope();
+        var db = dbScope.Db;
+        db.Orders.Count().Should().Be(20);
+    }
+
+    [Fact]
+    public async Task Given_CancelledOrdersInWindow_When_CreateOrder_Then_DoesNotCountCancelledOrders()
+    {
+        // Arrange
+        var (studentId, menuItemId) = await SeedStudentAndMenuItemAsync();
+        var pickupStart = DateTime.UtcNow.AddHours(2);
+        var pickupEnd = pickupStart.AddMinutes(15);
+
+        Guid firstOrderId = Guid.Empty;
+        for (int i = 0; i < 20; i++)
+        {
+            var seedResponse = await Client.PostAsJsonAsync("/api/v1/orders", new
+            {
+                StudentId = studentId,
+                PickupWindow = new { Start = pickupStart, End = pickupEnd },
+                Lines = new[] { new { MenuItemId = menuItemId, Quantity = 1 } }
+            });
+            seedResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+            if (i == 0)
+            {
+                var body = await seedResponse.Content.ReadFromJsonAsync<CreateOrderResponse>();
+                firstOrderId = body!.Id;
+            }
+        }
+
+        // Cancel the first order
+        var cancelResponse = await Client.PutAsJsonAsync($"/api/v1/orders/{firstOrderId}", new
+        {
+            Status = OrderStatus.Cancelled
+        });
+        cancelResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Act - Place an order now that one has been cancelled
+        var response = await Client.PostAsJsonAsync("/api/v1/orders", new
+        {
+            StudentId = studentId,
+            PickupWindow = new { Start = pickupStart, End = pickupEnd },
+            Lines = new[] { new { MenuItemId = menuItemId, Quantity = 1 } }
+        });
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+    }
 }

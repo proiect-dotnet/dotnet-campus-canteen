@@ -9,6 +9,7 @@ public interface IStockRepository
   void SetStock(Ingredient ingredient, int quantity);
   void AddStock(Ingredient ingredient, int quantity);
   bool TryDeductStock(Ingredient ingredient, int quantity);
+  bool TryDeductStocks(IReadOnlyDictionary<Ingredient, int> requiredStocks, out Ingredient missingIngredient, out int availableQuantity);
   decimal GetPrice(Ingredient ingredient);
   IReadOnlyDictionary<Ingredient, decimal> GetAllPrices();
   void SetPrice(Ingredient ingredient, decimal price);

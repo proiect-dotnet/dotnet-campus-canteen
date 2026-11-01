@@ -1,4 +1,5 @@
 using dotnet_campus_canteen.Features;
+using dotnet_campus_canteen.Features.Orders;
 using dotnet_campus_canteen.Infrastructure;
 using dotnet_campus_canteen.Infrastructure.Forecasting;
 
@@ -8,12 +9,13 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 builder.Services.InitDatabaseConnections(builder.Configuration);
+builder.Services.Configure<PickupWindowOptions>(builder.Configuration.GetSection(PickupWindowOptions.SectionName));
 builder.Services.AddFeatureHandlers();
 builder.Services.AddForecasting();
 
 var app = builder.Build();
 
-app.InitializeDatabase();
+await app.InitializeDatabaseAsync(args);
 
 if (app.Environment.IsDevelopment())
 {

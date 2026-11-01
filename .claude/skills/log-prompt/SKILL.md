@@ -18,31 +18,37 @@ Use this skill when:
 - Completing a task where prompt recording is requested or required.
 - Running `/log-prompt` (with or without an explicit prompt string).
 
+## Obsidian & Markdown Compatibility Rules
+
+> [!IMPORTANT]
+> **Avoid angle bracket placeholders (`<placeholder>`):**
+> Never use angle bracket placeholders like `<this_syntax>`, `<example>`, `<tag>`, or `<variable>` in log entries, templates, titles, or descriptions. While GitHub renders some of them, Obsidian (and standard Markdown parsers) interprets unescaped angle brackets as HTML tags, which corrupts or strips content and breaks rendering. Always use square brackets (e.g. `[YYYY-MM-DD HH:mm:ss]`, `[Short Title]`, `[file_path]`, `[Description]`) or backticks instead.
+
 ## Entry Format
 
 Entries must be appended to the **end** of `PROMPTS.md` using the following structure:
 
 ```markdown
-### Prompt Log: <YYYY-MM-DD HH:mm:ss> - <Short Title>
+### Prompt Log: [YYYY-MM-DD HH:mm:ss] - [Short Title]
 
 - **User Prompt:**
-  > <Exact verbatim user prompt>
+  > [Exact verbatim user prompt]
 
-- **Summary:** <A concise 1-3 sentence summary presenting what changed, why, and key highlights of the work.>
+- **Summary:** [A concise 1-3 sentence summary presenting what changed, why, and key highlights of the work.]
 
 - **Result / Changes:**
 
 | File | Status | Description |
 |---|---|---|
-| `<file_path>` | Created / Modified / Deleted / Renamed | <Concise summary in 5-15 words explaining what changed> |
+| `[file_path]` | Created / Modified / Deleted / Renamed | [Concise summary in 5-15 words explaining what changed] |
 
-- **Verification:** <Verification steps performed, e.g., build status, tests run, or checks performed>
+- **Verification:** [Verification steps performed, e.g., build status, tests run, or checks performed]
 ```
 
 ### Skill Evolution (Feedback & Iterations)
 
 When a prompt modifies or refines a skill in response to user feedback:
-1. Prefix the title with `[Skill Evolution]`, e.g. `### Prompt Log: <YYYY-MM-DD HH:mm:ss> - [Skill Evolution] <Title>`.
+1. Prefix the title with `[Skill Evolution]`, e.g. `### Prompt Log: [YYYY-MM-DD HH:mm:ss] - [Skill Evolution] [Title]`.
 2. Add a `- **Type:** Skill Evolution` bullet.
 3. Add a `- **Skill Evolution:**` section detailing:
    - **Feedback Received**: The exact critique or request from the user.
@@ -52,26 +58,26 @@ When a prompt modifies or refines a skill in response to user feedback:
 
 Example:
 ```markdown
-### Prompt Log: <YYYY-MM-DD HH:mm:ss> - [Skill Evolution] <Title>
+### Prompt Log: [YYYY-MM-DD HH:mm:ss] - [Skill Evolution] [Title]
 
 - **User Prompt:**
-  > <Exact verbatim user prompt>
+  > [Exact verbatim user prompt]
 
 - **Type:** Skill Evolution
 - **Skill Evolution:**
-  - **Feedback Received:** <User feedback>
-  - **Gap Identified:** <Root cause/gap in the previous version>
-  - **Skill Change:** <Rule/guideline updated in SKILL.md>
+  - **Feedback Received:** [User feedback]
+  - **Gap Identified:** [Root cause/gap in the previous version]
+  - **Skill Change:** [Rule/guideline updated in SKILL.md]
 
-- **Summary:** <Brief presentation of what changed in the skill.>
+- **Summary:** [Brief presentation of what changed in the skill.]
 
 - **Result / Changes:**
 
 | File | Status | Description |
 |---|---|---|
-| `<file_path>` | Modified | <Description> |
+| `[file_path]` | Modified | [Description] |
 
-- **Verification:** <Checks performed>
+- **Verification:** [Checks performed]
 ```
 
 ### Table Column Rules
@@ -85,7 +91,7 @@ Example:
 ## Step-by-Step Procedure
 
 1. **Identify the Prompt**:
-   - If an explicit prompt is provided as an argument (e.g., `/log-prompt "<prompt>"`), use that text.
+   - If an explicit prompt is provided as an argument (e.g., `/log-prompt "[prompt]"`), use that text.
    - If no prompt argument is provided, extract the verbatim text of the immediate user prompt that triggered the current task.
 
 2. **Inspect File Modifications**:
@@ -104,7 +110,7 @@ Example:
    - Write a concise 1-3 sentence summary presenting the overarching changes, the motivation, and key outcomes. This provides a high-level overview before readers inspect the individual files in the table.
 
 4. **Formulate Descriptions**:
-   - For each changed file, inspect the diff (`git diff <file>` or examine the newly created file) to write an accurate, concise explanation of the change.
+   - For each changed file, inspect the diff (`git diff [file]` or examine the newly created file) to write an accurate, concise explanation of the change.
 
 5. **Capture Verification Details**:
    - Note automated checks (e.g., `dotnet build` succeeded, unit tests passed) or manual checks performed.

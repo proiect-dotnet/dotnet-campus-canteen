@@ -7,6 +7,7 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class SqliteStockRepository : IStockRepository
 {
+  private static readonly object _stockLock = new();
   private readonly AppDbContext _context;
 
   public SqliteStockRepository(AppDbContext context)
@@ -16,16 +17,24 @@ public class SqliteStockRepository : IStockRepository
 
   public int GetStock(Ingredient ingredient)
   {
-    var item = _context.Stocks.Find(ingredient);
-    return item?.Quantity ?? 0;
+    lock (_stockLock)
+    {
+      var item = _context.Stocks.Find(ingredient);
+      if (item is not null)
+      {
+        _context.Entry(item).Reload();
+      }
+      return item?.Quantity ?? 0;
+    }
   }
 
   public IReadOnlyDictionary<Ingredient, int> GetAllStocks()
   {
-
-    var stocks = _context.Stocks.AsNoTracking().ToDictionary(s => s.Ingredient, s => s.Quantity);
-    return new ReadOnlyDictionary<Ingredient, int>(stocks);
-
+    lock (_stockLock)
+    {
+      var stocks = _context.Stocks.AsNoTracking().ToDictionary(s => s.Ingredient, s => s.Quantity);
+      return new ReadOnlyDictionary<Ingredient, int>(stocks);
+    }
   }
 
   public void SetStock(Ingredient ingredient, int quantity)
@@ -35,18 +44,21 @@ public class SqliteStockRepository : IStockRepository
       throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity cannot be negative.");
     }
 
-    var item = _context.Stocks.Find(ingredient);
-    if (item is not null)
+    lock (_stockLock)
     {
-      item.Quantity = quantity;
-    }
-    else
-    {
-      _context.Stocks.Add(new StockItem { Ingredient = ingredient, Quantity = quantity });
-    }
+      var item = _context.Stocks.Find(ingredient);
+      if (item is not null)
+      {
+        _context.Entry(item).Reload();
+        item.Quantity = quantity;
+      }
+      else
+      {
+        _context.Stocks.Add(new StockItem { Ingredient = ingredient, Quantity = quantity });
+      }
 
-    _context.SaveChanges();
-
+      _context.SaveChanges();
+    }
   }
 
   public void AddStock(Ingredient ingredient, int quantity)
@@ -56,18 +68,68 @@ public class SqliteStockRepository : IStockRepository
       throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity to add cannot be negative.");
     }
 
-    var item = _context.Stocks.Find(ingredient);
-    if (item is not null)
+    lock (_stockLock)
     {
-      item.Quantity += quantity;
+      var item = _context.Stocks.Find(ingredient);
+      if (item is not null)
+      {
+        _context.Entry(item).Reload();
+        item.Quantity += quantity;
+      }
+      else
+      {
+        _context.Stocks.Add(new StockItem { Ingredient = ingredient, Quantity = quantity });
+      }
+
+      _context.SaveChanges();
     }
-    else
+  }
+
+  public bool TryDeductStocks(
+      IReadOnlyDictionary<Ingredient, int> requiredStocks,
+      out Ingredient missingIngredient,
+      out int availableQuantity)
+  {
+    if (requiredStocks.Count == 0)
     {
-      _context.Stocks.Add(new StockItem { Ingredient = ingredient, Quantity = quantity });
+      missingIngredient = default;
+      availableQuantity = 0;
+      return true;
     }
 
-    _context.SaveChanges();
+    lock (_stockLock)
+    {
+      var items = new Dictionary<Ingredient, StockItem>();
+      foreach (var (ing, needed) in requiredStocks)
+      {
+        var item = _context.Stocks.Find(ing);
+        if (item is not null)
+        {
+          _context.Entry(item).Reload();
+        }
 
+        var available = item?.Quantity ?? 0;
+        if (available < needed)
+        {
+          missingIngredient = ing;
+          availableQuantity = available;
+          return false;
+        }
+
+        items[ing] = item!;
+      }
+
+      foreach (var (ing, needed) in requiredStocks)
+      {
+        items[ing].Quantity -= needed;
+      }
+
+      _context.SaveChanges();
+
+      missingIngredient = default;
+      availableQuantity = 0;
+      return true;
+    }
   }
 
   public bool TryDeductStock(Ingredient ingredient, int quantity)
@@ -83,15 +145,7 @@ public class SqliteStockRepository : IStockRepository
       return true;
     }
 
-    var item = _context.Stocks.Find(ingredient);
-    if (item is null || item.Quantity < quantity)
-    {
-      return false;
-    }
-
-    item.Quantity -= quantity;
-    _context.SaveChanges();
-    return true;
+    return TryDeductStocks(new Dictionary<Ingredient, int> { [ingredient] = quantity }, out _, out _);
   }
 
   public decimal GetPrice(Ingredient ingredient)
@@ -113,16 +167,19 @@ public class SqliteStockRepository : IStockRepository
       throw new ArgumentOutOfRangeException(nameof(price), "Price cannot be negative.");
     }
 
-    var item = _context.Stocks.Find(ingredient);
-    if (item is not null)
+    lock (_stockLock)
     {
-      item.Price = price;
-    }
-    else
-    {
-      _context.Stocks.Add(new StockItem { Ingredient = ingredient, Price = price });
-    }
+      var item = _context.Stocks.Find(ingredient);
+      if (item is not null)
+      {
+        item.Price = price;
+      }
+      else
+      {
+        _context.Stocks.Add(new StockItem { Ingredient = ingredient, Price = price });
+      }
 
-    _context.SaveChanges();
+      _context.SaveChanges();
+    }
   }
 }

@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Features.Orders.CancelOrder;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
 using dotnet_campus_canteen.Features.Orders.DeleteOrder;
 using dotnet_campus_canteen.Features.Orders.GetOrderById;
@@ -17,6 +18,7 @@ public static class OrdersEndpoints
     GetOrdersEndpoint.Map(group);
     GetOrderByIdEndpoint.Map(group);
     UpdateOrderEndpoint.Map(group);
+    CancelOrderEndpoint.Map(group);
     DeleteOrderEndpoint.Map(group);
     RemoveIngredientFromOrderEndpoint.Map(group);
   }

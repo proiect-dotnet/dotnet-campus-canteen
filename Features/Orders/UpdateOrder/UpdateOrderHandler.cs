@@ -1,5 +1,7 @@
 using dotnet_campus_canteen.Domain.Common;
+using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Features.Common;
 
 namespace dotnet_campus_canteen.Features.Orders.UpdateOrder;
@@ -7,11 +9,19 @@ namespace dotnet_campus_canteen.Features.Orders.UpdateOrder;
 public class UpdateOrderHandler : ICommandHandler<UpdateOrderCommand, UpdateOrderResponse>
 {
   private readonly IOrderRepository _repo;
+  private readonly IMenuItemRepository _menuItemRepo;
+  private readonly IStockRepository _stockRepo;
   private readonly ILogger<UpdateOrderHandler> _logger;
 
-  public UpdateOrderHandler(IOrderRepository repo, ILogger<UpdateOrderHandler> logger)
+  public UpdateOrderHandler(
+      IOrderRepository repo,
+      IMenuItemRepository menuItemRepo,
+      IStockRepository stockRepo,
+      ILogger<UpdateOrderHandler> logger)
   {
     _repo = repo;
+    _menuItemRepo = menuItemRepo;
+    _stockRepo = stockRepo;
     _logger = logger;
   }
 
@@ -28,6 +38,8 @@ public class UpdateOrderHandler : ICommandHandler<UpdateOrderCommand, UpdateOrde
 
     Result transitionResult = command.Status switch
     {
+      OrderStatus.Cooking => order.MarkCooking(),
+      OrderStatus.Ready => order.MarkReady(),
       OrderStatus.Cancelled => order.Cancel(),
       OrderStatus.PickedUp => order.MarkPickedUp(),
       OrderStatus.NoShow => order.MarkNoShow(),
@@ -38,6 +50,29 @@ public class UpdateOrderHandler : ICommandHandler<UpdateOrderCommand, UpdateOrde
     {
       _logger.LogWarning("Invalid order status transition for Order {Id}: {Message}", command.Id, transitionResult.Error!.Message);
       return Result.Failure<UpdateOrderResponse>(transitionResult.Error!);
+    }
+
+    if (command.Status == OrderStatus.Cancelled)
+    {
+      var menuItems = await _menuItemRepo.GetAllAsync();
+      var menuItemsMap = menuItems.ToDictionary(m => m.Id);
+
+      foreach (var line in order.Lines)
+      {
+        if (menuItemsMap.TryGetValue(line.MenuItemId, out var menuItem))
+        {
+          var remaining = menuItem.Ingredients.ToList();
+          foreach (var removed in line.RemovedIngredients)
+          {
+            remaining.Remove(removed);
+          }
+
+          foreach (var ing in remaining)
+          {
+            _stockRepo.AddStock(ing, line.Quantity);
+          }
+        }
+      }
     }
 
     var updateResult = await _repo.UpdateAsync(order);

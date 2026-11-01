@@ -122,6 +122,93 @@ public sealed class OrderTests
     }
 
     [Fact]
+    public void Given_PlacedOrder_When_MarkingCooking_Then_StatusBecomesCooking()
+    {
+        var order = APlacedOrder();
+
+        var result = order.MarkCooking();
+
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be(OrderStatus.Cooking);
+    }
+
+    [Fact]
+    public void Given_CookingOrder_When_Cancelling_Then_ReturnsTransitionFailure()
+    {
+        var order = APlacedOrder();
+        order.MarkCooking();
+
+        var result = order.Cancel();
+
+        result.IsFailure.Should().BeTrue();
+        result.Error!.Code.Should().Be("InvalidOrderStatusTransition");
+        result.Error.Message.Should().Contain("Cooking");
+        order.Status.Should().Be(OrderStatus.Cooking);
+    }
+
+    [Fact]
+    public void Given_CookingOrder_When_MarkingReady_Then_StatusBecomesReady()
+    {
+        var order = APlacedOrder();
+        order.MarkCooking();
+
+        var result = order.MarkReady();
+
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be(OrderStatus.Ready);
+    }
+
+    [Fact]
+    public void Given_ReadyOrder_When_Cancelling_Then_ReturnsTransitionFailure()
+    {
+        var order = APlacedOrder();
+        order.MarkCooking();
+        order.MarkReady();
+
+        var result = order.Cancel();
+
+        result.IsFailure.Should().BeTrue();
+        result.Error!.Code.Should().Be("InvalidOrderStatusTransition");
+        order.Status.Should().Be(OrderStatus.Ready);
+    }
+
+    [Fact]
+    public void Given_CookingOrder_When_MarkingPickedUp_Then_StatusBecomesPickedUp()
+    {
+        var order = APlacedOrder();
+        order.MarkCooking();
+
+        var result = order.MarkPickedUp();
+
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be(OrderStatus.PickedUp);
+    }
+
+    [Fact]
+    public void Given_ReadyOrder_When_MarkingPickedUp_Then_StatusBecomesPickedUp()
+    {
+        var order = APlacedOrder();
+        order.MarkCooking();
+        order.MarkReady();
+
+        var result = order.MarkPickedUp();
+
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be(OrderStatus.PickedUp);
+    }
+
+    [Fact]
+    public void Given_PlacedOrder_When_MarkingReadyDirectly_Then_ReturnsTransitionFailure()
+    {
+        var order = APlacedOrder();
+
+        var result = order.MarkReady();
+
+        result.IsFailure.Should().BeTrue();
+        result.Error!.Code.Should().Be("InvalidOrderStatusTransition");
+    }
+
+    [Fact]
     public void Given_PlacedOrder_When_MarkingPickedUp_Then_StatusBecomesPickedUp()
     {
         var order = APlacedOrder();
