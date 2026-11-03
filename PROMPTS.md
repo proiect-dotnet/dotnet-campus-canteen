@@ -1196,3 +1196,29 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 | `.github/workflows/ci.yml` | Modified | Added OpenMP runtime installation and libiomp5.so symlinking step for Linux runners |
 
 - **Verification:** Validated GitHub Actions workflow syntax and confirmed OpenMP library discovery paths for Ubuntu x86_64 runners.
+
+---
+
+### Prompt Log: 2026-11-03 - ML for order ready times
+
+- **User Prompt:**
+  > Phase 1: analyse the repo (roles, order flow, statuses, manual test steps). Phase 2: implement "ML for order ready times": Received -> Confirmed/Cooking -> AlmostReady -> Ready -> PickedUp / NoShow, plus Cancelled; only the kitchen sets Ready, the algorithm at most sets AlmostReady; `IReadyTimeEstimator` port with ML.NET regression on deterministic synthetic data, interval = prediction +/- held-out MAE, compared with a global-average baseline; almost-ready rule with TimeProvider, hosted background service (disabled in tests) and a manual endpoint; tests with the unit-testing and integration-testing skills.
+
+- **Skills used:** `cqrs` (new slices ConfirmOrder, MarkOrderReady, MarkOrderPickedUp, MarkOrderNoShow, MarkAlmostReadyOrders, GetOrderReadyTime), `unit-testing`, `integration-testing`. `efcore-sqlite-repositories` was read; no repository or configuration change was needed (EF maps the three new nullable `DateTimeOffset` properties by convention).
+
+- **Inspection findings - unit-testing / integration-testing:**
+
+| Production unit | Success behaviors | Failure/edge behaviors | Fakes |
+|---|---|---|---|
+| `Order.Confirm` / `MarkAlmostReady` / `MarkReady` / `MarkPickedUp` / `MarkNoShow` / `Cancel` / `IsDueForAlmostReady` | every allowed transition | invalid transitions, invalid estimate, not due before threshold | none |
+| `ReadyTimeInput.FromOrder` | counts portions and remaining ingredients | unknown menu item | none |
+| `ConfirmOrderHandler` | Cooking + interval, queue count | not found, wrong status | `FakeOrderRepository`, `FakeMenuItemRepository`, `FakeReadyTimeEstimator`, `FakeTimeProvider` |
+| `MarkAlmostReadyOrdersHandler` | due order -> AlmostReady | not due, Placed/Ready untouched, never Ready | `FakeOrderRepository`, `FakeTimeProvider` |
+| `MarkOrder*Handler`, `GetOrderReadyTimeHandler` | transition / read | not found, invalid transition | `FakeOrderRepository` |
+| `SdcaReadyTimeEstimator` | deterministic, MAE < baseline | interval width = 2 x MAE | none |
+
+- Deviation from the cqrs skill (recorded on purpose): the feature needed domain changes (`Domain/Orders/Order.cs`, `OrderStatus.AlmostReady`, `Domain/ReadyTimes/*`), so `Domain/**` was edited as requested by the task; `ConfirmOrderHandler` and `MarkAlmostReadyOrdersHandler` also depend on `TimeProvider` and `IReadyTimeEstimator` (like the forecasting handlers depend on domain ports).
+
+- **Result / Changes:** see `git status`; new slices under `Features/Orders/`, new `Domain/ReadyTimes/`, `Infrastructure/ReadyTimes/`, `appsettings.Testing.json`, wiring in `Program.cs`, `HandlerExtensions.cs`, `KitchenEndpoints.cs`, `OrdersEndpoints.cs`, `StudentEndpoints.cs`.
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` -> 0 warnings, 0 errors. `dotnet test dotnet-campus-canteen.slnx` -> unit 189/189, integration 180/180. Held-out MAE 1.19 min vs baseline 5.47 min. Coverage gate of the unit-testing skill was not re-measured in this run.

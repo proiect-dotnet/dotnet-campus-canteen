@@ -97,3 +97,25 @@ curl "http://localhost:5119/api/v1/forecast/orders?days=20"
 ```
 
 If `stock-needs` (or `/api/v1/stocks`) returns `no such table: Stocks`, your local `campus_canteen.db` was created before the stock table existed. Delete it and restart so it is recreated with the seeded stock.
+
+## Order lifecycle and ready-time estimate (ML)
+
+`Placed` (received) -> `Cooking` (confirmed by the kitchen) -> `AlmostReady` (automatic) -> `Ready` (kitchen only) -> `PickedUp` / `NoShow`, plus `Cancelled`.
+
+| Transition | Who / endpoint |
+|---|---|
+| Placed -> Cooking + estimated interval | kitchen: `POST /api/v1/kitchen/orders/{id}/confirm` |
+| Cooking -> AlmostReady | automatic only: background check every `ReadyTime:BackgroundCheckIntervalSeconds`, or by hand `POST /api/v1/kitchen/orders/almost-ready/check` |
+| Cooking / AlmostReady -> Ready | kitchen: `POST /api/v1/kitchen/orders/{id}/ready` (the automatic rule never sets Ready) |
+| AlmostReady / Ready -> PickedUp | `POST /api/v1/kitchen/orders/{id}/picked-up` (also allowed from Placed/Cooking, as before) |
+| Ready -> NoShow | `POST /api/v1/kitchen/orders/{id}/no-show` (also allowed from Placed/Cooking, as before) |
+| Placed -> Cancelled | student: `POST /api/v1/student/orders/{id}/cancel` (only before the kitchen confirms) |
+| read status + interval | `GET /api/v1/orders/{id}/ready-time` (also under `/student/orders` and `/kitchen/orders`) |
+
+- **Model:** ML.NET SDCA linear regression (`Infrastructure/ReadyTimes/SdcaReadyTimeEstimator.cs`) behind the `IReadyTimeEstimator` port (`Domain/ReadyTimes`). Features: portions, ingredients to prepare, orders already cooking, hour of day (+ rush-hour flag 12:00-13:59). Label: preparation minutes.
+- **The data is synthetic:** no real preparation times exist yet. `SyntheticPreparationTimeGenerator` creates 2000 samples with a fixed seed (42). The last 20% are held out: **model MAE 1.19 min** vs **5.47 min** for the global-average baseline. The interval is `prediction +/- held-out MAE`.
+- **Almost-ready rule:** a `Cooking` order becomes `AlmostReady` when `now >= estimatedReadyFrom - ReadyTime:AlmostReadyThresholdMinutes` (default 3). The background check is disabled in the `Testing` environment (`appsettings.Testing.json`).
+- **No authentication exists:** "kitchen only" means "only mapped under `/kitchen`"; nothing stops a caller from using those routes.
+- Enums are sent and returned as **numbers** in JSON (for example `status` `6` = `AlmostReady`).
+
+This feature added three columns to `Orders` (`ConfirmedAt`, `EstimatedReadyFrom`, `EstimatedReadyTo`). The app does not migrate an existing database file, so an old `campus_canteen.db` fails with `no such column: o.ConfirmedAt`. Delete or rename it (or run with `--recreate-db`).
