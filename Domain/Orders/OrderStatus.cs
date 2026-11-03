@@ -7,5 +7,6 @@ public enum OrderStatus
   Ready,
   Cancelled,
   PickedUp,
-  NoShow
+  NoShow,
+  AlmostReady
 }

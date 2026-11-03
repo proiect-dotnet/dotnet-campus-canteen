@@ -1,6 +1,7 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
+using dotnet_campus_canteen.Domain.ReadyTimes;
 
 namespace dotnet_campus_canteen.Domain.Orders;
 
@@ -13,6 +14,12 @@ public class Order
   public PickupWindow PickupWindow { get; private set; } = null!;
 
   public OrderStatus Status { get; private set; }
+
+  public DateTimeOffset? ConfirmedAt { get; private set; }
+
+  public DateTimeOffset? EstimatedReadyFrom { get; private set; }
+
+  public DateTimeOffset? EstimatedReadyTo { get; private set; }
 
   private readonly List<OrderLine> _lines = [];
 
@@ -84,18 +91,57 @@ public class Order
     Status = OrderStatus.Cooking;
     return Result.Success();
   }
+  
+  public Result Confirm(DateTimeOffset confirmedAt, ReadyTimeEstimate estimate)
+  {
+    if (Status != OrderStatus.Placed)
+    {
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't confirm Order when status is {Status} | Transition is only allowed from {OrderStatus.Placed}"));
+    }
 
-  public Result MarkReady()
+    if (estimate is null || estimate.FromMinutes < 0 || estimate.ToMinutes < estimate.FromMinutes)
+    {
+      return Result.Failure(new Error("InvalidReadyTimeEstimate", $"Can't confirm Order with an invalid ready time estimate | Provided Estimate: {estimate}"));
+    }
+
+    Status = OrderStatus.Cooking;
+    ConfirmedAt = confirmedAt;
+    EstimatedReadyFrom = confirmedAt.AddMinutes(estimate.FromMinutes);
+    EstimatedReadyTo = confirmedAt.AddMinutes(estimate.ToMinutes);
+    return Result.Success();
+  }
+  
+  public bool IsDueForAlmostReady(DateTimeOffset now, TimeSpan threshold)
+  {
+    return Status == OrderStatus.Cooking
+           && EstimatedReadyFrom.HasValue
+           && now >= EstimatedReadyFrom.Value - threshold;
+  }
+  
+  public Result MarkAlmostReady()
   {
     if (Status != OrderStatus.Cooking)
     {
-      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as Ready when status is {Status} | Transition is only allowed from {OrderStatus.Cooking}"));
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as AlmostReady when status is {Status} | Transition is only allowed from {OrderStatus.Cooking}"));
+    }
+
+    Status = OrderStatus.AlmostReady;
+    return Result.Success();
+  }
+
+  public Result MarkReady()
+  {
+    if (Status != OrderStatus.Cooking && Status != OrderStatus.AlmostReady)
+    {
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as Ready when status is {Status} | Transition is only allowed from {OrderStatus.Cooking} or {OrderStatus.AlmostReady}"));
     }
 
     Status = OrderStatus.Ready;
     return Result.Success();
   }
-
+  
+  // cancel is allowed only before the kitchen confirms the order (status Placed)
+  // after confirmation the food is being cooked, so Cooking, AlmostReady and Ready orders can't be cancelled (and their ingredients are not restocked)
   public Result Cancel()
   {
     if (Status != OrderStatus.Placed)
@@ -109,9 +155,9 @@ public class Order
 
   public Result MarkPickedUp()
   {
-    if (Status != OrderStatus.Placed && Status != OrderStatus.Cooking && Status != OrderStatus.Ready)
+    if (Status != OrderStatus.Placed && Status != OrderStatus.Cooking && Status != OrderStatus.AlmostReady && Status != OrderStatus.Ready)
     {
-      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as PickedUp when status is {Status} | Transition is only allowed from {OrderStatus.Placed}, {OrderStatus.Cooking}, or {OrderStatus.Ready}"));
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as PickedUp when status is {Status} | Transition is only allowed from {OrderStatus.Placed}, {OrderStatus.Cooking}, {OrderStatus.AlmostReady}, or {OrderStatus.Ready}"));
     }
 
     Status = OrderStatus.PickedUp;
