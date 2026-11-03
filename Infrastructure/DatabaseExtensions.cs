@@ -4,6 +4,7 @@ using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Domain.Students;
 using dotnet_campus_canteen.Infrastructure.DataSeeding;
+using dotnet_campus_canteen.Infrastructure.Encryption;
 using Microsoft.EntityFrameworkCore;
 
 namespace dotnet_campus_canteen.Infrastructure;
@@ -18,6 +19,7 @@ public static class DatabaseExtensions
                         ?? "Data Source=campus_canteen.db");
     });
 
+    services.AddSingleton<IEncryptionService, AesEncryptionService>();
     services.AddScoped<IMenuItemRepository, SqliteMenuItemRepository>();
     services.AddScoped<IDailyMenuRepository, SqliteDailyMenuRepository>();
     services.AddScoped<IStudentRepository, SqliteStudentRepository>();

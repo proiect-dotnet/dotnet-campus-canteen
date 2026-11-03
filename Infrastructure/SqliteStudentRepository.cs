@@ -1,5 +1,6 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Students;
+using dotnet_campus_canteen.Infrastructure.Encryption;
 using Microsoft.EntityFrameworkCore;
 
 namespace dotnet_campus_canteen.Infrastructure;
@@ -7,10 +8,17 @@ namespace dotnet_campus_canteen.Infrastructure;
 public class SqliteStudentRepository : IStudentRepository
 {
   private readonly AppDbContext _context;
+  private readonly IEncryptionService _encryptionService;
 
   public SqliteStudentRepository(AppDbContext context)
+    : this(context, AesEncryptionService.Instance)
+  {
+  }
+
+  public SqliteStudentRepository(AppDbContext context, IEncryptionService encryptionService)
   {
     _context = context;
+    _encryptionService = encryptionService;
   }
 
   public async Task<Result> AddAsync(Student student)
@@ -24,6 +32,7 @@ public class SqliteStudentRepository : IStudentRepository
       }
 
       await _context.Students.AddAsync(student);
+      _context.Entry(student).Property("PhoneNumberHash").CurrentValue = _encryptionService.ComputePhoneHash(student.PhoneNumber);
       await _context.SaveChangesAsync();
       return Result.Success();
     }
@@ -75,9 +84,10 @@ public class SqliteStudentRepository : IStudentRepository
 
   public async Task<Student?> GetByPhoneNumberAsync(string phoneNumber)
   {
+    var hash = _encryptionService.ComputePhoneHash(phoneNumber);
     return await _context.Students
       .AsNoTracking()
-      .FirstOrDefaultAsync(s => s.PhoneNumber == phoneNumber);
+      .FirstOrDefaultAsync(s => EF.Property<string>(s, "PhoneNumberHash") == hash);
   }
 
   public async Task<Result> UpdateAsync(Student student)
@@ -96,6 +106,7 @@ public class SqliteStudentRepository : IStudentRepository
         _context.Students.Update(student);
       }
 
+      _context.Entry(student).Property("PhoneNumberHash").CurrentValue = _encryptionService.ComputePhoneHash(student.PhoneNumber);
       await _context.SaveChangesAsync();
       return Result.Success();
     }

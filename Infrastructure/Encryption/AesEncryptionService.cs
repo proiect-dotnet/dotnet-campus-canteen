@@ -1,0 +1,172 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Extensions.Configuration;
+
+namespace dotnet_campus_canteen.Infrastructure.Encryption;
+
+public class AesEncryptionService : IEncryptionService
+{
+  // 256-bit (32 bytes) AES default key for stable test/fallback execution
+  private static readonly byte[] DefaultAesKey =
+    Convert.FromHexString("0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF");
+
+  // Dedicated HMAC-SHA256 secret key (64 bytes) for blind indexing
+  private static readonly byte[] DefaultHmacKey =
+    Convert.FromHexString("FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210");
+
+  private readonly byte[] _aesKey;
+  private readonly byte[] _hmacKey;
+
+  public static AesEncryptionService Instance { get; } = new();
+
+  public AesEncryptionService()
+    : this((IConfiguration?)null)
+  {
+  }
+
+  public AesEncryptionService(IConfiguration? configuration)
+    : this(
+        ResolveKey(configuration?["Encryption:Key"], DefaultAesKey, 32),
+        ResolveKey(configuration?["Encryption:HmacKey"], DefaultHmacKey, 64))
+  {
+  }
+
+  public AesEncryptionService(byte[] aesKey, byte[] hmacKey)
+  {
+    ArgumentNullException.ThrowIfNull(aesKey);
+    ArgumentNullException.ThrowIfNull(hmacKey);
+
+    if (aesKey.Length != 32)
+    {
+      throw new ArgumentException("AES key must be 32 bytes (256-bit).", nameof(aesKey));
+    }
+
+    if (hmacKey.Length == 0)
+    {
+      throw new ArgumentException("HMAC key cannot be empty.", nameof(hmacKey));
+    }
+
+    _aesKey = (byte[])aesKey.Clone();
+    _hmacKey = (byte[])hmacKey.Clone();
+  }
+
+  public string Encrypt(string plainText)
+  {
+    if (plainText is null)
+    {
+      throw new ArgumentNullException(nameof(plainText));
+    }
+
+    using var aes = Aes.Create();
+    aes.Key = _aesKey;
+    aes.Mode = CipherMode.CBC;
+    aes.Padding = PaddingMode.PKCS7;
+    aes.GenerateIV();
+
+    var iv = aes.IV;
+    using var encryptor = aes.CreateEncryptor(aes.Key, iv);
+    var plainBytes = Encoding.UTF8.GetBytes(plainText);
+    var cipherBytes = encryptor.TransformFinalBlock(plainBytes, 0, plainBytes.Length);
+
+    var combined = new byte[iv.Length + cipherBytes.Length];
+    Buffer.BlockCopy(iv, 0, combined, 0, iv.Length);
+    Buffer.BlockCopy(cipherBytes, 0, combined, iv.Length, cipherBytes.Length);
+
+    return Convert.ToBase64String(combined);
+  }
+
+  public string Decrypt(string cipherText)
+  {
+    if (cipherText is null)
+    {
+      throw new ArgumentNullException(nameof(cipherText));
+    }
+
+    byte[] combined;
+    try
+    {
+      combined = Convert.FromBase64String(cipherText);
+    }
+    catch (FormatException)
+    {
+      return cipherText;
+    }
+
+    if (combined.Length < 16)
+    {
+      return cipherText;
+    }
+
+    var iv = new byte[16];
+    Buffer.BlockCopy(combined, 0, iv, 0, 16);
+
+    var cipherBytesLength = combined.Length - 16;
+    var cipherBytes = new byte[cipherBytesLength];
+    Buffer.BlockCopy(combined, 16, cipherBytes, 0, cipherBytesLength);
+
+    using var aes = Aes.Create();
+    aes.Key = _aesKey;
+    aes.Mode = CipherMode.CBC;
+    aes.Padding = PaddingMode.PKCS7;
+    aes.IV = iv;
+
+    using var decryptor = aes.CreateDecryptor(aes.Key, iv);
+    try
+    {
+      var plainBytes = decryptor.TransformFinalBlock(cipherBytes, 0, cipherBytes.Length);
+      return Encoding.UTF8.GetString(plainBytes);
+    }
+    catch (CryptographicException)
+    {
+      return cipherText;
+    }
+  }
+
+  public string ComputePhoneHash(string phoneNumber)
+  {
+    if (phoneNumber is null)
+    {
+      throw new ArgumentNullException(nameof(phoneNumber));
+    }
+
+    using var hmac = new HMACSHA256(_hmacKey);
+    var hashBytes = hmac.ComputeHash(Encoding.UTF8.GetBytes(phoneNumber));
+    return Convert.ToHexString(hashBytes).ToLowerInvariant();
+  }
+
+  private static byte[] ResolveKey(string? value, byte[] fallback, int expectedLength)
+  {
+    if (string.IsNullOrWhiteSpace(value))
+    {
+      return fallback;
+    }
+
+    try
+    {
+      var key = Convert.FromHexString(value);
+      if (key.Length == expectedLength)
+      {
+        return key;
+      }
+    }
+    catch
+    {
+      // ignored
+    }
+
+    try
+    {
+      var key = Convert.FromBase64String(value);
+      if (key.Length == expectedLength)
+      {
+        return key;
+      }
+    }
+    catch
+    {
+      // ignored
+    }
+
+    return fallback;
+  }
+}
