@@ -1,0 +1,69 @@
+using dotnet_campus_canteen.Domain.Common;
+using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Features.Common;
+using Microsoft.Extensions.Options;
+
+namespace dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
+
+/// <summary>
+/// Automatic rule: every Cooking order that is within the configured threshold of its estimated ready time
+/// (or past it) becomes AlmostReady. It only ever calls Order.MarkAlmostReady, never MarkReady:
+/// Ready is set by the kitchen only.
+/// </summary>
+public class MarkAlmostReadyOrdersHandler : ICommandHandler<MarkAlmostReadyOrdersCommand, MarkAlmostReadyOrdersResponse>
+{
+  private readonly IOrderRepository _repo;
+  private readonly TimeProvider _timeProvider;
+  private readonly TimeSpan _threshold;
+  private readonly ILogger<MarkAlmostReadyOrdersHandler> _logger;
+
+  public MarkAlmostReadyOrdersHandler(
+      IOrderRepository repo,
+      TimeProvider timeProvider,
+      IOptions<ReadyTimeOptions> options,
+      ILogger<MarkAlmostReadyOrdersHandler> logger)
+  {
+    _repo = repo;
+    _timeProvider = timeProvider;
+    _threshold = TimeSpan.FromMinutes(Math.Max(0, options.Value.AlmostReadyThresholdMinutes));
+    _logger = logger;
+  }
+
+  public async Task<Result<MarkAlmostReadyOrdersResponse>> HandleAsync(MarkAlmostReadyOrdersCommand command)
+  {
+    var now = _timeProvider.GetUtcNow();
+    _logger.LogInformation("Checking Cooking orders for AlmostReady at {Now} (threshold {Threshold})", now, _threshold);
+
+    var orders = await _repo.GetAllAsync();
+    var dueIds = orders.Where(o => o.IsDueForAlmostReady(now, _threshold)).Select(o => o.Id).ToList();
+
+    var marked = new List<Guid>();
+    foreach (var id in dueIds)
+    {
+      var order = await _repo.GetByIdAsync(id);
+      if (order is null)
+      {
+        continue;
+      }
+
+      var transitionResult = order.MarkAlmostReady();
+      if (transitionResult.IsFailure)
+      {
+        _logger.LogWarning("Invalid order status transition for Order {Id}: {Message}", id, transitionResult.Error!.Message);
+        continue;
+      }
+
+      var updateResult = await _repo.UpdateAsync(order);
+      if (updateResult.IsFailure)
+      {
+        _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", id, updateResult.Error!.Message);
+        continue;
+      }
+
+      marked.Add(id);
+    }
+
+    _logger.LogInformation("Marked {Count} Orders as AlmostReady", marked.Count);
+    return Result.Success(new MarkAlmostReadyOrdersResponse(now, marked));
+  }
+}

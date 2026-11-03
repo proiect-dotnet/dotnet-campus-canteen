@@ -15,7 +15,13 @@ using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemImgUrl;
 using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemName;
 using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemPrice;
 using dotnet_campus_canteen.Features.Orders.CancelOrder;
+using dotnet_campus_canteen.Features.Orders.ConfirmOrder;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
+using dotnet_campus_canteen.Features.Orders.GetOrderReadyTime;
+using dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
+using dotnet_campus_canteen.Features.Orders.MarkOrderNoShow;
+using dotnet_campus_canteen.Features.Orders.MarkOrderPickedUp;
+using dotnet_campus_canteen.Features.Orders.MarkOrderReady;
 using dotnet_campus_canteen.Features.Orders.RemoveIngredientFromOrder;
 using dotnet_campus_canteen.Features.Orders.UpdateOrder;
 using dotnet_campus_canteen.Features.Stocks.GetStocks;
@@ -50,6 +56,12 @@ public static class HandlerExtensions
     services.AddScoped<ICommandHandler<UpdateOrderCommand, UpdateOrderResponse>, UpdateOrderHandler>();
     services.AddScoped<ICommandHandler<CancelOrderCommand, CancelOrderResponse>, CancelOrderHandler>();
     services.AddScoped<ICommandHandler<RemoveIngredientFromOrderCommand, RemoveIngredientFromOrderResponse>, RemoveIngredientFromOrderHandler>();
+    services.AddScoped<ICommandHandler<ConfirmOrderCommand, ConfirmOrderResponse>, ConfirmOrderHandler>();
+    services.AddScoped<ICommandHandler<MarkOrderReadyCommand, MarkOrderReadyResponse>, MarkOrderReadyHandler>();
+    services.AddScoped<ICommandHandler<MarkOrderPickedUpCommand, MarkOrderPickedUpResponse>, MarkOrderPickedUpHandler>();
+    services.AddScoped<ICommandHandler<MarkOrderNoShowCommand, MarkOrderNoShowResponse>, MarkOrderNoShowHandler>();
+    services.AddScoped<ICommandHandler<MarkAlmostReadyOrdersCommand, MarkAlmostReadyOrdersResponse>, MarkAlmostReadyOrdersHandler>();
+    services.AddScoped<IQueryHandler<GetOrderReadyTimeQuery, GetOrderReadyTimeResponse>, GetOrderReadyTimeHandler>();
 
     // Stocks
     services.AddScoped<ICommandHandler<UpdateStockCountCommand, UpdateStockCountResponse>, UpdateStockCountHandler>();
