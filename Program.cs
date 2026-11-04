@@ -7,6 +7,13 @@ using dotnet_campus_canteen.Infrastructure.ReadyTimes;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Render, Heroku, and other container hosts provide a PORT environment variable.
+var port = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(port) && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
+{
+  builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+}
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -22,11 +29,13 @@ var app = builder.Build();
 
 await app.InitializeDatabaseAsync(args);
 
-if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("EnableSwagger", true))
 {
   app.UseSwagger();
   app.UseSwaggerUI();
 }
+
+app.MapGet("/", () => Results.Redirect("/swagger"));
 
 app.MapEndpoints();
 

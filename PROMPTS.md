@@ -1254,3 +1254,23 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 - **Result / Changes:** see `git status`; new slice `Features/Forecasting/GetMenuItemForecast/`, new domain types and `BaselineForecaster`, `Infrastructure/Forecasting/MenuItemDemandForecaster.cs`, wiring in `ForecastEndpoints.cs`, `HandlerExtensions.cs`, `ForecastingExtensions.cs`, README "Forecasting" section.
 
 - **Verification:** `dotnet build dotnet-campus-canteen.slnx` -> 0 warnings, 0 errors. `dotnet test dotnet-campus-canteen.slnx` -> unit 245/245, encryption 4/4, integration 188/188. Coverage (`--collect:"XPlat Code Coverage"`): forecasting domain code and handlers 100% lines and branches; `SsaDemandForecaster` has the known unreachable non-finite guard; `SyntheticOrderHistoryProvider` and `ForecastingExtensions` are covered by integration tests. `ConcurrentOrderTests` failed in 3 of 117 runs on this working copy and 0 of 106 on a clean export of HEAD, with `SqliteException: unable to delete/modify user-function due to active statements` while a connection opens; forecasting code is not on that path, and the difference is not statistically conclusive. Not changed here.
+
+---
+
+### Prompt Log: 2026-11-04 23:30:15 - Create Dockerfile for Render Hosting
+
+- **User Prompt:**
+  > create a dockerfile for this project, so that i can upload it to render hosting
+
+- **Summary:** Added a multi-stage production Dockerfile and .dockerignore for deploying to Render hosting with .NET 10. Configured dynamic PORT environment binding, Swagger UI access, and SQLite non-root file permissions.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Dockerfile` | Created | Multi-stage build targeting .NET 10 with non-root permissions, PORT 10000, and caching |
+| `.dockerignore` | Created | Excluded build artifacts, temporary databases, test projects, and local files |
+| `Program.cs` | Modified | Bound Kestrel dynamically to Render PORT variable and enabled Swagger with root redirect |
+| `HOWTORUN.md` | Modified | Added instructions for running locally with Docker and deploying to Render |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). `dotnet publish` succeeded. Integration tests passed (174/174 non-MKL tests).
