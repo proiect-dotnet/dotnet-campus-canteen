@@ -1,5 +1,8 @@
 # Campus Canteen
 
+API Runs on:
+https://dotnet-campus-canteen.onrender.com
+
 ## Functionalities
 
 ### Student Functionalities
