@@ -13,7 +13,16 @@ public class SyntheticOrderHistoryProvider : IOrderHistoryProvider
 
   public IReadOnlyList<DailyOrderCount> GetDailyOrderCounts()
   {
-    var today = DateOnly.FromDateTime(_timeProvider.GetLocalNow().DateTime);
-    return SyntheticOrderHistoryGenerator.Generate(today);
+    return SyntheticOrderHistoryGenerator.Generate(Today());
+  }
+
+  public IReadOnlyList<MenuItemSalesHistory> GetDailySalesByMenuItem(IReadOnlyCollection<Guid> menuItemIds)
+  {
+    return SyntheticOrderHistoryGenerator.GenerateByMenuItem(menuItemIds, Today());
+  }
+
+  private DateOnly Today()
+  {
+    return DateOnly.FromDateTime(_timeProvider.GetLocalNow().DateTime);
   }
 }

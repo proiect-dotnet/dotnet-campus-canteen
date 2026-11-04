@@ -102,6 +102,62 @@ public sealed class ForecastEvaluatorTests
         act.Should().Throw<ArgumentOutOfRangeException>();
     }
 
+    [Theory]
+    [InlineData(4.0, 5.0, true)]
+    [InlineData(5.0, 5.0, false)]
+    [InlineData(6.0, 5.0, false)]
+    public void Given_ModelAndBaselineMae_When_ReadingBeatsBaseline_Then_OnlyAStrictWinCounts(double modelMae, double baselineMae, bool expected)
+    {
+        // Arrange
+        var evaluation = new ForecastEvaluation(14, modelMae, baselineMae);
+
+        // Act
+        var beatsBaseline = evaluation.BeatsBaseline;
+
+        // Assert
+        beatsBaseline.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(21, 0, false)]
+    [InlineData(22, 0, true)]
+    [InlineData(70, 57, false)]
+    [InlineData(71, 57, true)]
+    public void Given_HistoryLength_When_CheckingCanEvaluate_Then_NeedsHoldoutPlusTrainingData(int historyDays, int minHistoryDays, bool expected)
+    {
+        // Arrange
+        var forecaster = new FakeDemandForecaster { MinHistoryDays = minHistoryDays };
+
+        // Act
+        var canEvaluate = ForecastEvaluator.CanEvaluate(forecaster, historyDays);
+
+        // Assert
+        canEvaluate.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Given_LongAndShortSeries_When_EvaluatingAll_Then_OnlyTheShortOneHasNoEvaluationAndUsesBaseline()
+    {
+        // Arrange
+        var forecaster = new FakeDemandForecaster { OrdersPerDay = 10 };
+        var total = Enumerable.Repeat(10, 21).Concat(Enumerable.Repeat(14, 14)).ToList();
+        var longId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var shortId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        var day = new DateOnly(2026, 10, 31);
+        var longSeries = Enumerable.Repeat(new DailyOrderCount(day, 10), 35).ToList();
+        var shortSeries = Enumerable.Repeat(new DailyOrderCount(day, 10), 3).ToList();
+
+        // Act
+        var report = ForecastEvaluator.EvaluateAll(forecaster, total, [new MenuItemSalesHistory(longId, longSeries), new MenuItemSalesHistory(shortId, shortSeries)]);
+
+        // Assert
+        report.Total.Should().Be(new ForecastEvaluation(14, 4.0, 4.0));
+        report.MenuItems.Should().Equal(
+            new MenuItemEvaluation(longId, new ForecastEvaluation(14, 0.0, 0.0)),
+            new MenuItemEvaluation(shortId, null));
+        report.MenuItems[1].Method.Should().Be(ForecastMethod.Baseline);
+    }
+
     [Fact]
     public void Given_HistoryShorterThanHoldoutPlusAWeek_When_Evaluating_Then_Throws()
     {

@@ -108,6 +108,93 @@ public sealed class SsaDemandForecasterTests
         act.Should().Throw<ArgumentException>();
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    [InlineData(14)]
+    public void Given_SyntheticHistory_When_ForecastingWithInterval_Then_LowerIsAtMostPredictionIsAtMostUpper(int days)
+    {
+        // Arrange
+        var forecaster = new SsaDemandForecaster();
+
+        // Act
+        var forecast = forecaster.ForecastWithInterval(SyntheticHistory(), days);
+
+        // Assert
+        forecast.Should().HaveCount(days);
+        forecast.Should().OnlyContain(p => 0 <= p.LowerBound && p.LowerBound <= p.Predicted && p.Predicted <= p.UpperBound);
+    }
+
+    [Fact]
+    public void Given_SyntheticHistory_When_ForecastingWithInterval_Then_TheIntervalHasRealWidth()
+    {
+        // Arrange
+        var forecaster = new SsaDemandForecaster();
+
+        // Act
+        var forecast = forecaster.ForecastWithInterval(SyntheticHistory(), 7);
+
+        // Assert
+        forecast.Should().OnlyContain(p => p.UpperBound > p.LowerBound);
+    }
+
+    [Fact]
+    public void Given_SameHistory_When_ComparingBothForecasts_Then_PredictionsAreTheSame()
+    {
+        // Arrange
+        var forecaster = new SsaDemandForecaster();
+        var plain = forecaster.Forecast(SyntheticHistory(), 7);
+
+        // Act
+        var withInterval = forecaster.ForecastWithInterval(SyntheticHistory(), 7);
+
+        // Assert
+        withInterval.Select(p => p.Predicted).Should().Equal(plain);
+    }
+
+    [Fact]
+    public void Given_SameHistory_When_ForecastingWithIntervalTwice_Then_ReturnsSameValues()
+    {
+        // Arrange
+        var forecaster = new SsaDemandForecaster();
+        var first = forecaster.ForecastWithInterval(SyntheticHistory(), 7);
+
+        // Act
+        var second = forecaster.ForecastWithInterval(SyntheticHistory(), 7);
+
+        // Assert
+        second.Should().Equal(first);
+    }
+
+    [Fact]
+    public void Given_SeriesTrendingTowardsZero_When_ForecastingWithInterval_Then_ClampsBoundsToZero()
+    {
+        // Arrange
+        var forecaster = new SsaDemandForecaster();
+        var history = Enumerable.Range(0, 120).Select(i => Math.Max(0, 240 - 2 * i)).ToList();
+
+        // Act
+        var forecast = forecaster.ForecastWithInterval(history, 14);
+
+        // Assert
+        forecast.Should().OnlyContain(p => p.LowerBound >= 0);
+    }
+
+    [Fact]
+    public void Given_HistoryOfExactlyMinHistoryDays_When_ForecastingWithInterval_Then_Succeeds()
+    {
+        // Arrange
+        var forecaster = new SsaDemandForecaster();
+        var history = SyntheticHistory().Take(forecaster.MinHistoryDays).ToList();
+
+        // Act
+        var forecast = forecaster.ForecastWithInterval(history, 7);
+
+        // Assert
+        forecaster.MinHistoryDays.Should().Be(57);
+        forecast.Should().HaveCount(7);
+    }
+
     [Fact]
     public void Given_NonPositiveHorizon_When_Forecasting_Then_Throws()
     {

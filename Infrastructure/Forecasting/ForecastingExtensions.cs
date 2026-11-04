@@ -10,6 +10,7 @@ public static class ForecastingExtensions
     services.TryAddSingleton(TimeProvider.System);
     services.AddSingleton<IOrderHistoryProvider, SyntheticOrderHistoryProvider>();
     services.AddSingleton<IDemandForecaster>(_ => new SsaDemandForecaster());
+    services.AddSingleton<IMenuItemDemandForecaster, MenuItemDemandForecaster>();
 
     return services;
   }

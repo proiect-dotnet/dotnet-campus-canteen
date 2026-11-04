@@ -20,6 +20,25 @@ public static class ForecastEvaluator
     return new ForecastEvaluation(holdoutDays, MeanAbsoluteError(actual, modelPrediction), MeanAbsoluteError(actual, baselinePrediction));
   }
   
+  public static bool CanEvaluate(IDemandForecaster forecaster, int historyDays, int holdoutDays = DefaultHoldoutDays)
+  {
+    return historyDays > holdoutDays + 7 && historyDays - holdoutDays >= forecaster.MinHistoryDays;
+  }
+
+  public static ForecastEvaluationReport EvaluateAll(IDemandForecaster forecaster, IReadOnlyList<int> totalHistory, IReadOnlyList<MenuItemSalesHistory> menuItems, int holdoutDays = DefaultHoldoutDays)
+  {
+    var evaluations = menuItems
+      .Select(item => new MenuItemEvaluation(item.MenuItemId, EvaluateIfPossible(forecaster, item.History.Select(h => h.Orders).ToList(), holdoutDays)))
+      .ToList();
+
+    return new ForecastEvaluationReport(EvaluateIfPossible(forecaster, totalHistory, holdoutDays), evaluations);
+  }
+
+  private static ForecastEvaluation? EvaluateIfPossible(IDemandForecaster forecaster, IReadOnlyList<int> history, int holdoutDays)
+  {
+    return CanEvaluate(forecaster, history.Count, holdoutDays) ? Evaluate(forecaster, history, holdoutDays) : null;
+  }
+
   public static IReadOnlyList<int> SameWeekdayLastWeek(IReadOnlyList<int> history, int horizon)
   {
     if (history.Count < 7)
