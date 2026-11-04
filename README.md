@@ -79,13 +79,20 @@ The kitchen can see a demand forecast for the next days and the ingredient stock
 
 - **Model:** ML.NET Singular Spectrum Analysis (`ForecastBySsa`, package `Microsoft.ML.TimeSeries`) in `Infrastructure/Forecasting/SsaDemandForecaster.cs`, behind the `IDemandForecaster` port in `Domain/Forecasting`. Parameters: `windowSize = 28` (four weekly cycles), `seriesLength = 56`, automatic rank; negative predictions are clamped to 0.
 - **The data is synthetic:** there is no real order history yet, so `SyntheticOrderHistoryGenerator` produces 120 days of daily order counts ending today, with a weekly pattern (weekdays ~100-125, weekend ~20-35), a slight upward trend (+0.15 orders/day) and Gaussian noise from a fixed seed (42). Replace `SyntheticOrderHistoryProvider` with a provider based on real orders once enough exist.
-- **Evaluation:** trained on all but the last 14 days, then predicting those 14 days. On the reference series (seed 42, history ending 2026-10-31): **SSA MAE 5.93** vs **7.57** for the naive "same weekday last week" baseline. The check runs as a unit test (`SsaDemandForecasterTests`).
-- **Menu-mix assumption for stock needs:** one order is one portion of one menu item, and orders are spread evenly over all menu items. Each ingredient's need is `ceil(predicted orders x count of that ingredient over all items / number of items)`, compared with the current stock. One warning is logged for every ingredient with a shortage.
+- **Per-product forecast:** one SSA model per menu item, on that item's own series. The synthetic product series are the daily total split between the products (`GenerateByMenuItem`), so the products always add up to the total. Patterns, in `Id` order: Friday peak, slow upward trend, flat. There is no real per-product history yet.
+- **Confidence interval:** 95% bounds from `ForecastBySsa`, clamped at 0. In a backtest on the synthetic data (14 held-out days, 28 end dates) they contained the real value 91.8% of the time for products and 78.6% for the total, so they are narrower than the nominal 95%.
+- **Evaluation:** trained on all but the last 14 days, then predicting those 14 days. On the reference series (seed 42, history ending 2026-10-31): **SSA MAE 5.93** vs **7.57** for the naive "same weekday last week" baseline. The total runs as a unit test (`SsaDemandForecasterTests`), every product through `IMenuItemDemandForecaster.Evaluate` (`MenuItemDemandForecasterTests`), and all numbers are logged with a `beatsBaseline` flag whenever the models are fitted. Averaged over 28 end dates and 14 products: product MAE 1.13 vs 1.38 baseline, with the model winning 70% of the time.
+- **A product whose model does not beat its baseline uses the baseline** (`method: "baseline"`), and so does a cold start: fewer than 71 days of history, that is 57 for `trainSize > 2 x windowSize` plus 14 held out. The baseline is "same weekday last week", or the product's average with less than a week of history. The winner can change with the end date, because the data ends today.
+- **Stock needs:** one portion of a product uses its ingredient list once. Each ingredient's need is `ceil(sum over products of predicted portions x uses of that ingredient in the product)`, compared with the current stock, which is only read. One warning is logged for every ingredient with a shortage.
 
 ```powershell
 # Predicted orders per day (days: 1..14, default 7)
 curl "http://localhost:5119/api/v1/forecast/orders?days=7"
-# -> [{"date":"2026-11-01","predictedOrders":39},{"date":"2026-11-02","predictedOrders":140}, ...]
+# -> [{"date":"2026-11-01","predictedOrders":39,"lowerBound":27,"upperBound":51}, ...]
+
+# Predicted portions per menu item (add &menuItemId=<id> for one product; unknown id -> 404)
+curl "http://localhost:5119/api/v1/forecast/menuitems?days=7"
+# -> [{"menuItemId":"...","name":"...","method":"ssa","forecast":[{"date":"2026-11-05","predictedPortions":12,"lowerBound":9,"upperBound":15}, ...]}, ...]
 
 # Ingredient needs vs current stock
 curl "http://localhost:5119/api/v1/forecast/stock-needs?days=7"

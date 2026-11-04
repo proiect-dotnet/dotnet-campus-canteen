@@ -1222,3 +1222,35 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 - **Result / Changes:** see `git status`; new slices under `Features/Orders/`, new `Domain/ReadyTimes/`, `Infrastructure/ReadyTimes/`, `appsettings.Testing.json`, wiring in `Program.cs`, `HandlerExtensions.cs`, `KitchenEndpoints.cs`, `OrdersEndpoints.cs`, `StudentEndpoints.cs`.
 
 - **Verification:** `dotnet build dotnet-campus-canteen.slnx` -> 0 warnings, 0 errors. `dotnet test dotnet-campus-canteen.slnx` -> unit 189/189, integration 180/180. Held-out MAE 1.19 min vs baseline 5.47 min. Coverage gate of the unit-testing skill was not re-measured in this run.
+
+---
+
+### Prompt Log: 2026-11-04 - Per-product SSA forecast and stock needs
+
+- **User Prompt:**
+  > Forecast per menu item with ML.NET ForecastBySsa: per-product synthetic history (total = sum of products), one model per item with confidence interval, cold-start baseline with `method`, `GET /api/v1/forecast/menuitems?days=&menuItemId=`, stock needs from per-product forecasts, MAE vs "same weekday last week" for every product and the total with `beatsBaseline`, tests, real-app verification. No git writes, no new database columns.
+
+- **Skills used:** `cqrs` (query slice GetMenuItemForecast), `unit-testing`, `integration-testing`.
+
+- **Inspection findings - unit-testing / integration-testing:**
+
+| Production unit | Success behaviors | Failure/edge behaviors | Fakes |
+|---|---|---|---|
+| `SyntheticOrderHistoryGenerator.GenerateByMenuItem` | one series per item, sum = total, three patterns, weekly shape | no items, id order | none |
+| `SsaDemandForecaster.ForecastWithInterval` | days values, lower <= predicted <= upper, repeatable | clamp at 0, exactly 57 days | none |
+| `BaselineForecaster` | same weekday, average, interval | no history, clamp at 0 | none |
+| `MenuItemDemandForecaster` | model wins -> ssa, report for all | cold start, model loses -> baseline | `FakeOrderHistoryProvider`, `FakeDemandForecaster` |
+| `StockNeedsCalculator.CalculateNeeds` | shared ingredient, rounding up | no forecast, empty menu | none |
+| `GetMenuItemForecastHandler`, `GetStockNeedsHandler` | all / one product, exact needs, stock unchanged | 400, 404, empty menu | `FakeMenuItemDemandForecaster`, `FakeMenuItemRepository`, `FakeStockRepository` |
+
+| Method | Route | Success code | Failure conditions and codes |
+|---|---|---|---|
+| GET | /api/v1/forecast/menuitems | 200 | 400 days outside 1..14, 404 unknown menuItemId |
+
+- Deviation from the cqrs skill (recorded on purpose): the feature needed `Domain/Forecasting` and `Infrastructure/Forecasting` changes, and the handlers depend on the `IMenuItemDemandForecaster` port, like the existing forecasting handlers depend on domain ports. Skill fact out of date: `IStockRepository` is `SqliteStockRepository` (Scoped).
+
+- **Decisions:** product series split the existing total (largest remainder), so `/forecast/orders` keeps its values. A product uses SSA only if it beat its baseline on the 14 held-out days; ties and histories under 71 days use the baseline. The total keeps SSA and logs a warning if it loses (it won on all 28 end dates tried). Window tuning tried 7, 14, 21, 28, 35, rank 3 and 7, `seriesLength` 84; the default 28/56/auto stayed.
+
+- **Result / Changes:** see `git status`; new slice `Features/Forecasting/GetMenuItemForecast/`, new domain types and `BaselineForecaster`, `Infrastructure/Forecasting/MenuItemDemandForecaster.cs`, wiring in `ForecastEndpoints.cs`, `HandlerExtensions.cs`, `ForecastingExtensions.cs`, README "Forecasting" section.
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` -> 0 warnings, 0 errors. `dotnet test dotnet-campus-canteen.slnx` -> unit 245/245, encryption 4/4, integration 188/188. Coverage (`--collect:"XPlat Code Coverage"`): forecasting domain code and handlers 100% lines and branches; `SsaDemandForecaster` has the known unreachable non-finite guard; `SyntheticOrderHistoryProvider` and `ForecastingExtensions` are covered by integration tests. `ConcurrentOrderTests` failed in 3 of 117 runs on this working copy and 0 of 106 on a clean export of HEAD, with `SqliteException: unable to delete/modify user-function due to active statements` while a connection opens; forecasting code is not on that path, and the difference is not statistically conclusive. Not changed here.
