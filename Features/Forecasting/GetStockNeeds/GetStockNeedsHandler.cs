@@ -8,20 +8,17 @@ namespace dotnet_campus_canteen.Features.Forecasting.GetStockNeeds;
 
 public class GetStockNeedsHandler : IQueryHandler<GetStockNeedsQuery, GetStockNeedsResponse>
 {
-  private readonly IOrderHistoryProvider _historyProvider;
-  private readonly IDemandForecaster _forecaster;
+  private readonly IMenuItemDemandForecaster _forecaster;
   private readonly IMenuItemRepository _menuItemRepo;
   private readonly IStockRepository _stockRepo;
   private readonly ILogger<GetStockNeedsHandler> _logger;
 
   public GetStockNeedsHandler(
-      IOrderHistoryProvider historyProvider,
-      IDemandForecaster forecaster,
+      IMenuItemDemandForecaster forecaster,
       IMenuItemRepository menuItemRepo,
       IStockRepository stockRepo,
       ILogger<GetStockNeedsHandler> logger)
   {
-    _historyProvider = historyProvider;
     _forecaster = forecaster;
     _menuItemRepo = menuItemRepo;
     _stockRepo = stockRepo;
@@ -40,16 +37,17 @@ public class GetStockNeedsHandler : IQueryHandler<GetStockNeedsQuery, GetStockNe
       return Result.Failure<GetStockNeedsResponse>(validation.Error!);
     }
 
-    var history = _historyProvider.GetDailyOrderCounts();
-    var totalOrders = _forecaster.Forecast(history.Select(h => h.Orders).ToList(), days).Sum();
-
     var menuItems = await _menuItemRepo.GetAllAsync();
     if (menuItems.Count == 0)
     {
       _logger.LogWarning("No MenuItems found: ingredient needs for {Days} days cannot be derived from the menu", days);
     }
 
-    var needs = StockNeedsCalculator.CalculateNeeds(totalOrders, menuItems);
+    var predictedPortions = _forecaster.Forecast(menuItems, days)
+      .ToDictionary(forecast => forecast.MenuItemId, forecast => (decimal)forecast.Points.Sum(p => p.Predicted));
+    var totalOrders = (int)predictedPortions.Values.Sum();
+
+    var needs = StockNeedsCalculator.CalculateNeeds(menuItems, predictedPortions);
     var comparison = StockNeedsCalculator.CompareWithStock(needs, _stockRepo.GetAllStocks());
 
     // kitchen notification: one warning per ingredient that will run short

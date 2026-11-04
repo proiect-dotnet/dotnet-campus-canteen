@@ -33,6 +33,27 @@ public class GetOrderForecastTests : IntegrationTestBase
         db.Orders.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Given_ValidDays_When_GetOrderForecast_Then_EveryDayHasAValidConfidenceInterval()
+    {
+        // Arrange
+        var days = 7;
+
+        // Act
+        var response = await Client.GetAsync($"/api/v1/forecast/orders?days={days}");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = await response.Content.ReadFromJsonAsync<List<GetOrderForecastResponse>>();
+        body.Should().NotBeNull();
+        body!.Should().OnlyContain(d => 0 <= d.LowerBound && d.LowerBound <= d.PredictedOrders && d.PredictedOrders <= d.UpperBound);
+
+        using var dbScope = CreateDbScope();
+        var db = dbScope.Db;
+        db.Orders.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(15)]

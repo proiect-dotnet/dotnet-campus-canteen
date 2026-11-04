@@ -7,39 +7,75 @@ namespace dotnet_campus_canteen.Tests.Domain.Forecasting;
 
 public sealed class StockNeedsCalculatorTests
 {
-    private static MenuItem AMenuItem(string name, params Ingredient[] ingredients) =>
-        MenuItem.Create(Guid.Parse("00000000-0000-0000-0000-000000000001"), new Price(5m, Currency.EUR), name, ingredients: ingredients).Value;
+    private static readonly Guid FirstId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly Guid SecondId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+
+    private static MenuItem AMenuItem(Guid id, string name, params Ingredient[] ingredients) =>
+        MenuItem.Create(id, new Price(5m, Currency.EUR), name, ingredients: ingredients).Value;
+
+    private static MenuItem[] TwoProductsSharingChicken() =>
+    [
+        AMenuItem(FirstId, "Chicken Rice", Ingredient.Chicken, Ingredient.Rice),
+        AMenuItem(SecondId, "Double Chicken Burger", Ingredient.Chicken, Ingredient.Chicken, Ingredient.Bun)
+    ];
 
     [Fact]
-    public void Given_TwoMenuItems_When_CalculatingNeeds_Then_SplitsOrdersEvenlyAndRoundsUp()
+    public void Given_TwoProductsWithSharedIngredient_When_CalculatingNeeds_Then_SumsPortionsTimesUsagePerProduct()
     {
         // Arrange
-        var menuItems = new[]
-        {
-            AMenuItem("Chicken Rice", Ingredient.Chicken, Ingredient.Rice),
-            AMenuItem("Chicken Wrap", Ingredient.Chicken)
-        };
+        var portions = new Dictionary<Guid, decimal> { [FirstId] = 10, [SecondId] = 4 };
 
         // Act
-        var needs = StockNeedsCalculator.CalculateNeeds(5, menuItems);
+        var needs = StockNeedsCalculator.CalculateNeeds(TwoProductsSharingChicken(), portions);
 
         // Assert
-        needs[Ingredient.Chicken].Should().Be(5);
-        needs[Ingredient.Rice].Should().Be(3);
+        needs[Ingredient.Chicken].Should().Be(18);
+        needs[Ingredient.Rice].Should().Be(10);
+        needs[Ingredient.Bun].Should().Be(4);
         needs[Ingredient.Egg].Should().Be(0);
     }
 
     [Fact]
-    public void Given_IngredientUsedTwiceInOneItem_When_CalculatingNeeds_Then_CountsBothPortions()
+    public void Given_FractionalPortions_When_CalculatingNeeds_Then_RoundsEachIngredientUp()
     {
         // Arrange
-        var menuItems = new[] { AMenuItem("Double Fries", Ingredient.Potato, Ingredient.Potato) };
+        var portions = new Dictionary<Guid, decimal> { [FirstId] = 2.5m, [SecondId] = 1.25m };
 
         // Act
-        var needs = StockNeedsCalculator.CalculateNeeds(7, menuItems);
+        var needs = StockNeedsCalculator.CalculateNeeds(TwoProductsSharingChicken(), portions);
 
         // Assert
-        needs[Ingredient.Potato].Should().Be(14);
+        needs[Ingredient.Chicken].Should().Be(5);
+        needs[Ingredient.Rice].Should().Be(3);
+        needs[Ingredient.Bun].Should().Be(2);
+    }
+
+    [Fact]
+    public void Given_UnevenDemand_When_CalculatingNeeds_Then_OnlyTheSoldProductCounts()
+    {
+        // Arrange
+        var portions = new Dictionary<Guid, decimal> { [FirstId] = 0, [SecondId] = 4 };
+
+        // Act
+        var needs = StockNeedsCalculator.CalculateNeeds(TwoProductsSharingChicken(), portions);
+
+        // Assert
+        needs[Ingredient.Rice].Should().Be(0);
+        needs[Ingredient.Chicken].Should().Be(8);
+    }
+
+    [Fact]
+    public void Given_ProductWithoutForecast_When_CalculatingNeeds_Then_ItAddsNothing()
+    {
+        // Arrange
+        var portions = new Dictionary<Guid, decimal> { [SecondId] = 1 };
+
+        // Act
+        var needs = StockNeedsCalculator.CalculateNeeds(TwoProductsSharingChicken(), portions);
+
+        // Assert
+        needs[Ingredient.Rice].Should().Be(0);
+        needs[Ingredient.Chicken].Should().Be(2);
     }
 
     [Fact]
@@ -49,23 +85,10 @@ public sealed class StockNeedsCalculatorTests
         var menuItems = Array.Empty<MenuItem>();
 
         // Act
-        var needs = StockNeedsCalculator.CalculateNeeds(100, menuItems);
+        var needs = StockNeedsCalculator.CalculateNeeds(menuItems, new Dictionary<Guid, decimal>());
 
         // Assert
         needs.Should().HaveCount(Enum.GetValues<Ingredient>().Length);
-        needs.Values.Should().OnlyContain(n => n == 0);
-    }
-
-    [Fact]
-    public void Given_ZeroPredictedOrders_When_CalculatingNeeds_Then_ReturnsZeroForEveryIngredient()
-    {
-        // Arrange
-        var menuItems = new[] { AMenuItem("Omelette", Ingredient.Egg, Ingredient.Egg) };
-
-        // Act
-        var needs = StockNeedsCalculator.CalculateNeeds(0, menuItems);
-
-        // Assert
         needs.Values.Should().OnlyContain(n => n == 0);
     }
 

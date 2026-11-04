@@ -30,14 +30,14 @@ public class GetOrderForecastHandler : IQueryHandler<GetOrderForecastQuery, IRea
     }
 
     var history = _historyProvider.GetDailyOrderCounts();
-    var predictions = _forecaster.Forecast(history.Select(h => h.Orders).ToList(), days);
+    var predictions = _forecaster.ForecastWithInterval(history.Select(h => h.Orders).ToList(), days);
     var lastDay = history[^1].Date;
 
     IReadOnlyList<GetOrderForecastResponse> response = predictions
-      .Select((orders, i) => new GetOrderForecastResponse(lastDay.AddDays(i + 1), orders))
+      .Select((point, i) => new GetOrderForecastResponse(lastDay.AddDays(i + 1), point.Predicted, point.LowerBound, point.UpperBound))
       .ToList();
 
-    _logger.LogInformation("Successfully forecast {Total} orders over the next {Days} days", predictions.Sum(), days);
+    _logger.LogInformation("Successfully forecast {Total} orders over the next {Days} days", predictions.Sum(p => p.Predicted), days);
     return Task.FromResult(Result.Success(response));
   }
 }

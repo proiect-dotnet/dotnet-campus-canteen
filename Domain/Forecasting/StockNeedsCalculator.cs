@@ -5,26 +5,19 @@ namespace dotnet_campus_canteen.Domain.Forecasting;
 
 public static class StockNeedsCalculator
 {
-  public static IReadOnlyDictionary<Ingredient, int> CalculateNeeds(int totalOrders, IReadOnlyCollection<MenuItem> menuItems)
+  public static IReadOnlyDictionary<Ingredient, int> CalculateNeeds(IReadOnlyCollection<MenuItem> menuItems, IReadOnlyDictionary<Guid, decimal> predictedPortions)
   {
-    var needs = Enum.GetValues<Ingredient>().ToDictionary(i => i, _ => 0);
-    if (totalOrders <= 0 || menuItems.Count == 0)
+    var totals = Enum.GetValues<Ingredient>().ToDictionary(i => i, _ => 0m);
+    foreach (var item in menuItems)
     {
-      return needs;
+      var portions = predictedPortions.GetValueOrDefault(item.Id);
+      foreach (var (ingredient, usedTimes) in item.IngredientCounts)
+      {
+        totals[ingredient] += portions * usedTimes;
+      }
     }
 
-    var countsPerIngredient = menuItems
-      .SelectMany(item => item.Ingredients)
-      .GroupBy(i => i)
-      .ToDictionary(g => g.Key, g => (long)g.Count());
-
-    foreach (var (ingredient, count) in countsPerIngredient)
-    {
-      long itemCount = menuItems.Count;
-      needs[ingredient] = (int)((totalOrders * count + itemCount - 1) / itemCount);
-    }
-
-    return needs;
+    return totals.ToDictionary(t => t.Key, t => (int)Math.Ceiling(t.Value));
   }
 
   public static IReadOnlyList<IngredientNeed> CompareWithStock(IReadOnlyDictionary<Ingredient, int> needs, IReadOnlyDictionary<Ingredient, int> stocks)
