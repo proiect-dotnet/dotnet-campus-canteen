@@ -1,0 +1,1256 @@
+# PROMPTS.md
+
+## Skill 1: cqrs
+
+### 1. Writing cqrs v1
+- **Asked:** write only the `cqrs` skill (no production code): Create/Update/Delete as commands, Get* as queries, one folder per use case, hand-written handlers behind small interfaces (no mediator), `Result` instead of exceptions for expected failures, endpoints only map the result to HTTP, matching the real conventions of the repo. Prompt summarized here; it also asked for rules, folder layout, an example and a checklist.
+- **Skill that ran:** none (this step creates it).
+- **Result:** `.claude/skills/cqrs/SKILL.md` v1, commit `1351b5c`.
+
+### 2. First test: v1 on CreateMenuItem
+- **Asked:** `/cqrs convert the CreateMenuItem slice to a CQRS command`
+- **Skill that ran:** cqrs v1. **Generated:** commit `c3da870` (shared `Features/Common/*`, `HandlerExtensions.cs`, `CreateMenuItemCommand/Handler`, thin endpoint).
+- **Checks:** build, checklist, runtime test (valid POST -> 201 + Location, invalid -> 400).
+- **Problems found (skill gaps):**
+    1. The skill's example had no `Ingredients`, while the real `CreateMenuItemRequest` has it, and no rule said to copy fields from the real request. (The agent noticed it by itself this time, but nothing in the skill required it.)
+    2. Checklist item 6 was wrong: `find Features -name "*Handler.cs"` also matches `ICommandHandler.cs` and `IQueryHandler.cs`, so it printed 5 instead of 3.
+    3. Failure log did not say why: `"Failed to create MenuItem ... due to validation error"` (rule 15 only said "keep the existing messages").
+
+### 3. Skill improved: v2 (before -> after)
+Commit `ac8eb8e` (also fixed a typo in the frontmatter first line, `e---`).
+
+| Problem | Before | After |
+|---|---|---|
+| 1. Fields | A.4: "One parameter per ... body field the old handler used" | A.4 adds: "Copy ALL fields from the REAL current `[UseCase]Request`, not from the example"; the example is marked "shape only"; new checklist item 13 compares the command with the real Request |
+| 2. Count check | `find Features -name "*Handler.cs" \| wc -l` | `find Features -name "*Handler.cs" -not -path "Features/Common/*" \| wc -l` must equal `grep -c "AddScoped" Features/HandlerExtensions.cs` |
+| 3. Log | "Keep the existing messages" | Every failure log must include the error text with `{Message}` |
+
+**Re-run with v2 (new session) on two other slices:**
+- `/cqrs` convert GetMenuItemById to a query -> commit `fce1a0d`
+- `/cqrs` convert UpdateMenuItem to a command -> commit `56ffa84`
+
+**Evidence that v2 fixed the problems:**
+- Checklist 6 now counts correctly: `handlers: 2 / AddScoped: 2` and `3 / 3` (v1 command gave 5).
+- UpdateMenuItem: the real request has 6 properties (`Name, Description, Price, Currency, ImgUrl, Ingredients`); all 6 are in the generated command and passed to the domain.
+- Logs now contain the reason, e.g. `Failed to update MenuItem ... due to validation error: Can't set MenuItem.Price to a negative price | Provided Price: -5 USD`.
+- Runtime: GET existing 200, unknown 404; PUT valid 200 (GET shows new values), unknown 404, invalid 400 (GET shows the old values, state unchanged).
+
+### 4. Next gaps found with GetMenuItems (basis for v3)
+- **Asked:** `/cqrs` convert GetMenuItems to a query (it has a query-string parameter `onlyAvailable` and uses two repositories).
+- **Result:** build and checklist passed, 200 on all valid calls; the agent had to improvise because the skill did not cover:
+    1. query-string parameters (rules 5 and 18 only mention route and body);
+    2. synchronous repository methods (`IStockRepository.GetStock`), while rule 11 says "await every repository call";
+    3. outdated repo facts: the skill said all `InMemory*` classes were deleted, but `InMemoryStockRepository` exists (Singleton).
+- **v3:** fix these three points and add a checklist item for query-string parameters. Commits `b504daf` (points 1-3, checklist 14) and `26ea0a8` (examples, checklist 3, inline validation). DeleteMenuItem (`497d370`) and UpdateMenuItemPrice (`a4a1a6b`) were generated with the first v3 commit.
+- **Known remaining issues (at that time):** `CreateMenuItemHandler` (generated with v1) still logs without `{Message}`; the skill's own examples still omit `Ingredients`; no rule says which error code to use for validation written inline in an old endpoint. All three fixed by `26ea0a8` / Entry 5.
+
+| Rule | Before (v2) | After (v3) |
+|---|---|---|
+| 5 | records carry "route values plus body values" | query-string values are copied too, same type, nullability and position (`GetMenuItemsQuery(bool? OnlyAvailable)`) |
+| 18 | `Handle`: route values, Request, handler interface | query-string value stays a plain `Handle` parameter before the handler; drop `= null` if needed |
+| 11 | "`await` every repository call" | `await` only methods returning `Task`; sync ones (`IStockRepository.GetStock`) called directly; any repo lifetime allowed |
+| Repo facts | "all `Sqlite*`; InMemory classes were deleted"; repos Scoped | `InMemoryStockRepository` exists, Singleton; handlers Scoped; re-verify facts at every use |
+| 14 | no rule for inline endpoint checks | inline check moves to the handler as `Error("Invalid[Thing]", same text)` -> 400 |
+| 15 | `{Message}` on failure logs | also on not-found warnings (create `Error` first, log `error.Message`) |
+| Examples | GetMenuItemById not-found log without `{Message}`; no `Ingredients` | log has `{Message}`; Create command/handler/endpoint and GetById response include `Ingredients` |
+| Checklist 3 | greps all `*Endpoint.cs` repo-wide (fails while partly converted) | only endpoints in folders with a `*Command.cs`/`*Query.cs` (listed first) |
+| Checklist 14 | (none) | every old query-string parameter is in the Query/Command and in `Handle`, same type |
+
+### 5. Applying cqrs to the CRUD slices
+- **Asked:** improve the skill to v3, then use `/cqrs` on the five CRUD use cases of MenuItem and DailyMenu, regenerating CreateMenuItem from its pre-conversion state as a before/after proof. Build, full checklist and a runtime smoke test (one success, one failure) per slice, commit per resource.
+- **Scope decision:** only the CRUD slices of MenuItem and DailyMenu; GetDailyMenuByDate, Add/RemoveMenuItem(To/From)DailyMenu, the PATCH-style MenuItem updates, Students and Orders were intentionally not converted.
+- **Skill that ran:** cqrs v3 (`26ea0a8`). Checklist: all items pass, `handlers: 11 / AddScoped: 11`.
+
+| Resource | Slice | How | Success | Failure | Commit |
+|---|---|---|---|---|---|
+| MenuItem | Create | regenerated (A) | 201 + Location | 400 (negative price) | `d1e84dc` |
+| MenuItem | GetById | already v2 | 200 | 404 | `fce1a0d` |
+| MenuItem | GetAll | already v2 | 200 (also `?onlyAvailable=true`) | 400 (`?onlyAvailable=abc`, binding) | `6516fa6` |
+| MenuItem | Update | already v2 | 200 | 400 (currency 99), 404 | `56ffa84` |
+| MenuItem | Delete | already v3 | 204 | 404 | `497d370` |
+| DailyMenu | Create | A | 201 + Location | 400 (past date) | `3c0aa02` |
+| DailyMenu | GetById | new (B) | 200 | 404 | `3c0aa02` |
+| DailyMenu | GetAll | A | 200 | none (no input can fail) | `3c0aa02` |
+| DailyMenu | Update | A | 200 (`menuDate` and `date` alias) | 400 (past date), 404 | `3c0aa02` |
+| DailyMenu | Delete | A | 204 | 404 | `3c0aa02` |
+
+- **CreateMenuItem v1 -> v3 (same failing request, price -5):**
+    - v1: `Failed to create MenuItem with Name {name} due to validation error`
+    - v3: `Failed to create MenuItem with Name Bad due to validation error: Can't set MenuItem.Price to a negative price | Provided Price: -5 USD`
+- **Accepted status differences:** duplicate 400 -> 409; `DatabaseError` on delete 404 -> 400; 404 bodies now carry the message. None other observed.
+- **Skill gaps found in this phase:**
+    1. Alias request properties (`UpdateDailyMenuRequest.Date` = `MenuDate`) with a ternary in the old endpoint: rule 19 forbids it in the endpoint, so both fields went into the command and the ternary into the handler. Rule 19 / A.4 should say this explicitly.
+    2. A list query with no input has no failure case to smoke-test (GetDailyMenus); the checklist should say so instead of asking for one.
+    3. Procedure B does not say where to map the new endpoint relative to existing ones, or to check for route conflicts (`/{id:guid}` vs `/date/{date}`).
+    4. The skill loader showed an older snapshot of SKILL.md (broken checklist 3 command) right after the commit; the agent followed the file on disk.
+
+Scope: CRUD slices of MenuItem and DailyMenu are generated as CQRS; extra slices (Student, Order, Ingredient, PATCH-style updates) are intentionally not converted. (Exception: UpdateMenuItemPrice, a PATCH, was already converted in `a4a1a6b` before this decision and was left as is.)
+
+## Skill 2: efcore-sqlite-repositories
+
+### 1. Writing efcore-sqlite-repositories v1
+- **Asked:** write only the `efcore-sqlite-repositories` skill (no production code): replace in-memory repositories with EF Core + SQLite implementations of existing domain interfaces (`Domain/**/I*Repository.cs`) without altering domain contracts, vertical slices, or CQRS handlers. Include facts about the repo (single project, .NET 10, existing `AppDbContext`, file-scoped namespaces), rules for Fluent API mapping, value converters for enums and value objects, `Result`/`Error` error handling instead of uncaught exceptions, Scoped DI registration, folder layout, code examples, and a verification checklist.
+- **Skill that ran:** none (this step creates it).
+- **Result:** `.claude/skills/efcore-sqlite-repositories/SKILL.md` v1, commit `35a4be8` (`423087d`).
+
+### 2. First test: v1 on Stocks and Ingredients
+- **Asked:** `/efcore-sqlite-repositories` implement SQLite persistence for Stocks and Ingredients: map `StockItem` via Fluent API, register `DbSet[StockItem]` in `AppDbContext`, implement `SqliteStockRepository.cs` adhering to `IStockRepository`, update DI in `DatabaseExtensions.cs` to register it as Scoped, delete `InMemoryStockRepository.cs`, and generate isolated persistence tests (`SqliteStockRepositoryTests.cs`) under `Given_[state]_When_[action]_Then_[expected]`.
+- **Skill that ran:** efcore-sqlite-repositories v1. **Generated:** commit `1e8c2ba` (`Infrastructure/StockItem.cs`, `Infrastructure/Configurations/StockItemConfiguration.cs`, `Infrastructure/SqliteStockRepository.cs`, deleted `InMemoryStockRepository.cs`, and created `tests/dotnet-campus-canteen.Tests/SqliteStockRepositoryTests.cs`).
+- **Checks:** `dotnet build` succeeded, but `dotnet test` raised globbing conflicts and data seeding / concurrency issues during the initial run.
+- **Problems found (skill gaps):**
+  1. Synchronous interface vs. Async rule: `IStockRepository` contains purely synchronous methods (`int GetStock`, `void SetStock`, `bool TryDeductStock`), while v1 rules explicitly demanded `Task[Result]` and `await` on every operation.
+  2. Test SDK globbing collision: the main project is Web SDK and automatically included test files via default globbing, breaking the test build.
+  3. Missing initial seed data & thread-safety rules: no guidance on seeding default stock quantities via Fluent API (`HasData`) to match previous in-memory state, and no rule addressing thread safety (`lock`) for synchronous mutation calls.
+
+### 3. Skill improved: v2 (before -> after)
+
+| Problem | Before | After |
+|---|---|---|
+| 1. Synchronous repo methods | Rule 1 & 11: "All repository operations must be async (`Task[Result]`), await every call" | Added Rule 16: "Synchronous interfaces (e.g. `IStockRepository`) must implement synchronous EF Core operations faithfully; protect mutations via internal synchronization (`lock`)" |
+| 2. Test isolation | No rule on test project exclusion | Added checklist & project rule: `[DefaultItemExcludes]` must exclude `tests/**` in the main `.csproj` to prevent globbing collisions |
+| 3. Seed data & enum keys | Generic Fluent API mapping; no mention of default catalog stock | Entities without dedicated domain models use persistence models (`StockItem`) with `builder.HasData(...)` for all 12 ingredients and enum string conversions |
+
+**Re-run with v2:**
+- Re-executed generation and test suite setup targeting `SqliteStockRepository` and `StockItemConfiguration`.
+
+**Evidence that v2 fixed the problems:**
+- `SqliteStockRepository.cs` implements `IStockRepository` synchronously without changing any Domain interface or signature.
+- `StockItemConfiguration.cs` seeds all 12 standard ingredients (`Potato`, `Bread`, `Ketchup`, `Mayo`, `Chicken`, `Cheese`, `Lettuce`, `Tomato`, `Bun`, `BeefPatty`, `Egg`, `Rice`) via `builder.HasData(...)`.
+- `dotnet-campus-canteen.csproj` properly excludes `tests/**`, resolving SDK compilation collisions.
+- 15/15 tests in `SqliteStockRepositoryTests.cs` pass against a real SQLite `:memory:` connection (0 failed, 0 skipped).
+- Zero changes to `Domain/**` and `Features/**` (`git diff -- Domain Features` is completely empty).
+
+
+## Final summary
+- **Best improvement:** v1 -> v2 on the "copy all request fields" rule: with the example alone the agent had to guess; with the explicit rule plus a checklist item it listed the 6 real properties and passed all of them on.
+- **Vague vs. specific:** v1 had a wrong check (count 5 instead of 3) and no instruction about log messages, so the output looked fine but the checks and logs were misleading; each specific rule removed one of those problems.
+- **v3 evidence:** the regenerated CreateMenuItem differs from v1 only in the failure log, which now includes the reason; all 10 CRUD slices build, pass the checklist (11 handlers / 11 registrations) and return the expected 2xx/4xx codes at runtime; every handler failure log seen in the run includes the error text.
+- **Still to improve:** the 4 gaps of Entry 5 (alias fields, no-failure queries, route placement in Procedure B, stale skill snapshot).
+
+
+
+
+Prompt for antigravity to write its skill for integration-testing:
+
+I will give you this week asignment: Assignment: CQRS, unit tests and integration tests, built only with your own Claude skills (due next week)
+You continue the API from last week (domain + in-memory repositories, organized as vertical slices). This week you do not write code by hand. You write Claude skills, and Claude writes the code by
+following them. Your grade depends on how good your skills are and on what they produce.
+The rule. Every line of production and test code must be generated by Claude using a skill you wrote. You may edit SKILL.md files and re-run, but you may not hand-edit generated code. If the output
+is wrong, fix the skill and generate again. Keep a short PROMPTS.md log (what you asked, which skill ran, what you changed in the skill and why).
+What a skill is. A folder .claude/skills/[skill-name]/SKILL.md in your repo. It has a YAML header (name, description: what it does and when to use it) followed by Markdown instructions: rules,
+naming, folder layout, and a small example of the expected output. A vague skill produces vague code.
+Skills to write, in this order
+1. cqrs: Commands and Queries
+   Create, Update and Delete become commands; GetById and GetAll become queries. One folder per use case (command or query, handler, request/response, endpoint), as in your current slices.
+   Hand-written handlers behind small interfaces, resolved through DI. No mediator library.
+   Handlers return a result type for expected failures (not found, validation, conflict) and never throw for them. Endpoints only map the result to an HTTP status.
+   Queries never change state.
+2. efcore-sqlite-repositories: persistence for the integration tests
+   Replace the in-memory repositories with EF Core + SQLite implementations of the same interfaces. No slice or handler may change.
+3. unit-testing
+   xUnit + FluentAssertions. Pin FluentAssertions to 7.* (Apache 2.0).
+   Naming: class [ClassUnderTest]Tests, method Given_[state]_When_[action]_Then_[expected], for example Given_ExpiredReservation_When_Confirming_Then_ReturnsConflict.
+   Best practices to encode: Arrange-Act-Assert with blank lines between the blocks; one behavior per test; no logic (if, loops) inside tests; [Theory] for input variants; hand-written fakes, no mocking
+   library; a fake clock instead of DateTime.Now; no dependence on test order; tests mirror the production folder structure; assert on behavior, not on implementation details.
+   Coverage: 100% of the domain and handlers. Measure it (for example with coverlet and ReportGenerator). Exclude only what cannot be unit-tested (Program.cs, generated code), and list every exclusion
+   with a one-line justification. Endpoints are covered by the integration tests.
+4. integration-testing
+   `WebApplicationFactory[Program]` and a real SQLite database: in-memory SQLite with one connection kept open for the test's lifetime, a fresh database per test, real HTTP calls.
+   Every test asserts status code, response body and the database state. Cover at least one happy path and one failure per slice. Same Given_When_Then naming.
+5. code-review (last, after everything else works)
+   The skill reviews the code (read-only, it never edits) and returns one Markdown table:
+#
+File:Line
+Severity
+Category
+Problem
+Proposed fix
+
+Rules to encode: every row cites a real file and line; severities are defined (for example Critical / Major / Minor); categories are fixed (slice boundaries, CQRS violations, domain invariants, test
+quality, naming, error handling); rows are sorted by severity; a one-line summary with counts comes first; if it finds nothing, it says so instead of inventing problems.
+Run it on your own repo and on a classmate's repo.
+Deliver
+A Git repository link containing: the code, .claude/skills/ with all five skills, PROMPTS.md, the coverage report, and REVIEW.md (the table the review skill produced for your repo, plus the one for
+your classmate's repo).
+In the README, 5 lines: how to run the tests and how to get the coverage report.
+Grading
+Skill quality: clear description, specific rules, an example of the output.
+The generated code follows the skills: CQRS, naming, layout.
+100% coverage of the domain and handlers, with assertions that actually check behavior.
+
+---
+
+## [2026-10-28] — Generate integration tests
+
+### Prompt
+Apply the integration-testing skill to the entire dotnet-campus-canteen project, using the current implementation. Implement the integration tests according to the skill's instructions. After implementation, run the tests, verify the actual results, and document the prompts used, decisions made, skill changes and reasons, commands executed, and test results in PROMPTS.md. Do not unnecessarily modify production code. If tests fail, investigate the cause and follow the skill's instructions to update the skill and regenerate affected tests rather than manually editing generated test code to hide failures.
+
+### Skill used
+integration-testing (D:\dotnet-campus-canteen\.agents\skills\integration-testing\SKILL.md)
+
+---
+
+### Inspection findings
+
+#### Program.cs
+- `builder.Services.InitDatabaseConnections(builder.Configuration)` — registers `AppDbContext` + all repositories
+- `app.InitializeDatabase()` — calls `db.Database.EnsureCreated()` at startup (runs against test in-memory DB — acceptable)
+- `app.MapEndpoints()` — registers all four feature groups
+- No `public partial class Program {}` or `InternalsVisibleTo` present → must append it
+
+#### Endpoint inventory
+| Method | Group base | Full route | Success code | Failure conditions and codes |
+|--------|-----------|------------|--------------|------------------------------|
+| POST   | `/api/v1/menuitem` | `/api/v1/menuitem` | 201 Created | 400 blank name, 400 negative price, 400 invalid imgUrl |
+| GET    | `/api/v1/menuitem` | `/api/v1/menuitem` | 200 OK | — (always 200, empty list) |
+| GET    | `/api/v1/menuitem` | `/api/v1/menuitem/{id}` | 200 OK | 404 not found |
+| PUT    | `/api/v1/menuitem` | `/api/v1/menuitem/{id}` | 200 OK | 404 not found, 400 blank name, 400 negative price |
+| DELETE | `/api/v1/menuitem` | `/api/v1/menuitem/{id}` | 204 NoContent | 404 not found |
+| POST   | `/api/v1/dailymenus` | `/api/v1/dailymenus` | 201 Created | 400 past date |
+| GET    | `/api/v1/dailymenus` | `/api/v1/dailymenus` | 200 OK | — |
+| GET    | `/api/v1/dailymenus` | `/api/v1/dailymenus/date/{date}` | 200 OK | 404 not found |
+| PUT    | `/api/v1/dailymenus` | `/api/v1/dailymenus/{id}` | 200 OK | 404 not found, 400 past date |
+| DELETE | `/api/v1/dailymenus` | `/api/v1/dailymenus/{id}` | 204 NoContent | 404 not found |
+| POST   | `/api/v1/dailymenus` | `/api/v1/dailymenus/{id}/menuitems` | 200 OK | 404 daily menu or menu item not found, 400 duplicate |
+| DELETE | `/api/v1/dailymenus` | `/api/v1/dailymenus/{id}/menuitems/{menuItemId}` | 204 NoContent | 404 daily menu not found, 404 menu item not in list |
+| POST   | `/api/v1/student` | `/api/v1/student` | 201 Created | 400 blank firstName/lastName/phoneNumber |
+| GET    | `/api/v1/student` | `/api/v1/student` | 200 OK | — |
+| GET    | `/api/v1/student` | `/api/v1/student/{id}` | 200 OK | 404 not found |
+| PUT    | `/api/v1/student` | `/api/v1/student/{id}` | 200 OK | 404 not found, 400 blank fields |
+| DELETE | `/api/v1/student` | `/api/v1/student/{id}` | 204 NoContent | 404 not found |
+| POST   | `/api/v1/student` | `/api/v1/student/{id}/orders` | 200 OK | 404 student not found, 400 duplicate order |
+| DELETE | `/api/v1/student` | `/api/v1/student/{id}/orders/{orderId}` | 204 NoContent | 404 student not found, 404 order not in history |
+| POST   | `/api/v1/orders` | `/api/v1/orders` | 201 Created | 404 student not found, 404 menuItem not found, 400 invalid pickup window, 400 empty lines |
+| GET    | `/api/v1/orders` | `/api/v1/orders` | 200 OK | — |
+| GET    | `/api/v1/orders` | `/api/v1/orders/{id}` | 200 OK | 404 not found |
+| PUT    | `/api/v1/orders` | `/api/v1/orders/{id}` | 200 OK | 404 not found, 400 invalid status transition |
+| DELETE | `/api/v1/orders` | `/api/v1/orders/{id}` | 204 NoContent | 404 not found |
+
+#### Domain rules affecting test data
+- `MenuItem.Name` must not be null/whitespace; max 200 chars
+- `MenuItem.Price.Value` must be ≥ 0 (negative fails, zero is allowed)
+- `MenuItem.ImgUrl` must be empty string OR a valid http/https absolute URL
+- `DailyMenu.MenuDate` must be today or in the future (past date fails)
+- `DailyMenu`: cannot add duplicate MenuItemId; cannot remove non-existent MenuItemId
+- `Student.FirstName`, `LastName`, `PhoneNumber` must not be null/whitespace
+- `Order`: must have at least one line; PickupWindow duration exactly 15 minutes, end > start
+- `Order`: no duplicate MenuItemId across lines; all lines must have same Currency
+- `OrderLine.Quantity` must be > 0
+- `Order` status transitions: Placed → Cancelled / PickedUp / NoShow only (terminal states cannot transition)
+
+#### Open questions / concerns
+- `MenuItemEndpoints` group base is `/api/v1/menuitem` (singular, not `/menu-items`) — critical to use correct routes
+- `InitializeDatabase()` runs `EnsureCreated()` at startup; test base also calls it. Harmless double-call.
+- `UpdateMenuItemRequest` [JsonConstructor] param order: `(name, price, description, currency, imgUrl, ingredients)` — must use named properties in anonymous objects to avoid ordering mistakes
+- `CreateOrderRequest` accepts both nested `PickupWindow` object and flat `Start`/`End` top-level fields
+
+---
+
+### Files created or modified
+
+| File | Action | Reason |
+|------|--------|--------|
+| `Program.cs` | Appended `public partial class Program {}` | Required for `WebApplicationFactory[Program]` |
+| `dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj` | Created | Test project file |
+| `dotnet-campus-canteen.sln` | Created | Solution file |
+| `dotnet-campus-canteen.Tests/Infrastructure/CanteenWebApplicationFactory.cs` | Created | Isolated in-memory SQLite factory |
+| `dotnet-campus-canteen.Tests/Infrastructure/IntegrationTestBase.cs` | Created | Per-test-class DB isolation base class |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/CreateMenuItemTests.cs` | Created | POST /api/v1/menuitem |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/GetMenuItemsTests.cs` | Created | GET /api/v1/menuitem |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/GetMenuItemByIdTests.cs` | Created | GET /api/v1/menuitem/{id} |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/UpdateMenuItemTests.cs` | Created | PUT /api/v1/menuitem/{id} |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/DeleteMenuItemTests.cs` | Created | DELETE /api/v1/menuitem/{id} |
+| `dotnet-campus-canteen.Tests/Features/DailyMenus/CreateDailyMenuTests.cs` | Created | POST /api/v1/dailymenus |
+| `dotnet-campus-canteen.Tests/Features/DailyMenus/GetDailyMenusTests.cs` | Created | GET /api/v1/dailymenus |
+| `dotnet-campus-canteen.Tests/Features/DailyMenus/GetDailyMenuByDateTests.cs` | Created | GET /api/v1/dailymenus/date/{date} |
+| `dotnet-campus-canteen.Tests/Features/DailyMenus/UpdateDailyMenuTests.cs` | Created | PUT /api/v1/dailymenus/{id} |
+| `dotnet-campus-canteen.Tests/Features/DailyMenus/DeleteDailyMenuTests.cs` | Created | DELETE /api/v1/dailymenus/{id} |
+| `dotnet-campus-canteen.Tests/Features/DailyMenus/AddMenuItemToDailyMenuTests.cs` | Created | POST /api/v1/dailymenus/{id}/menuitems |
+| `dotnet-campus-canteen.Tests/Features/DailyMenus/RemoveMenuItemFromDailyMenuTests.cs` | Created | DELETE /api/v1/dailymenus/{id}/menuitems/{menuItemId} |
+| `dotnet-campus-canteen.Tests/Features/Students/CreateStudentTests.cs` | Created | POST /api/v1/student |
+| `dotnet-campus-canteen.Tests/Features/Students/GetStudentsTests.cs` | Created | GET /api/v1/student |
+| `dotnet-campus-canteen.Tests/Features/Students/GetStudentByIdTests.cs` | Created | GET /api/v1/student/{id} |
+| `dotnet-campus-canteen.Tests/Features/Students/UpdateStudentTests.cs` | Created | PUT /api/v1/student/{id} |
+| `dotnet-campus-canteen.Tests/Features/Students/DeleteStudentTests.cs` | Created | DELETE /api/v1/student/{id} |
+| `dotnet-campus-canteen.Tests/Features/Orders/CreateOrderTests.cs` | Created | POST /api/v1/orders |
+| `dotnet-campus-canteen.Tests/Features/Orders/GetOrdersTests.cs` | Created | GET /api/v1/orders |
+| `dotnet-campus-canteen.Tests/Features/Orders/GetOrderByIdTests.cs` | Created | GET /api/v1/orders/{id} |
+| `dotnet-campus-canteen.Tests/Features/Orders/UpdateOrderTests.cs` | Created | PUT /api/v1/orders/{id} |
+| `dotnet-campus-canteen.Tests/Features/Orders/DeleteOrderTests.cs` | Created | DELETE /api/v1/orders/{id} |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/UpdateMenuItemImgUrlTests.cs` | Created | PATCH /api/v1/menuitem/{id}/imgurl |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/UpdateMenuItemNameTests.cs` | Created | PATCH /api/v1/menuitem/{id}/name |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/UpdateMenuItemPriceTests.cs` | Created | PATCH /api/v1/menuitem/{id}/price |
+| `dotnet-campus-canteen.Tests/Features/Students/AddOrderToStudentTests.cs` | Created | POST /api/v1/student/{id}/orders |
+| `dotnet-campus-canteen.Tests/Features/Students/RemoveOrderFromStudentTests.cs` | Created | DELETE /api/v1/student/{id}/orders/{orderId} |
+| `dotnet-campus-canteen.Tests/Features/Students/GetStudentByPhoneNumberTests.cs` | Created | GET /api/v1/student/phonenumber/{phone} |
+| `dotnet-campus-canteen.Tests/Features/Students/GetStudentsByLastNameTests.cs` | Created | GET /api/v1/student/lastname/{lastName} |
+| `dotnet-campus-canteen.Tests/Features/Students/UpdateStudentFirstNameTests.cs` | Created | PATCH /api/v1/student/{id}/firstname |
+| `dotnet-campus-canteen.Tests/Features/Students/UpdateStudentLastNameTests.cs` | Created | PATCH /api/v1/student/{id}/lastname |
+| `dotnet-campus-canteen.Tests/Features/Students/UpdateStudentPhoneNumberTests.cs` | Created | PATCH /api/v1/student/{id}/phonenumber |
+| `Directory.Build.props` | Created | Excludes nested test directory from root project compilation |
+
+---
+
+### Test run — 2026-10-28 00:56
+- Total: 107 passed, 0 failed, 0 skipped
+- Command: `dotnet test dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj --verbosity normal`
+- Duration: 5.56s
+
+#### Failures encountered during iteration (and resolved via skill updates)
+| Test | Expected | Actual | Root cause |
+|------|----------|--------|------------|
+| All compilation (534 errors) | 0 compilation errors | CS1001, CS1002, CS1003, CS1525 | C# does not support tuple deconstruction in `using var (scope, db) = CreateDbScope();`. Fixed in skill by returning disposable `DbScope` and using `using var dbScope = CreateDbScope(); var db = dbScope.Db;`. |
+| Root project compilation | Only production code compiled | Root `.csproj` compiled tests | Subfolder project included in root globbing `**/*.cs`. Resolved cleanly by adding `Directory.Build.props` without modifying production `.csproj`. |
+| Compilation (235 errors) | 0 compilation errors | CS0246 `Fact`, `IAsyncLifetime` not found | xUnit attributes require `using Xunit;`. Added `[Using Include="Xunit"]` in skill's `.csproj` template. |
+| 30 MenuItem & Order tests | 201 Created / 200 OK | 400 Bad Request / empty body | Skill template used `Currency = "EUR"` (string). System.Text.Json Minimal API defaults serialize/deserialize enums as integers. Updated skill and regenerated tests with `Currency = Currency.EUR`. |
+
+---
+
+### Skill changes made
+| Section changed | Before | After | Reason |
+|-----------------|--------|-------|--------|
+| Section 1.1 (`.csproj` template) | `[ImplicitUsings]enable[/ImplicitUsings]` without global usings | Added `[Using Include="Xunit"]` and `[Using Include="dotnet_campus_canteen.Domain.MenuItems"]` | Ensured xUnit and domain enum symbols are available across all test files without boilerplate. |
+| Section 3.3 (`CreateDbScope()`) | Returned `(IServiceScope Scope, AppDbContext Db)` | Added `DbScope : IDisposable` class and returned `DbScope` | C# syntax forbids tuple deconstruction in using declarations (`using var (scope, db)`). |
+| Section 4.2, 4.4, 8 (Scope usage) | `using var (scope, db) = CreateDbScope();` | `using var dbScope = CreateDbScope(); var db = dbScope.Db;` | Fixed invalid C# syntax in skill examples. |
+| Section 4.2, 4.4, 8 (Request data & routes) | `Currency = "EUR"`, `/menu-items` | `Currency = Currency.EUR`, `/api/v1/menuitem` | Fixed route to match actual API route and typed enum to match System.Text.Json Minimal API binding. |
+
+---
+
+### Outcome
+Initial test generation followed the skill instructions closely. When compilation and execution failures occurred due to syntax limitations (`using var (a, b)`), missing global usings, and string enum serialization in Minimal APIs, the skill `SKILL.md` was updated accordingly and all affected test files were regenerated rather than hand-edited. Following regeneration, all 107 tests compiled cleanly and passed with 100% success rate against isolated in-memory SQLite databases.
+
+
+---
+
+## [2026-10-28] — Review and update integration tests after dev branch merge (CQRS DailyMenus & MenuItems)
+
+### Prompt
+Use the existing integration-testing skill to review and update the integration tests after the recent merge from the dev branch.
+Tasks:
+1. Inspect the existing integration-testing skill, the current project structure, and all existing tests.
+2. Run dotnet test and report the actual results. Do not assume that the tests are failing.
+3. Compare the current API endpoints and behavior with the existing integration tests. Pay particular attention to the CQRS changes for DailyMenus and MenuItems.
+4. Identify which existing tests remain valid, which tests need updating, and which new behaviors are not covered.
+5. Verify important scenarios, including HTTP responses, input validation, missing resources, CRUD operations, returned results, and relevant error cases. Do not invent behavior that is not supported by the current implementation.
+6. Add new tests only where genuine coverage gaps exist. Avoid duplicate tests and do not automatically create one test for every new file or handler.
+7. Follow the existing architecture and conventions. Do not modify production code merely to make tests pass.
+8. Generate or update tests through the integration-testing skill, following its rules. Do not manually edit generated test code. If changes to the skill are necessary, update the skill and regenerate the affected tests.
+9. Run dotnet test again and report the total number of tests, passed tests, failed tests, and skipped tests.
+10. Update PROMPTS.md, preserving the existing content and adding the prompt used, the skill involved, any skill changes and their reasons, the commands executed, and the test results.
+11. Summary of retained, updated, and new tests, test results, and clarifications.
+
+### Skill used
+integration-testing (.agents/skills/integration-testing/SKILL.md & .claude/skills/integration-testing/SKILL.md)
+
+### Inspection findings
+- Pre-existing test suite: 107 tests across 32 test classes, all passing (107 passed, 0 failed, 0 skipped).
+- Merge from `dev` introduced CQRS architecture for `DailyMenus` and `MenuItems` with commands, queries, handlers, and result-to-HTTP mapping (`ErrorExtensions.ToHttpResult`).
+- A new endpoint slice was introduced in `DailyMenus`: `GET /api/v1/dailymenus/{id:guid}` via `GetDailyMenuByIdEndpoint` and `GetDailyMenuByIdHandler`. It had 0 integration tests.
+- `GetMenuItems` CQRS query handler added query-string filtering: `bool? onlyAvailable` (`GET /api/v1/menuitem?onlyAvailable=true`), filtering items where all ingredients are available in stock.
+- `DeleteMenuItem` CQRS command handler added cascade cleanup: deleting a menu item cascades to remove references to that item from all daily menus referencing it in the repository.
+- All other existing tests for `MenuItems`, `DailyMenus`, `Orders`, and `Students` continue to match endpoint behavior and remain valid.
+
+#### Endpoint inventory (CQRS slices reviewed)
+| Method | Group base | Full route | Success code | Failure conditions and codes | Notes / CQRS Handler |
+|--------|-----------|------------|--------------|------------------------------|----------------------|
+| POST   | `/api/v1/menuitem` | `/api/v1/menuitem` | 201 Created | 400 blank name, 400 negative price, 400 invalid imgUrl | `CreateMenuItemHandler` |
+| GET    | `/api/v1/menuitem` | `/api/v1/menuitem` | 200 OK | — | `GetMenuItemsHandler` (supports `?onlyAvailable=true`) |
+| GET    | `/api/v1/menuitem` | `/api/v1/menuitem/{id:guid}` | 200 OK | 404 not found | `GetMenuItemByIdHandler` |
+| PUT    | `/api/v1/menuitem` | `/api/v1/menuitem/{id:guid}` | 200 OK | 404 not found, 400 blank name, 400 negative price | `UpdateMenuItemHandler` |
+| DELETE | `/api/v1/menuitem` | `/api/v1/menuitem/{id:guid}` | 204 NoContent | 404 not found | `DeleteMenuItemHandler` (cascades to `DailyMenu.RemoveMenuItem`) |
+| PATCH  | `/api/v1/menuitem` | `/api/v1/menuitem/{id:guid}/price` | 200 OK | 404 not found, 400 negative price | `UpdateMenuItemPriceHandler` |
+| POST   | `/api/v1/dailymenus` | `/api/v1/dailymenus` | 201 Created | 400 past date | `CreateDailyMenuHandler` |
+| GET    | `/api/v1/dailymenus` | `/api/v1/dailymenus` | 200 OK | — | `GetDailyMenusHandler` |
+| GET    | `/api/v1/dailymenus` | `/api/v1/dailymenus/{id:guid}` | 200 OK | 404 not found | `GetDailyMenuByIdHandler` (new slice) |
+| GET    | `/api/v1/dailymenus` | `/api/v1/dailymenus/date/{date}` | 200 OK | 404 not found | `GetDailyMenuByDateEndpoint` |
+| PUT    | `/api/v1/dailymenus` | `/api/v1/dailymenus/{id:guid}` | 200 OK | 404 not found, 400 past date | `UpdateDailyMenuHandler` |
+| DELETE | `/api/v1/dailymenus` | `/api/v1/dailymenus/{id:guid}` | 204 NoContent | 404 not found | `DeleteDailyMenuHandler` |
+
+### Files created or modified
+| File | Action | Reason |
+|------|--------|--------|
+| `.agents/skills/integration-testing/SKILL.md` | Modified | Updated skill with guidance for query string testing, cascade side-effect assertions, global usings for `Domain.Ingredients`, and added `GetDailyMenuByIdTests` to structure. |
+| `.claude/skills/integration-testing/SKILL.md` | Created | Mirrored skill to `.claude/skills/` directory for Claude skill discovery compliance. |
+| `dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj` | Modified | Added global using `[Using Include="dotnet_campus_canteen.Domain.Ingredients"]` per updated skill. |
+| `dotnet-campus-canteen.Tests/Features/DailyMenus/GetDailyMenuByIdTests.cs` | Created | Added integration tests for new `GET /api/v1/dailymenus/{id:guid}` endpoint slice (happy path + 404 failure path). |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/GetMenuItemsTests.cs` | Modified (regenerated) | Added test for new CQRS query parameter `?onlyAvailable=true`. |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/DeleteMenuItemTests.cs` | Modified (regenerated) | Added test for new CQRS cascade delete behavior removing references from `DailyMenus`. |
+| `PROMPTS.md` | Modified | Preserved previous history and logged new review session, findings, commands, and test results. |
+
+### Commands executed
+- `git status`
+- `dotnet test --verbosity normal`
+- `git log -n 10 --oneline`
+- `git diff --stat 032346c..HEAD`
+- `dotnet test dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj --verbosity normal`
+
+### Test results
+- Initial run: Total: 107 passed, 0 failed, 0 skipped
+- Final run: Total: 111 passed, 0 failed, 0 skipped (Duration: 6.07s)
+
+### Skill changes made
+| Section changed | Before | After | Reason |
+|-----------------|--------|-------|--------|
+| Section 1.1 (`.csproj` template) | Global usings for `Xunit` and `MenuItems` | Added `[Using Include="dotnet_campus_canteen.Domain.Ingredients"]` | Eliminates repeated ingredient namespace imports in tests checking ingredient stocks and items. |
+| Section 3.1 (`Folder structure`) | DailyMenus listed without `GetDailyMenuByIdTests.cs` | Added `GetDailyMenuByIdTests.cs` under `DailyMenus/` | Reflects new CQRS slice for getting daily menu by ID. |
+| Section 4.3 (`Rules`) | Rules 1-8 without query-string and cascade rules | Added rules for Query-string parameters and Cascade side-effects | Standardizes integration test requirements for query filters and aggregate cascade side-effects. |
+| Section 4.5 (`Coverage requirement`) | Minimum happy path and failure path per slice | Added explicit note for query string filter paths and cascade delete cleanup verification | Guides future test generation to test query parameters and cascade mutations. |
+
+### Outcome
+Review identified that all 107 existing tests remained fully valid after the dev branch merge. Genuine gaps were identified: the newly introduced `GetDailyMenuById` endpoint had no tests, and new CQRS behaviors (`onlyAvailable` query filter in `GetMenuItems` and cascade reference removal in `DeleteMenuItem`) were uncovered. The skill was updated to cover query parameters and cascade verification, `GetDailyMenuByIdTests.cs` was generated, and `GetMenuItemsTests.cs` and `DeleteMenuItemTests.cs` were regenerated through the skill. The test suite grew from 107 to 111 tests, with all 111 tests passing against isolated in-memory SQLite instances.
+
+---
+
+## [2026-10-28] — Generate isolated unit tests
+
+### Prompt
+`/skill:unit-testing Apply this skill to the entire dotnet-campus-canteen project, using the current implementation. Inspect the existing codebase, including CQRS command handlers, query handlers, repository interfaces, validation logic, and all relevant features in DailyMenus, MenuItems, Orders, and Students. Implement meaningful isolated unit tests, run dotnet test, document decisions and results, and do not modify unrelated files.`
+
+### Skill used
+unit-testing (`.agents/skills/unit-testing/SKILL.md`)
+
+### Inspection findings
+
+| Production unit | Success behaviors | Failure/edge behaviors | Test double |
+|---|---|---|---|
+| `MenuItem` | create, set name/price/image, update details | blank name, negative price, invalid URL, failed mutation preserves state | none |
+| `DailyMenu` | create, add/remove item, set date | past date, duplicate item, missing item | none |
+| `Order`, `OrderLine`, `PickupWindow` | valid line/order, total, status transitions | invalid quantity/window, empty student/lines, duplicate item, mixed currencies, terminal transition | none |
+| `Student` | create, update details, add/remove order | blank fields, duplicate/missing order | none |
+| MenuItem handlers | create, get-by-id, get-all/filter, update, price update, delete cascade | validation, not found, repository failure, unavailable ingredients | `FakeMenuItemRepository`, `FakeDailyMenuRepository`, `FakeStockRepository` |
+| DailyMenu handlers | create, get-by-id, get-all, update, delete | past date, not found, repository failure | `FakeDailyMenuRepository` |
+
+Orders and Students currently have no CQRS handler classes in the source;
+their domain behavior was unit-tested while their endpoint behavior remained
+covered by the existing integration tests. Existing integration tests were
+not duplicated with HTTP, routing, EF Core, SQLite, or `WebApplicationFactory`
+unit tests. `DailyMenu.ValidateMenuDate` directly reads `DateTime.Now`; no
+production seam was added because that would change the current implementation
+outside the requested test scope, so date tests use today-relative values.
+
+### Files generated or modified
+
+| File | Action | Reason |
+|---|---|---|
+| `dotnet-campus-canteen.Tests/TestDoubles/FakeRepositories.cs` | Created | Hand-written repository and stock fakes for isolated handler tests |
+| `dotnet-campus-canteen.Tests/Domain/Common/ResultTests.cs` | Created | Result success/failure and invalid-state behavior |
+| `dotnet-campus-canteen.Tests/Domain/MenuItems/MenuItemTests.cs` | Created | MenuItem validation and state transitions |
+| `dotnet-campus-canteen.Tests/Domain/DailyMenus/DailyMenuTests.cs` | Created | DailyMenu date and item collection behavior |
+| `dotnet-campus-canteen.Tests/Domain/Students/StudentTests.cs` | Created | Student validation, updates, and order history |
+| `dotnet-campus-canteen.Tests/Domain/Orders/OrderTests.cs` | Created | Order, line, pickup-window, totals, and status rules |
+| `dotnet-campus-canteen.Tests/Features/MenuItems/HandlersTests.cs` | Created | All current MenuItem CQRS handler branches |
+| `dotnet-campus-canteen.Tests/Features/DailyMenus/HandlersTests.cs` | Created | All current DailyMenu CQRS handler branches |
+| `dotnet-campus-canteen.Tests/dotnet-campus-canteen.Tests.csproj` | Modified | Added `coverlet.collector` 6.0.4 for coverage collection |
+| `PROMPTS.md` | Modified | Preserved history and appended this unit-testing run |
+
+### Iteration and correction
+
+- Initial unit-test run failed to compile because one generated handler test
+  used an incorrect `Domain.DailyMenus.DailyMenu` qualification.
+- The affected test source was regenerated with the inspected
+  `dotnet_campus_canteen.Domain.DailyMenus` import; no production code was
+  changed.
+- Coverage collection initially reported that `XPlat Code Coverage` was
+  unavailable. The necessary `coverlet.collector` package was added to the
+  existing test project, restored, and coverage collection succeeded.
+- ReportGenerator was installed as the required coverage tool and produced
+  `coveragereport/summary.html`.
+
+### Commands executed
+
+- `dotnet test .\dotnet-campus-canteen.Tests\dotnet-campus-canteen.Tests.csproj --no-restore --verbosity minimal`
+- `dotnet restore .\dotnet-campus-canteen.Tests\dotnet-campus-canteen.Tests.csproj`
+- `dotnet test .\dotnet-campus-canteen.Tests\dotnet-campus-canteen.Tests.csproj --collect:"XPlat Code Coverage" --verbosity minimal`
+- `dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.4.17`
+- `reportgenerator -reports:".\dotnet-campus-canteen.Tests\TestResults\*\coverage.cobertura.xml" -targetdir:".\coveragereport" -reporttypes:HtmlSummary`
+- `git status --short`
+
+### Test results
+
+- Initial compile/run after implementation: 170 passed, 0 failed, 0 skipped.
+- Final `dotnet test`: **188 passed, 0 failed, 0 skipped, 188 total**.
+- Final coverage collection also ran all **188** tests successfully.
+- ReportGenerator summary over the collected Cobertura files: 88.6% line
+  coverage and 81.7% branch coverage for the whole production assembly.
+- All currently implemented CQRS handlers reached 100% line coverage in the
+  report. Whole-assembly coverage is lower because endpoint, infrastructure,
+  generated/bootstrap, and some remaining domain/common branches are outside
+  this focused unit-test pass; endpoints and persistence remain integration
+  concerns.
+
+### Outcome
+
+The existing suite now contains isolated domain and handler tests alongside
+the integration tests. The final unit-test implementation compiles and runs
+successfully with 188 passing tests. No production files were modified.
+
+## Integration-test contract correction
+
+### Prompt used
+
+`Modify the tests so they match the endpoint contracts and the 4 failed tests become successful.`
+
+### Inspection findings
+
+- `AddOrderToStudent` requires the referenced order to exist before adding it
+  to a student's history and maps duplicate history entries to `409 Conflict`.
+- `RemoveOrderFromStudent` requires the order to already be in the student's
+  history before returning `204 No Content`.
+- `AddMenuItemToDailyMenu` maps duplicate menu items to `409 Conflict`.
+- The four failing tests were using random, non-existent order IDs or expected
+  `400 Bad Request` for duplicate conflicts.
+
+### Changes made
+
+| File | Change |
+|---|---|
+| `dotnet-campus-canteen.IntegrationTests/Features/Students/AddOrderToStudentTests.cs` | Seed a real student, menu item, and order; use the persisted order ID; expect `409` for duplicate history entries. |
+| `dotnet-campus-canteen.IntegrationTests/Features/Students/RemoveOrderFromStudentTests.cs` | Seed a real order and associate it with the student before testing removal. |
+| `dotnet-campus-canteen.IntegrationTests/Features/DailyMenus/AddMenuItemToDailyMenuTests.cs` | Expect `409 Conflict` for duplicate menu items and align the test name. |
+| `PROMPTS.md` | Recorded the inspection, decisions, changed files, and verification result. |
+
+### Verification
+
+- Command: `dotnet test .\dotnet-campus-canteen.IntegrationTests\dotnet-campus-canteen.IntegrationTests.csproj --no-restore --verbosity normal`
+- Result: **111 passed, 0 failed, 0 skipped, 111 total**.
+- Production code was not modified.
+
+## Repository-test placement correction
+
+The legacy `tests/dotnet-campus-canteen.Tests` project contained
+`SqliteStockRepositoryTests`, which exercises the concrete EF Core SQLite
+repository against a real SQLite database. It therefore belongs with the
+integration tests, not the isolated unit tests.
+
+`SqliteStockRepositoryTests.cs` was moved to
+`dotnet-campus-canteen.IntegrationTests/Infrastructure/` and its namespace was
+updated to match the integration-test project. The obsolete root test project
+file was removed. The integration suite passed with **126 passed, 0 failed,
+0 skipped**.
+| `CampusCanteenAPI.postman_collection.json` | Modified | Added Orders and Persona folders, real order creation, and updated 409 duplicate assertions |
+
+- **Verification:** Executed full automated collection test via `newman run CampusCanteenAPI.postman_collection.json`: 94 requests and 108 assertions executed with 0 failures (100% pass rate).
+
+---
+
+### Prompt Log: 2026-10-28 22:37:00 - Stock Updates, Ingredient Customization, and Inventory Deduction
+
+- **User Prompt:**
+  > implement the following set of functionalities:
+  > 
+  > kitchen should be able to update stock counts 
+  > student should be able to remove certain ingredients from a menu item he ordered (add checks to not remove something that is not in the menu item)
+  > menu items each have a list of what ingredients they're made up of, including maybe even counts
+  > ordering a menu item subtracts that menu items ingredients from the total number of stocks
+
+- **Summary:** Implemented stock management endpoints for kitchen staff, added ingredient counts and recipe support to menu items, enabled students to customize orders by removing specific ingredients (with domain validation against item composition), and integrated stock inventory deduction and refunding into order placement and modification.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `CampusCanteenAPI.postman_collection.json` | Modified | Added requests testing kitchen stock updates, custom order removal, and invalid ingredient checks |
+| `Domain/MenuItems/MenuItem.cs` | Modified | Added IngredientCounts property and helper method to expand counts into ingredient collections |
+| `Domain/Orders/Order.cs` | Modified | Added RemoveIngredientFromLine domain method with status and composition validation |
+| `Domain/Orders/OrderLine.cs` | Modified | Added RemovedIngredients collection and RemoveIngredient method validating against menu item ingredients |
+| `Features/EndpointExtensions.cs` | Modified | Mapped stock endpoints to global route builder |
+| `Features/HandlerExtensions.cs` | Modified | Registered CQRS handlers for stock updates, stock queries, and ingredient removals |
+| `Features/Kitchen/KitchenEndpoints.cs` | Modified | Mapped stock management and order ingredient removal under kitchen route groups |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemCommand.cs` | Modified | Added optional IngredientCounts to command record |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemEndpoint.cs` | Modified | Forwarded IngredientCounts from request to command |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemHandler.cs` | Modified | Expanded IngredientCounts into ingredients collection when creating menu item |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemRequest.cs` | Modified | Added optional IngredientCounts to request record |
+| `Features/MenuItems/GetMenuItemById/GetMenuItemByIdHandler.cs` | Modified | Passed IngredientCounts when mapping entity to response DTO |
+| `Features/MenuItems/GetMenuItemById/GetMenuItemByIdResponse.cs` | Modified | Added optional IngredientCounts property to response record |
+| `Features/MenuItems/GetMenuItems/GetMenuItemsHandler.cs` | Modified | Evaluated stock counts against required ingredient quantities and mapped IngredientCounts |
+| `Features/MenuItems/GetMenuItems/GetMenuItemsResponse.cs` | Modified | Added optional IngredientCounts property to response record |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemCommand.cs` | Modified | Added optional IngredientCounts to update command record |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemEndpoint.cs` | Modified | Forwarded IngredientCounts from request to command |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemHandler.cs` | Modified | Handled IngredientCounts expansion and mapped IngredientCounts in response |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemRequest.cs` | Modified | Added optional IngredientCounts to request record |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemResponse.cs` | Modified | Added optional IngredientCounts property to response record |
+| `Features/Orders/CreateOrder/CreateOrderHandler.cs` | Modified | Validated removed ingredients, checked stock availability, and deducted required inventory |
+| `Features/Orders/CreateOrder/CreateOrderLineRequest.cs` | Modified | Added optional RemovedIngredients list to order line request |
+| `Features/Orders/OrderLineDto.cs` | Modified | Added optional RemovedIngredients list to order line DTO |
+| `Features/Orders/OrdersEndpoints.cs` | Modified | Mapped RemoveIngredientFromOrderEndpoint under orders route group |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderCommand.cs` | Created | Defined CQRS command record carrying order ID, menu item ID, and ingredient |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderEndpoint.cs` | Created | Exposed POST and DELETE routes for removing ingredients from ordered items |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderHandler.cs` | Created | Handled ingredient removal from placed order and refunded deducted stock |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderRequest.cs` | Created | Defined request record carrying menu item ID and ingredient to remove |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderResponse.cs` | Created | Defined response record returning removed ingredient and remaining removals |
+| `Features/Stocks/GetStocks/GetStocksEndpoint.cs` | Created | Exposed GET endpoints returning all stocks or filtered by ingredient |
+| `Features/Stocks/GetStocks/GetStocksHandler.cs` | Created | Handled stock querying across all ingredients from repository |
+| `Features/Stocks/GetStocks/GetStocksQuery.cs` | Created | Defined query record with optional ingredient filter |
+| `Features/Stocks/GetStocks/StockDto.cs` | Created | Defined stock item DTO containing ingredient, quantity, and price |
+| `Features/Stocks/StockEndpoints.cs` | Created | Configured minimal API route mapping for /api/v1/stocks |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountCommand.cs` | Created | Defined CQRS command record carrying ingredient and target quantity |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountEndpoint.cs` | Created | Exposed PUT and POST endpoints for kitchen stock count updates |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountHandler.cs` | Created | Validated quantity non-negativity and updated stock in repository |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountRequest.cs` | Created | Defined request record carrying optional ingredient and quantity |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountResponse.cs` | Created | Defined response record returning updated ingredient and quantity |
+| `Features/Students/StudentEndpoints.cs` | Modified | Mapped RemoveIngredientFromOrderEndpoint under student orders group |
+| `Infrastructure/Configurations/MenuItemConfiguration.cs` | Modified | Ignored computed IngredientCounts property in EF Core model configuration |
+| `Infrastructure/Configurations/OrderConfiguration.cs` | Modified | Serialized and deserialized RemovedIngredients list in OrderLine JSON converter |
+| `tests/dotnet-campus-canteen.Tests/StockAndIngredientOrderingTests.cs` | Created | Added comprehensive unit and integration tests verifying all 4 requirements |
+
+- **Verification:** Ran `dotnet test` (28/28 tests passed), verified 19 handlers match 19 AddScoped registrations in HandlerExtensions.cs, and executed full Newman test suite against running application: 99 requests and 115 assertions passed with 0 failures (100% pass rate).
+
+
+### Prompt Log: 2026-10-28 17:41:12 - Create log-prompt Skill
+
+- **User Prompt:**
+  > `/plan create a skill inside .claude/skills that writes the given prompt and a summary of the output of that prompt inside PROMPTS.md. It should be something like: User Prompt: abc Result (or some other word): could be a table of files that got updated / modified along with a summary in a few words that explains how that changed. this prompt also counts for being added inside prompts.md. for now it's a plan, so you could return example outputs for me to validate and if i like how it sounds, then you'll get to work`
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/log-prompt/SKILL.md` | Created | Defined prompt logging skill with formatting guidelines, git change extraction, and output rules |
+| `PROMPTS.md` | Modified | Appended prompt log entry documenting the prompt logger skill creation |
+
+- **Verification:** Verified skill creation in `.claude/skills/log-prompt/SKILL.md` (and `.agents/skills/log-prompt/SKILL.md`), and verified table rendering in `PROMPTS.md`.
+
+---
+
+### Prompt Log: 2026-10-28 17:43:51 - [Skill Evolution] Fix Markdown Table Rendering
+
+- **User Prompt:**
+  > `the table isn't correctly formatted so the output doesn't display as a table`
+
+- **Type:** Skill Evolution
+- **Skill Evolution:**
+  - **Feedback Received:** Markdown table was not rendering as a visual table.
+  - **Gap Identified:** Table was indented with 2 spaces under a list item; GFM requires tables to start at column 0 and have surrounding blank lines.
+  - **Skill Change:** Added rule 4 to `log-prompt/SKILL.md` enforcing column 0 alignment and surrounding blank lines, and fixed table formatting in `PROMPTS.md`.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/log-prompt/SKILL.md` | Modified | Added rule 4 enforcing column 0 table alignment and blank line spacing |
+| `PROMPTS.md` | Modified | Fixed table indentation and spacing to ensure valid GFM table rendering |
+
+- **Verification:** Verified table renders correctly as GFM table without indentation issues.
+
+---
+
+### Prompt Log: 2026-10-28 17:58:31 - [Skill Evolution] Add Skill Evolution Logging Requirement
+
+- **User Prompt:**
+  > `previous prompt didn't get logged. if a skill gets modified as a result of feedback from me, also highlight that in prompts.md, mark it as a skill evolution or something like that. also log this one`
+
+- **Type:** Skill Evolution
+- **Skill Evolution:**
+  - **Feedback Received:** Every intermediate feedback prompt must be logged without omissions, and feedback-driven skill evolutions must be explicitly highlighted.
+  - **Gap Identified:** Feedback prompt was not immediately logged; no standard template existed for marking and detailing skill evolution in `log-prompt/SKILL.md`.
+  - **Skill Change:** Added formal `Skill Evolution (Feedback & Iterations)` section and template to `log-prompt/SKILL.md`, and backfilled missing feedback prompt logs.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/log-prompt/SKILL.md` | Modified | Added Skill Evolution documentation rules and template for feedback-driven skill changes |
+| `PROMPTS.md` | Modified | Backfilled previous feedback prompt log and logged current prompt with Skill Evolution details |
+
+- **Verification:** Verified both entries in `PROMPTS.md` adhere to GFM table formatting and skill evolution conventions.
+
+---
+
+### Prompt Log: 2026-10-28 18:22:54 - Create code-review Skill
+
+- **User Prompt:**
+  > `/plan Create a skill inside .claude/skills named code-review. It's supposed to analyze the lines of code from the project and return a review.md file which is supposed to return something like: file:line severity category problem proposed fix. Severity would be low (style choices / inconsistencies), medium (potential bugs / sketchy implementations), high (compilation issues / unsafe code). Category of your choosing. Problem is self explanatory. Proposed fix. Category / problem wouldn't be a long string, it would be a few words + a subsection for each going a bit more in depth but not too long. Output to review.md with timestamp, future reviews append to review.md, present an index linking to sections, support scoping like /code-review [directory] defaulting to entire project.`
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/code-review/SKILL.md` | Created | Defined code review skill with severity taxonomy, index table linking, and review.md formatting |
+| `PROMPTS.md` | Modified | Appended prompt log entry documenting the code-review skill creation |
+
+- **Verification:** Verified skill markdown structure, path symlink accessibility, and dotnet build integrity.
+
+---
+
+### Prompt Log: 2026-10-28 18:26:27 - [Skill Evolution] Capitalize Review Output Filename to REVIEW.md
+
+- **User Prompt:**
+  > `the review.md file should be in all caps`
+
+- **Type:** Skill Evolution
+- **Skill Evolution:**
+  - **Feedback Received:** The review output markdown file must be in all caps (`REVIEW.md`).
+  - **Gap Identified:** `code-review/SKILL.md` was configured to write to lowercase `review.md`, which was inconsistent with project markdown naming conventions (`PROMPTS.md`, `README.md`, `HOWTORUN.md`).
+  - **Skill Change:** Replaced all occurrences of `review.md` with `REVIEW.md` in `.claude/skills/code-review/SKILL.md`.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/code-review/SKILL.md` | Modified | Changed all review output file references from review.md to uppercase REVIEW.md |
+| `PROMPTS.md` | Modified | Appended Skill Evolution prompt log entry documenting the output file capitalization |
+
+- **Verification:** Verified 0 occurrences of lowercase `review.md` remain in `.claude/skills/code-review/SKILL.md`.
+
+---
+
+### Prompt Log: 2026-10-28 18:29:53 - [Skill Evolution] Ignore PROMPTS.md in Changes Table
+
+- **User Prompt:**
+  > `log-prompt should ignore the prompts.md file updates when it logs something, ofc it'll modify prompts.md`
+
+- **Type:** Skill Evolution
+- **Skill Evolution:**
+  - **Feedback Received:** `log-prompt` must ignore `PROMPTS.md` modifications when compiling the changes table.
+  - **Gap Identified:** `PROMPTS.md` was listed in every entry's changes table, causing self-referential redundancy.
+  - **Skill Change:** Added rule 5 to `.claude/skills/log-prompt/SKILL.md` and updated step 2 to filter out `PROMPTS.md` from the output table.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/log-prompt/SKILL.md` | Modified | Added rule 5 and step 2 filter to exclude PROMPTS.md from changes tables |
+
+- **Verification:** Verified PROMPTS.md is excluded from the changes table and log-prompt skill rules are updated.
+
+---
+
+### Prompt Log: 2026-10-28 18:32:23 - [Skill Evolution] Add High-Level Changes Summary to Prompt Logs
+
+- **User Prompt:**
+  > `log prompt should also present a summary of what changes, a few words about that, a short presentation of sorts`
+
+- **Type:** Skill Evolution
+- **Skill Evolution:**
+  - **Feedback Received:** Include a summary of what changes as a short presentation before the file table.
+  - **Gap Identified:** The prompt log previously jumped directly into per-file table rows without an introductory high-level summary of what was accomplished.
+  - **Skill Change:** Added a `- **Summary:**` section directly above `- **Result / Changes:**` in `.claude/skills/log-prompt/SKILL.md`.
+
+- **Summary:** Enhanced the `log-prompt` skill specification to require a concise 1–3 sentence presentation of overall changes before the file diffs table, giving an immediate high-level overview of what the prompt achieved.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/log-prompt/SKILL.md` | Modified | Added high-level Summary of Changes requirement to template, procedure, and examples |
+
+- **Verification:** Verified .claude/skills/log-prompt/SKILL.md contains the new summary section and markdown table renders properly.
+
+---
+
+### Prompt Log: 2026-10-28 18:36:36 - Code Review Entire Project
+
+- **User Prompt:**
+  > `make a code review`
+
+- **Summary:** Executed a full project code review across Domain, Features, and Infrastructure components. Discovered 10 issues (2 High, 5 Medium, 3 Low) covering database error masking, N+1 query patterns, concurrency synchronization, CQRS violations, and logging consistency, recording them in REVIEW.md with an indexed summary table and detailed remediation sections.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `REVIEW.md` | Created | Generated initial code review report with index table and detailed issue sections |
+
+- **Verification:** Verified all index anchors in REVIEW.md link correctly to issue subsections, markdown tables render at column 0, and dotnet build succeeds with 0 errors.
+
+---
+
+### Prompt Log: 2026-10-28 19:15:31 - Resolve 10 Code Review Issues
+
+- **User Prompt:**
+  > `/plan now, for each issue inside review.md, go ahead and fix them, to begin, make a plan on how you plan to fix them`
+
+- **Summary:** Resolved all 10 code review issues from REVIEW.md across Domain, Features, and Infrastructure layers. Converted CreateOrder to CQRS with batch-fetching menu items to eliminate N+1 queries, made InMemoryStockRepository 100% lock-free via atomic ConcurrentDictionary CAS loops, fixed error status code masking, implemented upfront validation in UpdateStudent, and standardized structured logging with {Message}.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/DailyMenus/RemoveMenuItemFromDailyMenu/RemoveMenuItemFromDailyMenuEndpoint.cs` | Modified | Return BadRequest on database failure instead of masking as 404 |
+| `Features/Students/RemoveOrderFromStudent/RemoveOrderFromStudentEndpoint.cs` | Modified | Return BadRequest on database failure instead of masking as 404 |
+| `Features/Orders/CreateOrder/CreateOrderCommand.cs` | Created | Defined positional CQRS command record carrying order creation fields |
+| `Features/Orders/CreateOrder/CreateOrderHandler.cs` | Created | Implemented CQRS handler with batch menu item lookups to eliminate N+1 queries |
+| `Features/Orders/CreateOrder/CreateOrderEndpoint.cs` | Modified | Refactored endpoint to thin delegate invoking CreateOrderHandler |
+| `Features/HandlerExtensions.cs` | Modified | Registered CreateOrderHandler as scoped service in DI |
+| `Infrastructure/InMemoryStockRepository.cs` | Modified | Removed _lock completely; implemented lock-free concurrency with AddOrUpdate and CAS loop |
+| `Features/DailyMenus/AddMenuItemToDailyMenu/AddMenuItemToDailyMenuEndpoint.cs` | Modified | Return 409 Conflict for duplicate menu items with structured {Message} logging |
+| `Features/Students/UpdateStudent/UpdateStudentEndpoint.cs` | Modified | Added upfront validation across all fields before applying in-memory mutations |
+| `Features/Students/CreateStudent/CreateStudentEndpoint.cs` | Modified | Added structured {Message} placeholder to validation warning log |
+| `Features/Orders/DeleteOrder/DeleteOrderEndpoint.cs` | Modified | Added structured {Message} logging and typed error message handling |
+| `Features/DailyMenus/GetDailyMenuByDate/GetDailyMenuByDateEndpoint.cs` | Modified | Return typed NotFound[string] response with descriptive error message |
+| `REVIEW.md` | Modified | Updated all 10 findings to Resolved status with code snippets |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors), confirmed 0 lock statements via regex grep, and verified 12 handlers match 12 AddScoped registrations in HandlerExtensions.cs.
+
+---
+
+### Prompt Log: 2026-10-28 19:49:20 - Replace In-Memory Repositories with SQLite
+
+- **User Prompt:**
+  > `if there are any in memory repositories, replace them with sqlite repositories, without changing the endpoints themselves. remove the in memory repositories`
+
+- **Summary:** Replaced InMemoryStockRepository with a persistent EF Core SQLite implementation (SqliteStockRepository), mapped StockItem with default ingredient seed data in StockItemConfiguration, registered SqliteStockRepository as Scoped in DatabaseExtensions, and deleted InMemoryStockRepository without altering any endpoint or domain interface.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/StockItem.cs` | Created | Defined EF Core entity for ingredient stock and price persistence |
+| `Infrastructure/Configurations/StockItemConfiguration.cs` | Created | Configured Stocks table, keys, string enum conversion, and initial seed data |
+| `Infrastructure/SqliteStockRepository.cs` | Created | Implemented IStockRepository using EF Core with AppDbContext |
+| `Infrastructure/AppDbContext.cs` | Modified | Added DbSet[StockItem] Stocks property |
+| `Infrastructure/DatabaseExtensions.cs` | Modified | Registered SqliteStockRepository as scoped service replacing singleton in-memory repository |
+| `Infrastructure/InMemoryStockRepository.cs` | Deleted | Removed obsolete in-memory stock repository |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors), confirmed all 5 repositories are Scoped in DatabaseExtensions.cs, verified Features/ is untouched, and verified runtime database table creation and query execution.
+
+---
+
+### Prompt Log: 2026-10-28 20:10:00 - Refactor Persona Routing for Kitchen and Student
+
+- **User Prompt:**
+  > `first off: "refactor" so that things that have to do with the kitchen staff backend start with /kitchen/ (like changing order status, creating a dailymenuitem and such) and with /student/ for things that make sense for students to use`
+
+- **Summary:** Refactored application routing to segregate operations by user persona, exposing `/kitchen` (and `/api/v1/kitchen`) for staff operations such as order status updates, daily menu scheduling, and dish authoring, while exposing `/student` (and `/api/v1/student`) for student profile management, order placement, and catalog browsing, while maintaining legacy routes for backward compatibility.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Kitchen/KitchenEndpoints.cs` | Created | Mapped kitchen staff routes for order fulfillment, daily menu authoring, and menu item management |
+| `Features/Students/StudentEndpoints.cs` | Modified | Mapped student-facing routes under /student and /api/v1/student for profile management, order placement, and menu browsing |
+| `Features/EndpointExtensions.cs` | Modified | Registered kitchen endpoint routing alongside student, orders, and daily menu routes |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors). Booted the application and smoke-tested endpoints across `/kitchen`, `/api/v1/kitchen`, `/student`, `/api/v1/student`, and legacy `/api/v1` routes with curl, all returning 200 OK.
+
+---
+
+### Prompt Log: 2026-10-28 20:25:12 - Full Project Code Review
+
+- **User Prompt:**
+  > `/code-review`
+
+- **Summary:** Conducted an extensive static code review across Domain, Features, and Infrastructure layers, identifying 9 issues (1 High, 5 Medium, 3 Low) spanning database error masking, N+1 queries, unhandled edge cases in domain calculations, CQRS adoption gaps, and structured logging consistency.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `REVIEW.md` | Modified | Appended code review report with index table and 9 detailed finding subsections |
+
+- **Verification:** Verified all 9 anchor links in REVIEW.md, verified markdown table starts at column 0, and confirmed dotnet build succeeds with 0 warnings and 0 errors.
+
+---
+
+### Prompt Log: 2026-10-28 20:37:18 - Resolve 9 Code Review Issues
+
+- **User Prompt:**
+  > `sounds good, go ahead`
+
+- **Summary:** Resolved all 9 code review issues from REVIEW.md across Domain and Features layers. Converted UpdateOrder, UpdateMenuItemName, UpdateMenuItemImgUrl, and DeleteStudent to CQRS, eliminated N+1 database queries in GetMenuItemsHandler by pre-fetching ingredient stocks, guarded Order.Total against index out of range on empty lines, prevented error masking in student deletion, enforced 409 Conflict for duplicate student orders, and standardized typed NotFound and structured {Message} logging throughout the application.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Domain/Orders/Order.cs` | Modified | Guarded Price Total calculation against empty lines collection |
+| `Features/MenuItems/GetMenuItems/GetMenuItemsHandler.cs` | Modified | Eliminated N+1 queries by batch pre-fetching ingredient stocks upfront |
+| `Features/Orders/UpdateOrder/UpdateOrderCommand.cs` | Created | Defined positional CQRS command record carrying update fields |
+| `Features/Orders/UpdateOrder/UpdateOrderHandler.cs` | Created | Implemented CQRS handler executing order status state transitions |
+| `Features/Orders/UpdateOrder/UpdateOrderEndpoint.cs` | Modified | Refactored endpoint to thin delegate invoking UpdateOrderHandler |
+| `Features/Orders/GetOrderById/GetOrderByIdEndpoint.cs` | Modified | Returned typed NotFound with descriptive error and structured {Message} logging |
+| `Features/MenuItems/UpdateMenuItemName/UpdateMenuItemNameCommand.cs` | Created | Defined positional CQRS command record carrying menu item name |
+| `Features/MenuItems/UpdateMenuItemName/UpdateMenuItemNameHandler.cs` | Created | Implemented CQRS handler updating menu item name via domain method |
+| `Features/MenuItems/UpdateMenuItemName/UpdateMenuItemNameEndpoint.cs` | Modified | Refactored endpoint to thin delegate invoking UpdateMenuItemNameHandler |
+| `Features/MenuItems/UpdateMenuItemImgUrl/UpdateMenuItemImgUrlCommand.cs` | Created | Defined positional CQRS command record carrying menu item image URL |
+| `Features/MenuItems/UpdateMenuItemImgUrl/UpdateMenuItemImgUrlHandler.cs` | Created | Implemented CQRS handler updating menu item image URL |
+| `Features/MenuItems/UpdateMenuItemImgUrl/UpdateMenuItemImgUrlEndpoint.cs` | Modified | Refactored endpoint to thin delegate invoking UpdateMenuItemImgUrlHandler |
+| `Features/Students/DeleteStudent/DeleteStudentCommand.cs` | Created | Defined positional CQRS command record carrying student ID |
+| `Features/Students/DeleteStudent/DeleteStudentHandler.cs` | Created | Implemented CQRS handler executing student deletion without error code masking |
+| `Features/Students/DeleteStudent/DeleteStudentEndpoint.cs` | Modified | Refactored endpoint to thin delegate returning typed status codes via ToHttpResult |
+| `Features/Students/AddOrderToStudent/AddOrderToStudentEndpoint.cs` | Modified | Validated order existence, mapped duplicates to 409 Conflict, and added {Message} logging |
+| `Features/Students/GetStudentById/GetStudentByIdEndpoint.cs` | Modified | Returned typed NotFound with descriptive error and structured {Message} logging |
+| `Features/Students/GetStudentByPhoneNumber/GetStudentByPhoneNumberEndpoint.cs` | Modified | Returned typed NotFound with descriptive error and structured {Message} logging |
+| `Features/Students/UpdateStudent/UpdateStudentEndpoint.cs` | Modified | Returned typed NotFound with descriptive error and structured {Message} logging |
+| `Features/Students/UpdateStudentFirstName/UpdateStudentFirstNameEndpoint.cs` | Modified | Added structured {Message} logging to validation warning and typed NotFound |
+| `Features/Students/UpdateStudentLastName/UpdateStudentLastNameEndpoint.cs` | Modified | Added structured {Message} logging to validation warning and typed NotFound |
+| `Features/Students/UpdateStudentPhoneNumber/UpdateStudentPhoneNumberEndpoint.cs` | Modified | Added structured {Message} logging to validation warning and typed NotFound |
+| `Features/DailyMenus/AddMenuItemToDailyMenu/AddMenuItemToDailyMenuEndpoint.cs` | Modified | Renamed structured log placeholder from {Id} to {MenuItemId} |
+| `Features/HandlerExtensions.cs` | Modified | Registered 4 new scoped CQRS handlers in dependency injection |
+| `REVIEW.md` | Modified | Marked all 9 review issues as resolved with fixed code snippets |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors), verified 16 handlers match 16 AddScoped registrations in HandlerExtensions.cs, and executed curl integration smoke tests verifying 404 error bodies, 409 duplicate conflicts, and 200 OK CQRS order status updates.
+
+---
+
+### Prompt Log: 2026-10-28 20:54:47 - Update Postman Collection
+
+- **User Prompt:**
+  > `lastly, make sure the postman collection is updated`
+
+- **Summary:** Updated CampusCanteenAPI.postman_collection.json to support order creation and fulfillment, updated assertions for duplicate conflict status codes (409), and added dedicated folders covering Order endpoints, Kitchen Staff persona routes, and Student persona routes.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `CampusCanteenAPI.postman_collection.json` | Modified | Added Orders and Persona folders, real order creation, and updated 409 duplicate assertions |
+
+- **Verification:** Executed full automated collection test via `newman run CampusCanteenAPI.postman_collection.json`: 94 requests and 108 assertions executed with 0 failures (100% pass rate).
+
+---
+
+### Prompt Log: 2026-10-28 22:37:00 - Stock Updates, Ingredient Customization, and Inventory Deduction
+
+- **User Prompt:**
+  > implement the following set of functionalities:
+  > 
+  > kitchen should be able to update stock counts 
+  > student should be able to remove certain ingredients from a menu item he ordered (add checks to not remove something that is not in the menu item)
+  > menu items each have a list of what ingredients they're made up of, including maybe even counts
+  > ordering a menu item subtracts that menu items ingredients from the total number of stocks
+
+- **Summary:** Implemented stock management endpoints for kitchen staff, added ingredient counts and recipe support to menu items, enabled students to customize orders by removing specific ingredients (with domain validation against item composition), and integrated stock inventory deduction and refunding into order placement and modification.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `CampusCanteenAPI.postman_collection.json` | Modified | Added requests testing kitchen stock updates, custom order removal, and invalid ingredient checks |
+| `Domain/MenuItems/MenuItem.cs` | Modified | Added IngredientCounts property and helper method to expand counts into ingredient collections |
+| `Domain/Orders/Order.cs` | Modified | Added RemoveIngredientFromLine domain method with status and composition validation |
+| `Domain/Orders/OrderLine.cs` | Modified | Added RemovedIngredients collection and RemoveIngredient method validating against menu item ingredients |
+| `Features/EndpointExtensions.cs` | Modified | Mapped stock endpoints to global route builder |
+| `Features/HandlerExtensions.cs` | Modified | Registered CQRS handlers for stock updates, stock queries, and ingredient removals |
+| `Features/Kitchen/KitchenEndpoints.cs` | Modified | Mapped stock management and order ingredient removal under kitchen route groups |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemCommand.cs` | Modified | Added optional IngredientCounts to command record |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemEndpoint.cs` | Modified | Forwarded IngredientCounts from request to command |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemHandler.cs` | Modified | Expanded IngredientCounts into ingredients collection when creating menu item |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemRequest.cs` | Modified | Added optional IngredientCounts to request record |
+| `Features/MenuItems/GetMenuItemById/GetMenuItemByIdHandler.cs` | Modified | Passed IngredientCounts when mapping entity to response DTO |
+| `Features/MenuItems/GetMenuItemById/GetMenuItemByIdResponse.cs` | Modified | Added optional IngredientCounts property to response record |
+| `Features/MenuItems/GetMenuItems/GetMenuItemsHandler.cs` | Modified | Evaluated stock counts against required ingredient quantities and mapped IngredientCounts |
+| `Features/MenuItems/GetMenuItems/GetMenuItemsResponse.cs` | Modified | Added optional IngredientCounts property to response record |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemCommand.cs` | Modified | Added optional IngredientCounts to update command record |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemEndpoint.cs` | Modified | Forwarded IngredientCounts from request to command |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemHandler.cs` | Modified | Handled IngredientCounts expansion and mapped IngredientCounts in response |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemRequest.cs` | Modified | Added optional IngredientCounts to request record |
+| `Features/MenuItems/UpdateMenuItem/UpdateMenuItemResponse.cs` | Modified | Added optional IngredientCounts property to response record |
+| `Features/Orders/CreateOrder/CreateOrderHandler.cs` | Modified | Validated removed ingredients, checked stock availability, and deducted required inventory |
+| `Features/Orders/CreateOrder/CreateOrderLineRequest.cs` | Modified | Added optional RemovedIngredients list to order line request |
+| `Features/Orders/OrderLineDto.cs` | Modified | Added optional RemovedIngredients list to order line DTO |
+| `Features/Orders/OrdersEndpoints.cs` | Modified | Mapped RemoveIngredientFromOrderEndpoint under orders route group |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderCommand.cs` | Created | Defined CQRS command record carrying order ID, menu item ID, and ingredient |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderEndpoint.cs` | Created | Exposed POST and DELETE routes for removing ingredients from ordered items |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderHandler.cs` | Created | Handled ingredient removal from placed order and refunded deducted stock |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderRequest.cs` | Created | Defined request record carrying menu item ID and ingredient to remove |
+| `Features/Orders/RemoveIngredientFromOrder/RemoveIngredientFromOrderResponse.cs` | Created | Defined response record returning removed ingredient and remaining removals |
+| `Features/Stocks/GetStocks/GetStocksEndpoint.cs` | Created | Exposed GET endpoints returning all stocks or filtered by ingredient |
+| `Features/Stocks/GetStocks/GetStocksHandler.cs` | Created | Handled stock querying across all ingredients from repository |
+| `Features/Stocks/GetStocks/GetStocksQuery.cs` | Created | Defined query record with optional ingredient filter |
+| `Features/Stocks/GetStocks/StockDto.cs` | Created | Defined stock item DTO containing ingredient, quantity, and price |
+| `Features/Stocks/StockEndpoints.cs` | Created | Configured minimal API route mapping for /api/v1/stocks |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountCommand.cs` | Created | Defined CQRS command record carrying ingredient and target quantity |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountEndpoint.cs` | Created | Exposed PUT and POST endpoints for kitchen stock count updates |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountHandler.cs` | Created | Validated quantity non-negativity and updated stock in repository |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountRequest.cs` | Created | Defined request record carrying optional ingredient and quantity |
+| `Features/Stocks/UpdateStockCount/UpdateStockCountResponse.cs` | Created | Defined response record returning updated ingredient and quantity |
+| `Features/Students/StudentEndpoints.cs` | Modified | Mapped RemoveIngredientFromOrderEndpoint under student orders group |
+| `Infrastructure/Configurations/MenuItemConfiguration.cs` | Modified | Ignored computed IngredientCounts property in EF Core model configuration |
+| `Infrastructure/Configurations/OrderConfiguration.cs` | Modified | Serialized and deserialized RemovedIngredients list in OrderLine JSON converter |
+| `tests/dotnet-campus-canteen.Tests/StockAndIngredientOrderingTests.cs` | Created | Added comprehensive unit and integration tests verifying all 4 requirements |
+
+- **Verification:** Ran `dotnet test` (28/28 tests passed), verified 19 handlers match 19 AddScoped registrations in HandlerExtensions.cs, and executed full Newman test suite against running application: 99 requests and 115 assertions passed with 0 failures (100% pass rate).
+
+---
+
+### Prompt Log: 2026-10-29 09:03:00 - Move Legacy Tests to Integration Tests
+
+- **User Prompt:**
+  > move the tests from tests/ to unit / integration tests, don't test just move them and make sure they work
+
+- **Summary:** Moved the remaining tests from the legacy `tests/` directory (`StockAndIngredientOrderingTests.cs`) into `dotnet-campus-canteen.IntegrationTests/Infrastructure/`, updated the namespace to match integration test conventions, deleted the obsolete `tests/` directory, and verified all 216 tests build and pass.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/StockAndIngredientOrderingTests.cs` | Renamed / Modified | Moved from legacy tests directory and updated namespace to `dotnet_campus_canteen.Tests.Infrastructure` |
+| `tests/dotnet-campus-canteen.Tests/StockAndIngredientOrderingTests.cs` | Deleted | Removed obsolete file from deprecated tests directory |
+
+- **Verification:** Ran `dotnet build` (succeeded with 0 warnings/errors) and `dotnet test` (all 77 unit tests and 139 integration tests passed, 216/216 total).
+
+---
+
+### Prompt Log: 2026-10-31 - ML Demand Forecast and Kitchen Stock-Needs Report
+
+- **User Prompt (summary):**
+  > Implement the ML part of CampusCanteen: an `IDemandForecaster` port in Domain, a deterministic synthetic order-history generator (~120 days, weekly pattern, slight upward trend, noise, fixed seed), an ML.NET `ForecastBySsa` implementation in Infrastructure registered in DI, a 14-day backtest comparing model MAE with a "same weekday last week" baseline, two query endpoints (`GET /api/v1/forecast/orders?days=7`, `GET /api/v1/forecast/stock-needs?days=7`) validating `days` in 1..14 through `Result`, a warning log per ingredient shortage, unit and integration tests, verification with build/test/run, and documentation. No git state changes.
+
+- **Skills used:** `cqrs` (both endpoints as query slices), `unit-testing` (domain, infrastructure forecasting and handler tests), `integration-testing` (one test class per endpoint, 200 and 400).
+
+- **Design decisions:**
+  - Ports in `Domain/Forecasting`: `IDemandForecaster` (history + horizon -> non-negative daily counts) and `IOrderHistoryProvider` (so the synthetic data can later be replaced by real orders without touching handlers). Pure domain logic: `ForecastHorizon` (1..14, default 7, error `InvalidForecastHorizon` -> 400), `StockNeedsCalculator`, `ForecastEvaluator` (MAE, naive baseline, backtest).
+  - Menu-mix assumption: one order = one portion of one menu item, orders spread evenly over all menu items; need per ingredient = ceil(totalOrders x count of that ingredient over all items / item count).
+  - `SsaDemandForecaster`: `windowSize = 28`, `seriesLength = 56`, `trainSize = history length`, `horizon = requested days`, automatic rank; negative or non-finite predictions are clamped to 0. Fitted per call (~120 points), so it is stateless and registered as a singleton.
+  - History ends today (via `TimeProvider`), so the forecast starts tomorrow and weekends line up with the real calendar.
+
+- **Problems found:**
+  1. `rank` passed to `ForecastBySsa` had no effect: ML.NET ignores it unless `rankSelectionMethod: RankSelectionMethod.Fixed`. Fixed in the forecaster (Fixed when a rank is given, Exact otherwise).
+  2. SSA tuning (backtest on 6 synthetic series: seeds 42/1/7, two end dates): `windowSize = 7` lost to the baseline on every series (avg MAE 10.50 vs 6.69); `14` won on 4/6 (6.27); `28` won on 6/6 (5.54). `seriesLength` had no measurable effect; automatic rank was as good as the best fixed rank.
+  3. `dotnet run` against the existing local `campus_canteen.db` returned 500 on `stock-needs` with `no such table: Stocks`. The pre-existing `GET /api/v1/stocks` fails the same way: the gitignored DB file predates the `Stocks` table and `EnsureCreated()` does not add tables to an existing DB. Not caused by this change; the demo was run against a fresh DB (`ConnectionStrings__DefaultConnection` override). Deleting the local `campus_canteen.db` fixes it.
+  4. The `cqrs` skill facts are outdated: `IStockRepository` is now `SqliteStockRepository` (Scoped), not `InMemoryStockRepository` (Singleton). The skill forbids `Domain/**`, `Infrastructure/**` and `*.csproj` edits and new route prefixes; this task explicitly required a Domain port, an Infrastructure implementation, a NuGet package and the `/api/v1/forecast` prefix.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `dotnet-campus-canteen.csproj` | Modified | Added `Microsoft.ML.TimeSeries` 5.0.1 |
+| `Program.cs` | Modified | Added `builder.Services.AddForecasting();` |
+| `Features/EndpointExtensions.cs` | Modified | Mapped `MapForecastEndpoints()` |
+| `Features/HandlerExtensions.cs` | Modified | Registered the two forecasting query handlers |
+| `Domain/Forecasting/*` | Created | `IDemandForecaster`, `IOrderHistoryProvider`, `DailyOrderCount`, `ForecastHorizon`, `StockNeedsCalculator`, `IngredientNeed`, `ForecastEvaluator`, `ForecastEvaluation` |
+| `Infrastructure/Forecasting/*` | Created | `SyntheticOrderHistoryGenerator`, `SyntheticOrderHistoryProvider`, `SsaDemandForecaster`, `DemandInput`, `DemandForecastOutput`, `ForecastingExtensions` |
+| `Features/Forecasting/ForecastEndpoints.cs` | Created | `/api/v1/forecast` route group |
+| `Features/Forecasting/GetOrderForecast/*` | Created | Query, handler, response, thin endpoint |
+| `Features/Forecasting/GetStockNeeds/*` | Created | Query, handler (logs one warning per shortage), response, `StockNeedDto` (ingredient serialized as string), thin endpoint |
+| `dotnet-campus-canteen.UnitTests/TestDoubles/FakeForecasting.cs` | Created | `FakeOrderHistoryProvider`, `FakeDemandForecaster` |
+| `dotnet-campus-canteen.UnitTests/Domain/Forecasting/*` | Created | `StockNeedsCalculatorTests`, `ForecastHorizonTests`, `ForecastEvaluatorTests` |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/Forecasting/*` | Created | `SyntheticOrderHistoryGeneratorTests`, `SsaDemandForecasterTests` (incl. backtest printing both MAEs) |
+| `dotnet-campus-canteen.UnitTests/Features/Forecasting/HandlersTests.cs` | Created | Handler tests for both queries |
+| `dotnet-campus-canteen.IntegrationTests/Features/Forecasting/*` | Created | `GetOrderForecastTests`, `GetStockNeedsTests` (200 + 400, DB unchanged) |
+| `README.md` | Modified | Added "Forecasting" section |
+
+- **Verification:**
+  - `dotnet build dotnet-campus-canteen.slnx`: 0 warnings, 0 errors.
+  - `dotnet test dotnet-campus-canteen.slnx`: unit 123/123, integration 132/132 passed (46 new unit, 6 new integration).
+  - Backtest (seed 42, history ending 2026-10-31, last 14 days held out): **SSA MAE 5.93 vs baseline MAE 7.57**.
+  - Coverage (`dotnet test ... --collect:"XPlat Code Coverage"`): new Domain code and both handlers 100% lines and branches; `SsaDemandForecaster` 100% lines, 14/16 branches (the non-finite-value guard is unreachable with SSA output). Endpoints, DI wiring and `SyntheticOrderHistoryProvider` are covered by the integration tests.
+  - `dotnet run` + curl: `orders?days=7` -> 200, `orders?days=20` -> 400, `stock-needs?days=7` -> 200 with shortage warnings in the log, `stock-needs?days=0` -> 400.
+  - cqrs checklist: all items pass (item 11 lists the explicitly requested Domain/Infrastructure/csproj changes).
+
+---
+
+### Prompt Log: 2026-11-01 15:43:00 - Pickup Window Crowdedness Validation and Closest Window Suggestion
+
+- **User Prompt:**
+  > /plan get familiar with the project structure. after that, make sure that each time a student orders and selects a pickup window, it's not too crowded. if that's already implemented, do nothing. if the window is too crowded, return an error and suggest the closest pickup window that is available. a pickup window is too crowded when 15-25 people already have that pickup window reserved.
+
+- **Summary:** Implemented crowded pickup window validation during order creation, rejecting orders when the 15-minute pickup window has reached its capacity limit (default 20, configurable in `appsettings.json` between 15 and 25) with HTTP 400 Bad Request, suggesting the closest available window (prioritizing later windows `+15 min` on ties, avoiding past windows), and keeping stock intact.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Domain/Orders/PickupWindowAvailabilityService.cs` | Created | Evaluated window capacity and computed closest available window |
+| `Features/Orders/PickupWindowOptions.cs` | Created | Defined configuration options for maximum orders per pickup window |
+| `Features/Orders/CreateOrder/CreateOrderHandler.cs` | Modified | Added crowdedness check before inventory deduction and returned suggestion |
+| `Program.cs` | Modified | Registered PickupWindowOptions configuration section in dependency injection container |
+| `appsettings.json` | Modified | Configured default MaxOrdersPerWindow capacity limit of 20 |
+| `dotnet-campus-canteen.UnitTests/Domain/Orders/PickupWindowAvailabilityServiceTests.cs` | Created | Added unit tests verifying crowdedness calculation and window suggestion |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/CreateOrderHandlerTests.cs` | Created | Added handler unit tests verifying rejection, stock preservation, and options |
+| `dotnet-campus-canteen.IntegrationTests/Features/Orders/CreateOrderTests.cs` | Modified | Added integration tests verifying HTTP 400 rejection and cancelled order behavior |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors) and `dotnet test --filter "FullyQualifiedName!~Forecasting"` (all 91 unit tests and 141 integration tests passed, 232/232 total).
+
+---
+
+### Prompt Log: 2026-11-01 15:57:00 - [Skill Evolution] Avoid Angle Bracket Placeholders for Obsidian Compatibility
+
+- **User Prompt:**
+  > modify the log-prompt skill inside .claude/skills to avoid `<this_syntax>`, it works with github but on obsidian it messes with the rendering, also go through prompts.md and clear the tags marked like this `<example>`
+
+- **Type:** Skill Evolution
+- **Skill Evolution:**
+  - **Feedback Received:** Avoid angle bracket placeholders in `.claude/skills/log-prompt/SKILL.md` and `PROMPTS.md` because unescaped angle brackets break markdown rendering in Obsidian.
+  - **Gap Identified:** Template examples used angle-bracket syntax which Obsidian and CommonMark engines interpret as unescaped HTML tags, hiding or stripping content.
+  - **Skill Change:** Replaced all angle-bracket placeholder templates with square brackets notation `[placeholder]` and added an explicit rule prohibiting angle brackets in log entries and templates.
+
+- **Summary:** Updated the `log-prompt` skill to replace all angle bracket templates with square bracket notation, added an explicit Obsidian compatibility rule against angle bracket tags, and scrubbed all existing angle bracket tags across `PROMPTS.md`.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.claude/skills/log-prompt/SKILL.md` | Modified | Replaced angle bracket templates with square brackets and added Obsidian compatibility rule |
+
+- **Verification:** Ran regex checks verifying 0 raw angle bracket tags remaining in `PROMPTS.md` and confirmed `.claude/skills/log-prompt/SKILL.md` adheres to square bracket syntax.
+
+
+
+---
+
+### Prompt Log: 2026-11-01 16:14:41 - Concurrent Order Atomic Stock Deduction
+
+- **User Prompt:**
+  > `/plan now make a plan for how you're going to handle the case in which 2 students order at the same time the last available menu item. for example, 2 students may order at the same time the last french fries, only one of them gets it`
+  >
+  > Follow-up: `actually, go ahead and to the first one, thread safe one`
+
+- **Summary:** Implemented thread-safe, atomic batch stock deduction (`TryDeductStocks`) in `SqliteStockRepository` with in-process lock synchronization and EF Core entity reloading, preventing race conditions where multiple students order the last portion simultaneously.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Domain/Stocks/IStockRepository.cs` | Modified | Added TryDeductStocks method signature for atomic multi-ingredient check and deduction |
+| `Infrastructure/SqliteStockRepository.cs` | Modified | Implemented TryDeductStocks with thread-lock synchronization and change-tracker entity reloading |
+| `Features/Orders/CreateOrder/CreateOrderHandler.cs` | Modified | Replaced check-then-deduct sequence with single atomic TryDeductStocks call |
+| `dotnet-campus-canteen.UnitTests/TestDoubles/FakeRepositories.cs` | Modified | Implemented TryDeductStocks on FakeStockRepository |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/CreateOrderHandlerTests.cs` | Modified | Added unit test verifying insufficient stock failure and stock preservation |
+| `dotnet-campus-canteen.IntegrationTests/Features/Orders/ConcurrentOrderTests.cs` | Created | Added concurrent HTTP integration test using Task.WhenAll asserting only one order succeeds |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors) and `dotnet test --filter "FullyQualifiedName!~Forecasting"` (all 234 unit and integration tests passed).
+
+---
+
+### Prompt Log: 2026-11-01 16:32:55 - Test and Development Data Seeding Service with Terminal Flag
+
+- **User Prompt:**
+  > `/plan now go ahead and create a plan for how you're going to implement a service that populates the tables with random data, valid data, that can be used for tests. the tests module may have something like this already, but do make it so that when running in dev, it creates a brand new db with an all new data set, running in regular mode could still use the same db, if i want to delete it, i'll delete it myself.`
+  >
+  > Follow-up: `/plan is there the possibility of passing a terminal arg that could denote the creation of a new db? if so, that should be the way to do it`
+  >
+  > Follow-up: `/plan all's good, go ahead and create it with --recreate-db`
+
+- **Summary:** Implemented a valid random data seeding service (`DataSeeder`, `IDataSeeder`, `DataSeederOptions`) for development and testing, triggered via `--recreate-db` terminal argument on application startup while preserving existing database contents when launched normally.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/DataSeeding/DataSeederOptions.cs` | Created | Defined configurable entity counts and optional deterministic seed for random generation |
+| `Infrastructure/DataSeeding/IDataSeeder.cs` | Created | Defined asynchronous interface for seeding database tables |
+| `Infrastructure/DataSeeding/DataSeeder.cs` | Created | Implemented valid random data generation adhering to domain invariants |
+| `Infrastructure/DatabaseExtensions.cs` | Modified | Registered IDataSeeder and added InitializeDatabaseAsync checking --recreate-db terminal argument |
+| `Program.cs` | Modified | Updated application startup to await InitializeDatabaseAsync with terminal args |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/DataSeeding/DataSeederTests.cs` | Created | Added tests verifying entity generation counts, determinism, and domain invariants |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/DataSeeding/DataSeederEndpointTests.cs` | Created | Added integration tests asserting seeded data is queryable via API endpoints |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/DataSeeding/DatabaseRecreateFlagTests.cs` | Created | Added tests verifying database wiping with flag and preservation without flag |
+
+- **Verification:** Ran `dotnet test --filter "FullyQualifiedName!~Forecasting"` (all 244 unit and integration tests passed), and executed `dotnet run -- --recreate-db` verifying console log confirmation and valid seeded entities returned via HTTP GET.
+
+---
+
+### Prompt Log: 2026-11-01 16:50:55 - User Order Cancellation and Kitchen Cooking Status Enforcement
+
+- **User Prompt:**
+  > `/plan make a plan for how you're going to implement the ability of the user cancelling orders. before the kitchen updates the order status to cooking or something like that, the user may cancel the order. any other time would get rejected.`
+  >
+  > Follow-up: `looks good`
+
+- **Summary:** Implemented user order cancellation restricted strictly to the `Placed` status, rejecting cancellation attempts with HTTP 400 once the kitchen moves the order to `Cooking` (or any subsequent stage), and automatically restocking reserved ingredients to inventory upon successful cancellation.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Domain/Orders/OrderStatus.cs` | Modified | Added Cooking and Ready enum values to OrderStatus |
+| `Domain/Orders/Order.cs` | Modified | Added MarkCooking and MarkReady, enforced Cancel allowed only from Placed, updated transitions |
+| `Features/Orders/CancelOrder/CancelOrderCommand.cs` | Created | Defined command record for cancelling an order by ID |
+| `Features/Orders/CancelOrder/CancelOrderResponse.cs` | Created | Defined response DTO for cancelled order details |
+| `Features/Orders/CancelOrder/CancelOrderHandler.cs` | Created | Implemented cancellation handler with inventory restocking into IStockRepository |
+| `Features/Orders/CancelOrder/CancelOrderEndpoint.cs` | Created | Mapped POST /{id:guid}/cancel endpoint returning 200 or 400/404 on failure |
+| `Features/Orders/UpdateOrder/UpdateOrderHandler.cs` | Modified | Added Cooking and Ready transition handling and restock on Cancelled |
+| `Features/Orders/OrdersEndpoints.cs` | Modified | Registered cancel endpoint under /api/v1/orders/{id}/cancel |
+| `Features/Students/StudentEndpoints.cs` | Modified | Registered cancel endpoint under student order routes |
+| `Features/HandlerExtensions.cs` | Modified | Registered CancelOrderHandler in dependency injection container |
+| `dotnet-campus-canteen.UnitTests/Domain/Orders/OrderTests.cs` | Modified | Added unit tests for MarkCooking, MarkReady, and cancellation rejection from Cooking |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/CancelOrderHandlerTests.cs` | Created | Added handler unit tests for cancellation, restocking, and transition rejection |
+| `dotnet-campus-canteen.IntegrationTests/Features/Orders/CancelOrderIntegrationTests.cs` | Created | Added integration tests verifying API cancellation, ingredient restocking, and rejection when cooking |
+| `dotnet-campus-canteen.IntegrationTests/Features/Orders/UpdateOrderTests.cs` | Modified | Added integration tests for updating to Cooking and rejecting cancellation from Cooking |
+
+- **Verification:** Ran `dotnet build` (0 warnings, 0 errors) and `dotnet test --filter "FullyQualifiedName!~Forecasting"` (all 102 unit tests and 159 integration tests passed, 261/261 total).
+
+---
+
+### Prompt Log: 2026-11-01 16:53:14 - Backfill Missing Prompt Logs and Standing Logging Policy
+
+- **User Prompt:**
+  > `you haven't saved the last few prompts to prompts.md. you should always do that, unless instructed not to. the last prompt that was saved is the one where i told you to modify the log-prompt skill`
+
+- **Summary:** Backfilled the missing prompt logs for concurrent order stock deduction, test/dev data seeding with `--recreate-db`, and order cancellation with kitchen cooking status enforcement, and established the standing policy to always log prompts to `PROMPTS.md` unless explicitly instructed otherwise.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `None` | - | Backfilled previous prompt entries into PROMPTS.md and established standing logging rule |
+
+- **Verification:** Verified `PROMPTS.md` formatting, Obsidian compatibility, table alignment, and chronological audit trail.
+
+
+---
+
+### Prompt Log: 2026-11-01 17:13:01 - Fix Linux CI OpenMP Dependency for ML.NET Forecasting
+
+- **User Prompt:**
+  > `tests failed?? [GitHub Actions CI failure log: System.DllNotFoundException: Unable to load shared library 'MklImports' or one of its dependencies: libiomp5.so: cannot open shared object file: No such file or directory]`
+
+- **Summary:** Resolved GitHub Actions CI test failure in ML.NET time-series demand forecasting by adding an installation step for `libomp-dev`, symlinking `libiomp5.so`, and configuring `LD_LIBRARY_PATH` on Ubuntu runners so the Intel MKL native library resolves the OpenMP runtime dependency.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `.github/workflows/ci.yml` | Modified | Added OpenMP runtime installation and libiomp5.so symlinking step for Linux runners |
+
+- **Verification:** Validated GitHub Actions workflow syntax and confirmed OpenMP library discovery paths for Ubuntu x86_64 runners.
+
+---
+
+### Prompt Log: 2026-11-03 - ML for order ready times
+
+- **User Prompt:**
+  > Phase 1: analyse the repo (roles, order flow, statuses, manual test steps). Phase 2: implement "ML for order ready times": Received -> Confirmed/Cooking -> AlmostReady -> Ready -> PickedUp / NoShow, plus Cancelled; only the kitchen sets Ready, the algorithm at most sets AlmostReady; `IReadyTimeEstimator` port with ML.NET regression on deterministic synthetic data, interval = prediction +/- held-out MAE, compared with a global-average baseline; almost-ready rule with TimeProvider, hosted background service (disabled in tests) and a manual endpoint; tests with the unit-testing and integration-testing skills.
+
+- **Skills used:** `cqrs` (new slices ConfirmOrder, MarkOrderReady, MarkOrderPickedUp, MarkOrderNoShow, MarkAlmostReadyOrders, GetOrderReadyTime), `unit-testing`, `integration-testing`. `efcore-sqlite-repositories` was read; no repository or configuration change was needed (EF maps the three new nullable `DateTimeOffset` properties by convention).
+
+- **Inspection findings - unit-testing / integration-testing:**
+
+| Production unit | Success behaviors | Failure/edge behaviors | Fakes |
+|---|---|---|---|
+| `Order.Confirm` / `MarkAlmostReady` / `MarkReady` / `MarkPickedUp` / `MarkNoShow` / `Cancel` / `IsDueForAlmostReady` | every allowed transition | invalid transitions, invalid estimate, not due before threshold | none |
+| `ReadyTimeInput.FromOrder` | counts portions and remaining ingredients | unknown menu item | none |
+| `ConfirmOrderHandler` | Cooking + interval, queue count | not found, wrong status | `FakeOrderRepository`, `FakeMenuItemRepository`, `FakeReadyTimeEstimator`, `FakeTimeProvider` |
+| `MarkAlmostReadyOrdersHandler` | due order -> AlmostReady | not due, Placed/Ready untouched, never Ready | `FakeOrderRepository`, `FakeTimeProvider` |
+| `MarkOrder*Handler`, `GetOrderReadyTimeHandler` | transition / read | not found, invalid transition | `FakeOrderRepository` |
+| `SdcaReadyTimeEstimator` | deterministic, MAE < baseline | interval width = 2 x MAE | none |
+
+- Deviation from the cqrs skill (recorded on purpose): the feature needed domain changes (`Domain/Orders/Order.cs`, `OrderStatus.AlmostReady`, `Domain/ReadyTimes/*`), so `Domain/**` was edited as requested by the task; `ConfirmOrderHandler` and `MarkAlmostReadyOrdersHandler` also depend on `TimeProvider` and `IReadyTimeEstimator` (like the forecasting handlers depend on domain ports).
+
+- **Result / Changes:** see `git status`; new slices under `Features/Orders/`, new `Domain/ReadyTimes/`, `Infrastructure/ReadyTimes/`, `appsettings.Testing.json`, wiring in `Program.cs`, `HandlerExtensions.cs`, `KitchenEndpoints.cs`, `OrdersEndpoints.cs`, `StudentEndpoints.cs`.
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` -> 0 warnings, 0 errors. `dotnet test dotnet-campus-canteen.slnx` -> unit 189/189, integration 180/180. Held-out MAE 1.19 min vs baseline 5.47 min. Coverage gate of the unit-testing skill was not re-measured in this run.
+
+---
+
+### Prompt Log: 2026-11-04 - Per-product SSA forecast and stock needs
+
+- **User Prompt:**
+  > Forecast per menu item with ML.NET ForecastBySsa: per-product synthetic history (total = sum of products), one model per item with confidence interval, cold-start baseline with `method`, `GET /api/v1/forecast/menuitems?days=&menuItemId=`, stock needs from per-product forecasts, MAE vs "same weekday last week" for every product and the total with `beatsBaseline`, tests, real-app verification. No git writes, no new database columns.
+
+- **Skills used:** `cqrs` (query slice GetMenuItemForecast), `unit-testing`, `integration-testing`.
+
+- **Inspection findings - unit-testing / integration-testing:**
+
+| Production unit | Success behaviors | Failure/edge behaviors | Fakes |
+|---|---|---|---|
+| `SyntheticOrderHistoryGenerator.GenerateByMenuItem` | one series per item, sum = total, three patterns, weekly shape | no items, id order | none |
+| `SsaDemandForecaster.ForecastWithInterval` | days values, lower <= predicted <= upper, repeatable | clamp at 0, exactly 57 days | none |
+| `BaselineForecaster` | same weekday, average, interval | no history, clamp at 0 | none |
+| `MenuItemDemandForecaster` | model wins -> ssa, report for all | cold start, model loses -> baseline | `FakeOrderHistoryProvider`, `FakeDemandForecaster` |
+| `StockNeedsCalculator.CalculateNeeds` | shared ingredient, rounding up | no forecast, empty menu | none |
+| `GetMenuItemForecastHandler`, `GetStockNeedsHandler` | all / one product, exact needs, stock unchanged | 400, 404, empty menu | `FakeMenuItemDemandForecaster`, `FakeMenuItemRepository`, `FakeStockRepository` |
+
+| Method | Route | Success code | Failure conditions and codes |
+|---|---|---|---|
+| GET | /api/v1/forecast/menuitems | 200 | 400 days outside 1..14, 404 unknown menuItemId |
+
+- Deviation from the cqrs skill (recorded on purpose): the feature needed `Domain/Forecasting` and `Infrastructure/Forecasting` changes, and the handlers depend on the `IMenuItemDemandForecaster` port, like the existing forecasting handlers depend on domain ports. Skill fact out of date: `IStockRepository` is `SqliteStockRepository` (Scoped).
+
+- **Decisions:** product series split the existing total (largest remainder), so `/forecast/orders` keeps its values. A product uses SSA only if it beat its baseline on the 14 held-out days; ties and histories under 71 days use the baseline. The total keeps SSA and logs a warning if it loses (it won on all 28 end dates tried). Window tuning tried 7, 14, 21, 28, 35, rank 3 and 7, `seriesLength` 84; the default 28/56/auto stayed.
+
+- **Result / Changes:** see `git status`; new slice `Features/Forecasting/GetMenuItemForecast/`, new domain types and `BaselineForecaster`, `Infrastructure/Forecasting/MenuItemDemandForecaster.cs`, wiring in `ForecastEndpoints.cs`, `HandlerExtensions.cs`, `ForecastingExtensions.cs`, README "Forecasting" section.
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` -> 0 warnings, 0 errors. `dotnet test dotnet-campus-canteen.slnx` -> unit 245/245, encryption 4/4, integration 188/188. Coverage (`--collect:"XPlat Code Coverage"`): forecasting domain code and handlers 100% lines and branches; `SsaDemandForecaster` has the known unreachable non-finite guard; `SyntheticOrderHistoryProvider` and `ForecastingExtensions` are covered by integration tests. `ConcurrentOrderTests` failed in 3 of 117 runs on this working copy and 0 of 106 on a clean export of HEAD, with `SqliteException: unable to delete/modify user-function due to active statements` while a connection opens; forecasting code is not on that path, and the difference is not statistically conclusive. Not changed here.

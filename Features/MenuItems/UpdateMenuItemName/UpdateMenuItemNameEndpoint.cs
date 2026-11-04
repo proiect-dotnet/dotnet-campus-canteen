@@ -1,4 +1,4 @@
-using dotnet_campus_canteen.Domain.MenuItems;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemName;
@@ -10,33 +10,19 @@ public class UpdateMenuItemNameEndpoint
     group.MapPatch("/{id:guid}/name", Handle);
   }
 
-  private static Results<Ok<UpdateMenuItemNameResponse>, NotFound, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<UpdateMenuItemNameResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
       UpdateMenuItemNameRequest request,
-      IMenuItemRepository repo,
-      ILogger<UpdateMenuItemNameEndpoint> logger
+      ICommandHandler<UpdateMenuItemNameCommand, UpdateMenuItemNameResponse> handler
       )
   {
-    logger.LogInformation("Updating Name for MenuItem with ID {Id}", id);
-    var item = repo.GetById(id);
-    if (item is null)
+    var command = new UpdateMenuItemNameCommand(id, request.Name);
+    var result = await handler.HandleAsync(command);
+    if (result.IsFailure)
     {
-      logger.LogWarning("MenuItem with ID {Id} not found", id);
-      return TypedResults.NotFound();
+      return result.Error!.ToHttpResult<Ok<UpdateMenuItemNameResponse>>();
     }
 
-    try
-    {
-      item.SetName(request.Name);
-      repo.Update(item);
-      logger.LogInformation("Successfully updated Name for MenuItem with ID {Id}", id);
-      var response = new UpdateMenuItemNameResponse(item.Id, item.Name);
-      return TypedResults.Ok(response);
-    }
-    catch (Exception ex)
-    {
-      logger.LogWarning("Failed to update Name for MenuItem with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(ex.Message);
-    }
+    return TypedResults.Ok(result.Value);
   }
 }

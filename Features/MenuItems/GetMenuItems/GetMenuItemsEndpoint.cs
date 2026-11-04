@@ -1,4 +1,4 @@
-using dotnet_campus_canteen.Domain.MenuItems;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.MenuItems.GetMenuItems;
@@ -10,14 +10,17 @@ public class GetMenuItemsEndpoint
     group.MapGet("/", Handle);
   }
 
-  private static Ok<List<GetMenuItemsResponse>> Handle(
-      IMenuItemRepository repo,
-      ILogger<GetMenuItemsEndpoint> logger
+  private static async Task<Results<Ok<IReadOnlyList<GetMenuItemsResponse>>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
+      bool? onlyAvailable,
+      IQueryHandler<GetMenuItemsQuery, IReadOnlyList<GetMenuItemsResponse>> handler
       )
   {
-    logger.LogInformation("Fetching all MenuItems");
-    var items = repo.GetAll();
-    var response = items.Select(i => new GetMenuItemsResponse(i.Id, i.Price.Value, i.Price.Currency, i.Name, i.ImgUrl)).ToList();
-    return TypedResults.Ok(response);
+    var result = await handler.HandleAsync(new GetMenuItemsQuery(onlyAvailable));
+    if (result.IsFailure)
+    {
+      return result.Error!.ToHttpResult<Ok<IReadOnlyList<GetMenuItemsResponse>>>();
+    }
+
+    return TypedResults.Ok(result.Value);
   }
 }

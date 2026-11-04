@@ -1,0 +1,81 @@
+using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.DailyMenus.CreateDailyMenu;
+using dotnet_campus_canteen.Features.DailyMenus.DeleteDailyMenu;
+using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuById;
+using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenus;
+using dotnet_campus_canteen.Features.DailyMenus.UpdateDailyMenu;
+using dotnet_campus_canteen.Features.Forecasting.GetMenuItemForecast;
+using dotnet_campus_canteen.Features.Forecasting.GetOrderForecast;
+using dotnet_campus_canteen.Features.Forecasting.GetStockNeeds;
+using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
+using dotnet_campus_canteen.Features.MenuItems.DeleteMenuItem;
+using dotnet_campus_canteen.Features.MenuItems.GetMenuItemById;
+using dotnet_campus_canteen.Features.MenuItems.GetMenuItems;
+using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItem;
+using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemImgUrl;
+using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemName;
+using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemPrice;
+using dotnet_campus_canteen.Features.Orders.CancelOrder;
+using dotnet_campus_canteen.Features.Orders.ConfirmOrder;
+using dotnet_campus_canteen.Features.Orders.CreateOrder;
+using dotnet_campus_canteen.Features.Orders.GetOrderReadyTime;
+using dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
+using dotnet_campus_canteen.Features.Orders.MarkOrderNoShow;
+using dotnet_campus_canteen.Features.Orders.MarkOrderPickedUp;
+using dotnet_campus_canteen.Features.Orders.MarkOrderReady;
+using dotnet_campus_canteen.Features.Orders.RemoveIngredientFromOrder;
+using dotnet_campus_canteen.Features.Orders.UpdateOrder;
+using dotnet_campus_canteen.Features.Stocks.GetStocks;
+using dotnet_campus_canteen.Features.Stocks.UpdateStockCount;
+using dotnet_campus_canteen.Features.Students.DeleteStudent;
+
+namespace dotnet_campus_canteen.Features;
+
+public static class HandlerExtensions
+{
+  public static IServiceCollection AddFeatureHandlers(this IServiceCollection services)
+  {
+    // MenuItems
+    services.AddScoped<ICommandHandler<CreateMenuItemCommand, CreateMenuItemResponse>, CreateMenuItemHandler>();
+    services.AddScoped<IQueryHandler<GetMenuItemByIdQuery, GetMenuItemByIdResponse>, GetMenuItemByIdHandler>();
+    services.AddScoped<IQueryHandler<GetMenuItemsQuery, IReadOnlyList<GetMenuItemsResponse>>, GetMenuItemsHandler>();
+    services.AddScoped<ICommandHandler<UpdateMenuItemCommand, UpdateMenuItemResponse>, UpdateMenuItemHandler>();
+    services.AddScoped<ICommandHandler<DeleteMenuItemCommand>, DeleteMenuItemHandler>();
+    services.AddScoped<ICommandHandler<UpdateMenuItemPriceCommand, UpdateMenuItemPriceResponse>, UpdateMenuItemPriceHandler>();
+    services.AddScoped<ICommandHandler<UpdateMenuItemNameCommand, UpdateMenuItemNameResponse>, UpdateMenuItemNameHandler>();
+    services.AddScoped<ICommandHandler<UpdateMenuItemImgUrlCommand, UpdateMenuItemImgUrlResponse>, UpdateMenuItemImgUrlHandler>();
+
+    // DailyMenus
+    services.AddScoped<ICommandHandler<CreateDailyMenuCommand, CreateDailyMenuResponse>, CreateDailyMenuHandler>();
+    services.AddScoped<IQueryHandler<GetDailyMenuByIdQuery, GetDailyMenuByIdResponse>, GetDailyMenuByIdHandler>();
+    services.AddScoped<IQueryHandler<GetDailyMenusQuery, IReadOnlyList<GetDailyMenusResponse>>, GetDailyMenusHandler>();
+    services.AddScoped<ICommandHandler<UpdateDailyMenuCommand, UpdateDailyMenuResponse>, UpdateDailyMenuHandler>();
+    services.AddScoped<ICommandHandler<DeleteDailyMenuCommand>, DeleteDailyMenuHandler>();
+
+    // Orders
+    services.AddScoped<ICommandHandler<CreateOrderCommand, CreateOrderResponse>, CreateOrderHandler>();
+    services.AddScoped<ICommandHandler<UpdateOrderCommand, UpdateOrderResponse>, UpdateOrderHandler>();
+    services.AddScoped<ICommandHandler<CancelOrderCommand, CancelOrderResponse>, CancelOrderHandler>();
+    services.AddScoped<ICommandHandler<RemoveIngredientFromOrderCommand, RemoveIngredientFromOrderResponse>, RemoveIngredientFromOrderHandler>();
+    services.AddScoped<ICommandHandler<ConfirmOrderCommand, ConfirmOrderResponse>, ConfirmOrderHandler>();
+    services.AddScoped<ICommandHandler<MarkOrderReadyCommand, MarkOrderReadyResponse>, MarkOrderReadyHandler>();
+    services.AddScoped<ICommandHandler<MarkOrderPickedUpCommand, MarkOrderPickedUpResponse>, MarkOrderPickedUpHandler>();
+    services.AddScoped<ICommandHandler<MarkOrderNoShowCommand, MarkOrderNoShowResponse>, MarkOrderNoShowHandler>();
+    services.AddScoped<ICommandHandler<MarkAlmostReadyOrdersCommand, MarkAlmostReadyOrdersResponse>, MarkAlmostReadyOrdersHandler>();
+    services.AddScoped<IQueryHandler<GetOrderReadyTimeQuery, GetOrderReadyTimeResponse>, GetOrderReadyTimeHandler>();
+
+    // Stocks
+    services.AddScoped<ICommandHandler<UpdateStockCountCommand, UpdateStockCountResponse>, UpdateStockCountHandler>();
+    services.AddScoped<IQueryHandler<GetStocksQuery, IReadOnlyList<StockDto>>, GetStocksHandler>();
+
+    // Students
+    services.AddScoped<ICommandHandler<DeleteStudentCommand>, DeleteStudentHandler>();
+
+    // Forecasting
+    services.AddScoped<IQueryHandler<GetOrderForecastQuery, IReadOnlyList<GetOrderForecastResponse>>, GetOrderForecastHandler>();
+    services.AddScoped<IQueryHandler<GetMenuItemForecastQuery, IReadOnlyList<GetMenuItemForecastResponse>>, GetMenuItemForecastHandler>();
+    services.AddScoped<IQueryHandler<GetStockNeedsQuery, GetStockNeedsResponse>, GetStockNeedsHandler>();
+
+    return services;
+  }
+}

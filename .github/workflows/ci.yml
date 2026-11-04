@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
+  workflow_dispatch: 
 
 jobs:
   build:
@@ -16,24 +16,23 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Install OpenMP for ML.NET MKL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libomp-dev
+          LIBOMP=$(find /usr/lib -name "libomp.so*" 2>/dev/null | head -n 1)
+          if [ -n "$LIBOMP" ]; then
+            sudo ln -sf "$LIBOMP" /usr/lib/x86_64-linux-gnu/libiomp5.so || true
+            sudo ln -sf "$LIBOMP" /usr/lib/libiomp5.so || true
+          fi
+          sudo ldconfig
+          echo "LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH" >> $GITHUB_ENV
+
       - name: Restore
         run: dotnet restore
 
       - name: Build
         run: dotnet build --no-restore -c Release
 
-  test:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Restore
-        run: dotnet restore
-
       - name: Test
-        run: dotnet test --no-restore -c Release
+        run: dotnet test --no-build -c Release

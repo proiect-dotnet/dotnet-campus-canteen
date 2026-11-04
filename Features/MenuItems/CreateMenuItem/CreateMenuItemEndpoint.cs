@@ -1,4 +1,4 @@
-using dotnet_campus_canteen.Domain.MenuItems;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
@@ -10,27 +10,18 @@ public class CreateMenuItemEndpoint
     group.MapPost("/", Handle);
   }
 
-  private static Results<Created<CreateMenuItemResponse>, BadRequest<string>> Handle(
+  private static async Task<Results<Created<CreateMenuItemResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       CreateMenuItemRequest request,
-      IMenuItemRepository repo,
-      ILogger<CreateMenuItemEndpoint> logger
+      ICommandHandler<CreateMenuItemCommand, CreateMenuItemResponse> handler
       )
   {
-    try
+    var command = new CreateMenuItemCommand(request.Price, request.Currency, request.Name, request.ImgUrl, request.Description, request.Ingredients, request.IngredientCounts);
+    var result = await handler.HandleAsync(command);
+    if (result.IsFailure)
     {
-      logger.LogInformation("Creating new MenuItem with Name: {ItemName} and Price: {Price} {Currency}", request.Name, request.Price, request.Currency);
-      var newId = Guid.NewGuid();
-      var price = new Price(request.Price, request.Currency);
-      var menuItem = new MenuItem(newId, price, request.Name, request.ImgUrl);
-      repo.Add(menuItem);
-      logger.LogInformation("Successfully created MenuItem with ID {Id} and Name {Name}", menuItem.Id, menuItem.Name);
-      var response = new CreateMenuItemResponse(newId);
-      return TypedResults.Created($"/api/v1/menuitem/{newId}", response);
+      return result.Error!.ToHttpResult<Created<CreateMenuItemResponse>>();
     }
-    catch (Exception ex)
-    {
-      logger.LogWarning("Failed to create MenuItem with Name {name} due to validation error", request.Name);
-      return TypedResults.BadRequest(ex.Message);
-    }
+
+    return TypedResults.Created($"/api/v1/menuitem/{result.Value.Id}", result.Value);
   }
 }

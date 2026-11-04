@@ -1,4 +1,4 @@
-using dotnet_campus_canteen.Domain.MenuItems;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.MenuItems.GetMenuItemById;
@@ -10,21 +10,17 @@ public class GetMenuItemByIdEndpoint
     group.MapGet("/{id:guid}", Handle);
   }
 
-  private static Results<Ok<GetMenuItemByIdResponse>, NotFound> Handle(
+  private static async Task<Results<Ok<GetMenuItemByIdResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      IMenuItemRepository repo,
-      ILogger<GetMenuItemByIdEndpoint> logger
+      IQueryHandler<GetMenuItemByIdQuery, GetMenuItemByIdResponse> handler
       )
   {
-    logger.LogInformation("Fetching MenuItem with ID {Id}", id);
-    var item = repo.GetById(id);
-    if (item is null)
+    var result = await handler.HandleAsync(new GetMenuItemByIdQuery(id));
+    if (result.IsFailure)
     {
-      logger.LogWarning("MenuItem with ID {Id} not found", id);
-      return TypedResults.NotFound();
+      return result.Error!.ToHttpResult<Ok<GetMenuItemByIdResponse>>();
     }
 
-    var response = new GetMenuItemByIdResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl);
-    return TypedResults.Ok(response);
+    return TypedResults.Ok(result.Value);
   }
 }

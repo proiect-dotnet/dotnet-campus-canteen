@@ -1,5 +1,4 @@
-using dotnet_campus_canteen.Domain.MenuItems;
-using dotnet_campus_canteen.Infrastructure;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.MenuItems.DeleteMenuItem;
@@ -11,33 +10,17 @@ public class DeleteMenuItemEndpoint
     group.MapDelete("/{id:guid}", Handle);
   }
 
-  private static Results<NoContent, NotFound> Handle(
+  private static async Task<Results<NoContent, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      IMenuItemRepository menuItemRepo,
-      IDailyMenuRepository dailyMenuRepo,
-      ILogger<DeleteMenuItemEndpoint> logger
+      ICommandHandler<DeleteMenuItemCommand> handler
       )
   {
-    logger.LogInformation("Deleting MenuItem with ID {Id}", id);
-    var deleted = menuItemRepo.Delete(id);
-    if (!deleted)
+    var result = await handler.HandleAsync(new DeleteMenuItemCommand(id));
+    if (result.IsFailure)
     {
-      logger.LogWarning("MenuItem with ID {Id} not found", id);
-      return TypedResults.NotFound();
+      return result.Error!.ToHttpResult<NoContent>();
     }
 
-    // Cascade: remove this menu item from all daily menus that reference it
-    var dailyMenus = dailyMenuRepo.GetAll();
-    foreach (var dailyMenu in dailyMenus)
-    {
-      if (dailyMenu.RemoveMenuItem(id))
-      {
-        dailyMenuRepo.Update(dailyMenu);
-        logger.LogInformation("Removed deleted MenuItem {MenuItemId} from DailyMenu {DailyMenuId}", id, dailyMenu.Id);
-      }
-    }
-
-    logger.LogInformation("Successfully deleted MenuItem with ID {Id}", id);
     return TypedResults.NoContent();
   }
 }

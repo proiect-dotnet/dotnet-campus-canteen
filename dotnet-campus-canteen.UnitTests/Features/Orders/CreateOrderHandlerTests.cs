@@ -1,0 +1,201 @@
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using dotnet_campus_canteen.Domain.Ingredients;
+using dotnet_campus_canteen.Domain.MenuItems;
+using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Domain.Students;
+using dotnet_campus_canteen.Features.Orders;
+using dotnet_campus_canteen.Features.Orders.CreateOrder;
+using dotnet_campus_canteen.Tests.TestDoubles;
+
+namespace dotnet_campus_canteen.Tests.Features.Orders;
+
+public sealed class CreateOrderHandlerTests
+{
+    private readonly FakeOrderRepository _orderRepo = new();
+    private readonly FakeStudentRepository _studentRepo = new();
+    private readonly FakeMenuItemRepository _menuItemRepo = new();
+    private readonly FakeStockRepository _stockRepo = new();
+
+    private CreateOrderHandler CreateHandler(int? maxCapacity = null)
+    {
+        IOptions<PickupWindowOptions>? options = maxCapacity.HasValue
+            ? Options.Create(new PickupWindowOptions { MaxOrdersPerWindow = maxCapacity.Value })
+            : null;
+
+        return new CreateOrderHandler(
+            _orderRepo,
+            _studentRepo,
+            _menuItemRepo,
+            _stockRepo,
+            NullLogger<CreateOrderHandler>.Instance,
+            options);
+    }
+
+    private (Student student, MenuItem item) SeedStudentAndMenuItem()
+    {
+        var student = Student.Create(Guid.NewGuid(), "Alice", "Smith", "1234567890").Value;
+        _studentRepo.Students.Add(student);
+
+        var item = MenuItem.Create(Guid.NewGuid(), new Price(10m, Currency.USD), "Burger", "http://img", "Tasty", [Ingredient.BeefPatty]).Value;
+        _menuItemRepo.Items.Add(item);
+        _stockRepo.SetStock(Ingredient.BeefPatty, 100);
+
+        return (student, item);
+    }
+
+    private void SeedOrdersInWindow(PickupWindow window, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            var line = OrderLine.Create(Guid.NewGuid(), Guid.NewGuid(), 1, new Price(5m, Currency.USD)).Value;
+            var order = Order.Create(Guid.NewGuid(), Guid.NewGuid(), window, [line]).Value;
+            _orderRepo.Orders.Add(order);
+        }
+    }
+
+    [Fact]
+    public async Task Given_WindowWith20Orders_When_CreatingOrder_Then_ReturnsPickupWindowCrowdedAndSuggestsClosestAvailableWindow()
+    {
+        // Arrange
+        var (student, item) = SeedStudentAndMenuItem();
+        var handler = CreateHandler();
+
+        var baseTime = DateTime.UtcNow.AddHours(2);
+        var requestedWindow = PickupWindow.Create(baseTime, baseTime.AddMinutes(15)).Value;
+        SeedOrdersInWindow(requestedWindow, 20);
+
+        var command = new CreateOrderCommand(
+            student.Id,
+            new CreateOrderPickupWindowRequest(requestedWindow.Start, requestedWindow.End),
+            null,
+            null,
+            [new CreateOrderLineRequest(item.Id, 1, null)]);
+
+        // Act
+        var result = await handler.HandleAsync(command);
+
+        // Assert
+        result.IsFailure.Should().BeTrue();
+        result.Error!.Code.Should().Be("PickupWindowCrowded");
+        result.Error.Message.Should().Contain("Pickup window is too crowded");
+        result.Error.Message.Should().Contain("Closest available pickup window is");
+
+        var expectedSuggestedStart = requestedWindow.Start.AddMinutes(15);
+        result.Error.Message.Should().Contain(expectedSuggestedStart.ToString("s"));
+    }
+
+    [Fact]
+    public async Task Given_WindowWith20Orders_When_CreatingOrder_Then_DoesNotDeductStock()
+    {
+        // Arrange
+        var (student, item) = SeedStudentAndMenuItem();
+        var handler = CreateHandler();
+
+        var baseTime = DateTime.UtcNow.AddHours(2);
+        var requestedWindow = PickupWindow.Create(baseTime, baseTime.AddMinutes(15)).Value;
+        SeedOrdersInWindow(requestedWindow, 20);
+
+        var initialStock = _stockRepo.GetStock(Ingredient.BeefPatty);
+
+        var command = new CreateOrderCommand(
+            student.Id,
+            new CreateOrderPickupWindowRequest(requestedWindow.Start, requestedWindow.End),
+            null,
+            null,
+            [new CreateOrderLineRequest(item.Id, 1, null)]);
+
+        // Act
+        var result = await handler.HandleAsync(command);
+
+        // Assert
+        result.IsFailure.Should().BeTrue();
+        _stockRepo.GetStock(Ingredient.BeefPatty).Should().Be(initialStock);
+    }
+
+    [Fact]
+    public async Task Given_WindowWithFewerThan20Orders_When_CreatingOrder_Then_SucceedsAndDeductsStock()
+    {
+        // Arrange
+        var (student, item) = SeedStudentAndMenuItem();
+        var handler = CreateHandler();
+
+        var baseTime = DateTime.UtcNow.AddHours(2);
+        var requestedWindow = PickupWindow.Create(baseTime, baseTime.AddMinutes(15)).Value;
+        SeedOrdersInWindow(requestedWindow, 19);
+
+        var initialStock = _stockRepo.GetStock(Ingredient.BeefPatty);
+
+        var command = new CreateOrderCommand(
+            student.Id,
+            new CreateOrderPickupWindowRequest(requestedWindow.Start, requestedWindow.End),
+            null,
+            null,
+            [new CreateOrderLineRequest(item.Id, 2, null)]);
+
+        // Act
+        var result = await handler.HandleAsync(command);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        _stockRepo.GetStock(Ingredient.BeefPatty).Should().Be(initialStock - 2);
+        _orderRepo.Orders.Should().HaveCount(20);
+    }
+
+    [Fact]
+    public async Task Given_CustomCapacityConfigured_When_ReachingCustomLimit_Then_ReturnsPickupWindowCrowded()
+    {
+        // Arrange
+        var (student, item) = SeedStudentAndMenuItem();
+        var handler = CreateHandler(maxCapacity: 15);
+
+        var baseTime = DateTime.UtcNow.AddHours(2);
+        var requestedWindow = PickupWindow.Create(baseTime, baseTime.AddMinutes(15)).Value;
+        SeedOrdersInWindow(requestedWindow, 15);
+
+        var command = new CreateOrderCommand(
+            student.Id,
+            new CreateOrderPickupWindowRequest(requestedWindow.Start, requestedWindow.End),
+            null,
+            null,
+            [new CreateOrderLineRequest(item.Id, 1, null)]);
+
+        // Act
+        var result = await handler.HandleAsync(command);
+
+        // Assert
+        result.IsFailure.Should().BeTrue();
+        result.Error!.Code.Should().Be("PickupWindowCrowded");
+    }
+
+    [Fact]
+    public async Task Given_InsufficientStock_When_CreatingOrder_Then_FailsWithInsufficientStockAndLeavesStockUnchanged()
+    {
+        // Arrange
+        var (student, item) = SeedStudentAndMenuItem();
+        var handler = CreateHandler();
+
+        // Set stock of BeefPatty to 0
+        _stockRepo.SetStock(Ingredient.BeefPatty, 0);
+
+        var baseTime = DateTime.UtcNow.AddHours(2);
+        var requestedWindow = PickupWindow.Create(baseTime, baseTime.AddMinutes(15)).Value;
+
+        var command = new CreateOrderCommand(
+            student.Id,
+            new CreateOrderPickupWindowRequest(requestedWindow.Start, requestedWindow.End),
+            null,
+            null,
+            [new CreateOrderLineRequest(item.Id, 1, null)]);
+
+        // Act
+        var result = await handler.HandleAsync(command);
+
+        // Assert
+        result.IsFailure.Should().BeTrue();
+        result.Error!.Code.Should().Be("InsufficientStock");
+        _stockRepo.GetStock(Ingredient.BeefPatty).Should().Be(0);
+        _orderRepo.Orders.Should().BeEmpty();
+    }
+}

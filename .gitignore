@@ -4,3 +4,11 @@
 
 bin/
 obj/
+coveragereport/
+dotnet-campus-canteen.IntegrationTests/TestResults/
+dotnet-campus-canteen.UnitTests/TestResults/
+
+
+*.db
+*.db-shm
+*.db-wal

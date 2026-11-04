@@ -1,0 +1,231 @@
+using dotnet_campus_canteen.Domain.DailyMenus;
+using dotnet_campus_canteen.Domain.Ingredients;
+using dotnet_campus_canteen.Domain.MenuItems;
+using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Domain.Students;
+using Microsoft.EntityFrameworkCore;
+
+namespace dotnet_campus_canteen.Infrastructure.DataSeeding;
+
+public class DataSeeder : IDataSeeder
+{
+    private static readonly (string Name, string Description, decimal Price, Ingredient[] Ingredients, string Slug)[] CatalogTemplates =
+    [
+        ("Classic Cheeseburger", "Juicy beef patty with melted cheese, lettuce, tomato, and ketchup on a soft bun.", 7.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Ketchup], "cheeseburger"),
+        ("Double Beef Burger", "Two hearty beef patties, double cheese, and mayo on a toasted bun.", 10.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Mayo], "double-beef-burger"),
+        ("Crispy Chicken Burger", "Tender chicken breast with crisp lettuce and creamy mayo on a bun.", 8.25m, [Ingredient.Bun, Ingredient.Chicken, Ingredient.Lettuce, Ingredient.Mayo], "chicken-burger"),
+        ("Campus Club Sandwich", "Layered sandwich with chicken, lettuce, tomato, cheese, and mayo on sliced bread.", 6.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Mayo], "club-sandwich"),
+        ("Bacon & Egg Sandwich", "Hearty fried egg with cheese and ketchup on toasted bread.", 5.25m, [Ingredient.Bread, Ingredient.Egg, Ingredient.Cheese, Ingredient.Ketchup], "egg-sandwich"),
+        ("Grilled Chicken Rice Bowl", "Steamed white rice topped with seasoned chicken breast, egg, and fresh lettuce.", 9.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Lettuce], "chicken-rice-bowl"),
+        ("Canteen Fried Rice", "Wok-fried rice tossed with egg, potato cubes, and ketchup.", 7.00m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Potato, Ingredient.Ketchup], "fried-rice"),
+        ("Loaded French Fries", "Crispy golden potato fries topped with melted cheese, ketchup, and mayo.", 4.50m, [Ingredient.Potato, Ingredient.Cheese, Ingredient.Ketchup, Ingredient.Mayo], "loaded-fries"),
+        ("Classic French Fries", "Golden crispy salted potato fries served with ketchup.", 3.50m, [Ingredient.Potato, Ingredient.Ketchup], "classic-fries"),
+        ("Garden Fresh Salad", "Crisp lettuce, diced tomatoes, shredded cheese, and mayo dressing.", 5.50m, [Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Cheese, Ingredient.Mayo], "garden-salad"),
+        ("Chicken & Tomato Wrap", "Grilled chicken, ripe tomato slices, lettuce, and mayo wrapped in flatbread.", 7.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Tomato, Ingredient.Lettuce, Ingredient.Mayo], "chicken-wrap"),
+        ("Cheesy Potato Wedges", "Seasoned baked potato wedges drizzled with warm melted cheese.", 4.75m, [Ingredient.Potato, Ingredient.Cheese], "potato-wedges"),
+        ("Protein Power Bowl", "Double portion of chicken and eggs over seasoned rice with lettuce.", 11.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Egg, Ingredient.Lettuce], "protein-bowl"),
+        ("Egg & Rice Breakfast", "Steamed rice served with two sunny-side eggs and ketchup.", 5.75m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Egg, Ingredient.Ketchup], "egg-rice")
+    ];
+
+    private static readonly string[] FirstNames =
+    [
+        "Alex", "Jordan", "Taylor", "Morgan", "Sam", "Chris", "Emma", "Liam", "Olivia", "Noah",
+        "Sophia", "Lucas", "Isabella", "Mason", "Mia", "Ethan", "Harper", "Evelyn", "Logan", "Abigail",
+        "Alexander", "Emily", "Daniel", "Chloe", "Benjamin", "Ella", "Henry", "Aria", "Sebastian", "Grace"
+    ];
+
+    private static readonly string[] LastNames =
+    [
+        "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis", "Rodriguez", "Martinez",
+        "Hernandez", "Lopez", "Gonzalez", "Wilson", "Anderson", "Thomas", "Taylor", "Moore", "Jackson", "Martin",
+        "Lee", "Perez", "Thompson", "White", "Harris", "Sanchez", "Clark", "Ramirez", "Lewis", "Robinson"
+    ];
+
+    public async Task SeedAsync(AppDbContext db, DataSeederOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        options ??= new DataSeederOptions();
+        var random = options.Seed.HasValue ? new Random(options.Seed.Value) : new Random();
+
+        // 1. Seed Stocks
+        var existingStocks = await db.Stocks.ToListAsync(cancellationToken);
+        var existingMap = existingStocks.ToDictionary(s => s.Ingredient);
+
+        foreach (Ingredient ing in Enum.GetValues<Ingredient>())
+        {
+            if (existingMap.TryGetValue(ing, out var stock))
+            {
+                stock.Quantity = Math.Max(stock.Quantity, random.Next(250, 600));
+            }
+            else
+            {
+                db.Stocks.Add(new StockItem
+                {
+                    Ingredient = ing,
+                    Quantity = random.Next(250, 600),
+                    Price = Math.Round((decimal)(random.NextDouble() * 5.0 + 1.0), 2)
+                });
+            }
+        }
+
+        // 2. Seed MenuItems
+        var menuItems = new List<MenuItem>();
+        for (int i = 0; i < options.MenuItemCount; i++)
+        {
+            var template = CatalogTemplates[i % CatalogTemplates.Length];
+            var name = i < CatalogTemplates.Length ? template.Name : $"{template.Name} #{i + 1}";
+            var price = new Price(template.Price, Currency.USD);
+            var imgUrl = $"https://images.campus-canteen.local/menu/{template.Slug}.jpg";
+
+            var itemResult = MenuItem.Create(
+                id: Guid.NewGuid(),
+                price: price,
+                name: name,
+                imgUrl: imgUrl,
+                description: template.Description,
+                ingredients: template.Ingredients
+            );
+
+            if (itemResult.IsSuccess)
+            {
+                menuItems.Add(itemResult.Value);
+            }
+        }
+        db.MenuItems.AddRange(menuItems);
+
+        // 3. Seed DailyMenus
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var dailyMenus = new List<DailyMenu>();
+
+        for (int i = 0; i < options.DailyMenuCount; i++)
+        {
+            var menuDate = today.AddDays(i);
+            var dailyMenuResult = DailyMenu.Create(Guid.NewGuid(), menuDate);
+            if (dailyMenuResult.IsFailure) continue;
+
+            var dailyMenu = dailyMenuResult.Value;
+            // Pick a randomized subset of menu items (between 4 and 8, or all if fewer)
+            int itemsToPick = Math.Min(menuItems.Count, Math.Max(1, random.Next(4, 9)));
+            var shuffledItems = menuItems.OrderBy(_ => random.Next()).Take(itemsToPick).ToList();
+
+            foreach (var item in shuffledItems)
+            {
+                dailyMenu.AddMenuItem(item.Id);
+            }
+
+            dailyMenus.Add(dailyMenu);
+        }
+        db.DailyMenus.AddRange(dailyMenus);
+
+        // 4. Seed Students
+        var students = new List<Student>();
+        for (int i = 0; i < options.StudentCount; i++)
+        {
+            var firstName = FirstNames[random.Next(FirstNames.Length)];
+            var lastName = LastNames[random.Next(LastNames.Length)];
+            var phone = $"+1-555-{random.Next(100, 999):D3}-{random.Next(1000, 9999):D4}";
+
+            var studentResult = Student.Create(Guid.NewGuid(), firstName, lastName, phone);
+            if (studentResult.IsSuccess)
+            {
+                students.Add(studentResult.Value);
+            }
+        }
+        db.Students.AddRange(students);
+
+        // 5. Seed Orders
+        var orders = new List<Order>();
+        if (students.Count > 0 && menuItems.Count > 0)
+        {
+            // Available 15-minute pickup slots across the daily menu dates
+            var slots = new List<PickupWindow>();
+            for (int d = 0; d < Math.Max(1, Math.Min(3, options.DailyMenuCount)); d++)
+            {
+                var targetDate = today.AddDays(d);
+                // Canteen lunch (11:00 - 14:00) and dinner (17:00 - 19:00)
+                int[] lunchHours = [11, 12, 13];
+                int[] dinnerHours = [17, 18];
+                int[] minutes = [0, 15, 30, 45];
+
+                foreach (var h in lunchHours.Concat(dinnerHours))
+                {
+                    foreach (var m in minutes)
+                    {
+                        var start = targetDate.ToDateTime(new TimeOnly(h, m), DateTimeKind.Utc);
+                        var windowResult = PickupWindow.Create(start, start.AddMinutes(15));
+                        if (windowResult.IsSuccess)
+                        {
+                            slots.Add(windowResult.Value);
+                        }
+                    }
+                }
+            }
+
+            var slotUsage = new Dictionary<PickupWindow, int>();
+
+            for (int i = 0; i < options.OrderCount; i++)
+            {
+                var student = students[random.Next(students.Count)];
+
+                // Pick an available slot that is not too crowded (max 8 per slot in seed data)
+                var availableSlots = slots.Where(s => !slotUsage.TryGetValue(s, out int count) || count < 8).ToList();
+                if (availableSlots.Count == 0)
+                {
+                    availableSlots = slots;
+                }
+                var selectedSlot = availableSlots[random.Next(availableSlots.Count)];
+                slotUsage[selectedSlot] = slotUsage.GetValueOrDefault(selectedSlot, 0) + 1;
+
+                // Pick 1 to 3 distinct menu items
+                int lineCount = Math.Min(menuItems.Count, random.Next(1, 4));
+                var selectedItems = menuItems.OrderBy(_ => random.Next()).Take(lineCount).ToList();
+
+                var orderLines = new List<OrderLine>();
+                foreach (var item in selectedItems)
+                {
+                    int quantity = random.Next(1, 3);
+                    List<Ingredient>? removed = null;
+                    if (item.Ingredients.Count > 0 && random.Next(100) < 15)
+                    {
+                        var ingList = item.Ingredients.ToList();
+                        removed = [ingList[random.Next(ingList.Count)]];
+                    }
+
+                    var lineResult = OrderLine.Create(Guid.NewGuid(), item.Id, quantity, item.Price, removed);
+                    if (lineResult.IsSuccess)
+                    {
+                        orderLines.Add(lineResult.Value);
+                    }
+                }
+
+                if (orderLines.Count == 0) continue;
+
+                var orderResult = Order.Create(Guid.NewGuid(), student.Id, selectedSlot, orderLines);
+                if (orderResult.IsFailure) continue;
+
+                var order = orderResult.Value;
+                student.AddOrder(order.Id);
+
+                // Distribute status
+                int roll = random.Next(100);
+                if (roll < 20)
+                {
+                    order.MarkPickedUp();
+                }
+                else if (roll < 25)
+                {
+                    order.Cancel();
+                }
+                else if (roll < 30)
+                {
+                    order.MarkNoShow();
+                }
+
+                orders.Add(order);
+            }
+
+            db.Orders.AddRange(orders);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}

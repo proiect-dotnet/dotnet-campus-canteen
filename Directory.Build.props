@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'dotnet-campus-canteen'">
+    <DefaultItemExcludes>$(DefaultItemExcludes);dotnet-campus-canteen.Tests\**;dotnet-campus-canteen.UnitTests\**;dotnet-campus-canteen.IntegrationTests\**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>

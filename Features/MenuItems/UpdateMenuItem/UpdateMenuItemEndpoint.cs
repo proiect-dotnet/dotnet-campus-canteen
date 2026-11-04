@@ -1,4 +1,4 @@
-using dotnet_campus_canteen.Domain.MenuItems;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.MenuItems.UpdateMenuItem;
@@ -10,36 +10,19 @@ public class UpdateMenuItemEndpoint
     group.MapPut("/{id:guid}", Handle);
   }
 
-  private static Results<Ok<UpdateMenuItemResponse>, NotFound, BadRequest<string>> Handle(
+  private static async Task<Results<Ok<UpdateMenuItemResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
       UpdateMenuItemRequest request,
-      IMenuItemRepository repo,
-      ILogger<UpdateMenuItemEndpoint> logger
+      ICommandHandler<UpdateMenuItemCommand, UpdateMenuItemResponse> handler
       )
   {
-    logger.LogInformation("Updating MenuItem with ID {Id}", id);
-    var item = repo.GetById(id);
-    if (item is null)
+    var command = new UpdateMenuItemCommand(id, request.Name, request.Description, request.Price, request.Currency, request.ImgUrl, request.Ingredients, request.IngredientCounts);
+    var result = await handler.HandleAsync(command);
+    if (result.IsFailure)
     {
-      logger.LogWarning("MenuItem with ID {Id} not found", id);
-      return TypedResults.NotFound();
+      return result.Error!.ToHttpResult<Ok<UpdateMenuItemResponse>>();
     }
 
-    try
-    {
-      var price = new Price(request.Price, request.Currency);
-      item.SetPrice(price);
-      item.SetName(request.Name);
-      item.SetImgUrl(request.ImgUrl);
-      repo.Update(item);
-      logger.LogInformation("Successfully updated MenuItem with ID {Id}", id);
-      var response = new UpdateMenuItemResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl);
-      return TypedResults.Ok(response);
-    }
-    catch (Exception ex)
-    {
-      logger.LogWarning("Failed to update MenuItem with ID {Id} due to validation error", id);
-      return TypedResults.BadRequest(ex.Message);
-    }
+    return TypedResults.Ok(result.Value);
   }
 }

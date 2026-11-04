@@ -1,5 +1,3 @@
-# dotnet-campus-canteen
-
 # Campus Canteen
 
 ## Functionalities
@@ -47,3 +45,84 @@
 ## Basic Flow Diagram (Claudiu has been used)
 
 ![Diagram](https://myimgs.org/storage/images/58464/Screenshot2026-10-13220746.png)
+
+
+## Running Tests
+
+Run these commands from the repository root.
+
+```powershell
+# Run unit tests only
+dotnet test .\dotnet-campus-canteen.UnitTests\dotnet-campus-canteen.UnitTests.csproj
+
+# Run integration tests only
+dotnet test .\dotnet-campus-canteen.IntegrationTests\dotnet-campus-canteen.IntegrationTests.csproj
+
+# Run all tests
+dotnet test .\dotnet-campus-canteen.slnx
+
+# Run unit tests with coverage
+dotnet test .\dotnet-campus-canteen.UnitTests\dotnet-campus-canteen.UnitTests.csproj --collect:"XPlat Code Coverage"
+
+# Generate the HTML coverage report
+reportgenerator `
+  -reports:".\dotnet-campus-canteen.UnitTests\TestResults\*\coverage.cobertura.xml;.\dotnet-campus-canteen.IntegrationTests\TestResults\*\coverage.cobertura.xml" `
+  -targetdir:".\coveragereport" `
+  -reporttypes:Html
+```
+
+Open `.\coveragereport\summary.html` to view the coverage report.
+
+## Forecasting
+
+The kitchen can see a demand forecast for the next days and the ingredient stock it will need.
+
+- **Model:** ML.NET Singular Spectrum Analysis (`ForecastBySsa`, package `Microsoft.ML.TimeSeries`) in `Infrastructure/Forecasting/SsaDemandForecaster.cs`, behind the `IDemandForecaster` port in `Domain/Forecasting`. Parameters: `windowSize = 28` (four weekly cycles), `seriesLength = 56`, automatic rank; negative predictions are clamped to 0.
+- **The data is synthetic:** there is no real order history yet, so `SyntheticOrderHistoryGenerator` produces 120 days of daily order counts ending today, with a weekly pattern (weekdays ~100-125, weekend ~20-35), a slight upward trend (+0.15 orders/day) and Gaussian noise from a fixed seed (42). Replace `SyntheticOrderHistoryProvider` with a provider based on real orders once enough exist.
+- **Per-product forecast:** one SSA model per menu item, on that item's own series. The synthetic product series are the daily total split between the products (`GenerateByMenuItem`), so the products always add up to the total. Patterns, in `Id` order: Friday peak, slow upward trend, flat. There is no real per-product history yet.
+- **Confidence interval:** 95% bounds from `ForecastBySsa`, clamped at 0. In a backtest on the synthetic data (14 held-out days, 28 end dates) they contained the real value 91.8% of the time for products and 78.6% for the total, so they are narrower than the nominal 95%.
+- **Evaluation:** trained on all but the last 14 days, then predicting those 14 days. On the reference series (seed 42, history ending 2026-10-31): **SSA MAE 5.93** vs **7.57** for the naive "same weekday last week" baseline. The total runs as a unit test (`SsaDemandForecasterTests`), every product through `IMenuItemDemandForecaster.Evaluate` (`MenuItemDemandForecasterTests`), and all numbers are logged with a `beatsBaseline` flag whenever the models are fitted. Averaged over 28 end dates and 14 products: product MAE 1.13 vs 1.38 baseline, with the model winning 70% of the time.
+- **A product whose model does not beat its baseline uses the baseline** (`method: "baseline"`), and so does a cold start: fewer than 71 days of history, that is 57 for `trainSize > 2 x windowSize` plus 14 held out. The baseline is "same weekday last week", or the product's average with less than a week of history. The winner can change with the end date, because the data ends today.
+- **Stock needs:** one portion of a product uses its ingredient list once. Each ingredient's need is `ceil(sum over products of predicted portions x uses of that ingredient in the product)`, compared with the current stock, which is only read. One warning is logged for every ingredient with a shortage.
+
+```powershell
+# Predicted orders per day (days: 1..14, default 7)
+curl "http://localhost:5119/api/v1/forecast/orders?days=7"
+# -> [{"date":"2026-11-01","predictedOrders":39,"lowerBound":27,"upperBound":51}, ...]
+
+# Predicted portions per menu item (add &menuItemId=<id> for one product; unknown id -> 404)
+curl "http://localhost:5119/api/v1/forecast/menuitems?days=7"
+# -> [{"menuItemId":"...","name":"...","method":"ssa","forecast":[{"date":"2026-11-05","predictedPortions":12,"lowerBound":9,"upperBound":15}, ...]}, ...]
+
+# Ingredient needs vs current stock
+curl "http://localhost:5119/api/v1/forecast/stock-needs?days=7"
+# -> {"days":7,"totalPredictedOrders":777,"menuItemCount":2,
+#     "ingredients":[{"ingredient":"Potato","needed":777,"inStock":100,"shortage":677}, ...]}
+
+# Invalid horizon -> 400 "Forecast horizon must be between 1 and 14 days | Provided Days: 20"
+curl "http://localhost:5119/api/v1/forecast/orders?days=20"
+```
+
+If `stock-needs` (or `/api/v1/stocks`) returns `no such table: Stocks`, your local `campus_canteen.db` was created before the stock table existed. Delete it and restart so it is recreated with the seeded stock.
+
+## Order lifecycle and ready-time estimate (ML)
+
+`Placed` (received) -> `Cooking` (confirmed by the kitchen) -> `AlmostReady` (automatic) -> `Ready` (kitchen only) -> `PickedUp` / `NoShow`, plus `Cancelled`.
+
+| Transition | Who / endpoint |
+|---|---|
+| Placed -> Cooking + estimated interval | kitchen: `POST /api/v1/kitchen/orders/{id}/confirm` |
+| Cooking -> AlmostReady | automatic only: background check every `ReadyTime:BackgroundCheckIntervalSeconds`, or by hand `POST /api/v1/kitchen/orders/almost-ready/check` |
+| Cooking / AlmostReady -> Ready | kitchen: `POST /api/v1/kitchen/orders/{id}/ready` (the automatic rule never sets Ready) |
+| AlmostReady / Ready -> PickedUp | `POST /api/v1/kitchen/orders/{id}/picked-up` (also allowed from Placed/Cooking, as before) |
+| Ready -> NoShow | `POST /api/v1/kitchen/orders/{id}/no-show` (also allowed from Placed/Cooking, as before) |
+| Placed -> Cancelled | student: `POST /api/v1/student/orders/{id}/cancel` (only before the kitchen confirms) |
+| read status + interval | `GET /api/v1/orders/{id}/ready-time` (also under `/student/orders` and `/kitchen/orders`) |
+
+- **Model:** ML.NET SDCA linear regression (`Infrastructure/ReadyTimes/SdcaReadyTimeEstimator.cs`) behind the `IReadyTimeEstimator` port (`Domain/ReadyTimes`). Features: portions, ingredients to prepare, orders already cooking, hour of day (+ rush-hour flag 12:00-13:59). Label: preparation minutes.
+- **The data is synthetic:** no real preparation times exist yet. `SyntheticPreparationTimeGenerator` creates 2000 samples with a fixed seed (42). The last 20% are held out: **model MAE 1.19 min** vs **5.47 min** for the global-average baseline. The interval is `prediction +/- held-out MAE`.
+- **Almost-ready rule:** a `Cooking` order becomes `AlmostReady` when `now >= estimatedReadyFrom - ReadyTime:AlmostReadyThresholdMinutes` (default 3). The background check is disabled in the `Testing` environment (`appsettings.Testing.json`).
+- **No authentication exists:** "kitchen only" means "only mapped under `/kitchen`"; nothing stops a caller from using those routes.
+- Enums are sent and returned as **numbers** in JSON (for example `status` `6` = `AlmostReady`).
+
+This feature added three columns to `Orders` (`ConfirmedAt`, `EstimatedReadyFrom`, `EstimatedReadyTo`). The app does not migrate an existing database file, so an old `campus_canteen.db` fails with `no such column: o.ConfirmedAt`. Delete or rename it (or run with `--recreate-db`).

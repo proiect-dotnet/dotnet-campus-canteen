@@ -1,0 +1,139 @@
+using dotnet_campus_canteen.Domain.Common;
+
+namespace dotnet_campus_canteen.Domain.Students;
+
+public class Student
+{
+  public Guid Id { get; init; }
+
+  public string FirstName { get; private set; } = null!;
+
+  public string LastName { get; private set; } = null!;
+
+  public string PhoneNumber { get; private set; } = null!;
+
+  private readonly List<Guid> _orderHistory = [];
+
+  public IReadOnlyList<Guid> OrderHistory => _orderHistory.AsReadOnly();
+
+  private Student(Guid id, string firstName, string lastName, string phoneNumber)
+  {
+    Id = id;
+    FirstName = firstName;
+    LastName = lastName;
+    PhoneNumber = phoneNumber;
+  }
+
+  public static Result<Student> Create(Guid id, string firstName, string lastName, string phoneNumber)
+  {
+    var fnValidation = ValidateFirstName(firstName);
+    if (fnValidation.IsFailure)
+    {
+      return Result.Failure<Student>(fnValidation.Error!);
+    }
+
+    var lnValidation = ValidateLastName(lastName);
+    if (lnValidation.IsFailure)
+    {
+      return Result.Failure<Student>(lnValidation.Error!);
+    }
+
+    var pnValidation = ValidatePhoneNumber(phoneNumber);
+    if (pnValidation.IsFailure)
+    {
+      return Result.Failure<Student>(pnValidation.Error!);
+    }
+
+    return Result.Success(new Student(id, firstName, lastName, phoneNumber));
+  }
+
+  public Result SetFirstName(string firstName)
+  {
+    var validation = ValidateFirstName(firstName);
+    if (validation.IsFailure)
+    {
+      return validation;
+    }
+
+    FirstName = firstName;
+    return Result.Success();
+  }
+
+  public Result SetLastName(string lastName)
+  {
+    var validation = ValidateLastName(lastName);
+    if (validation.IsFailure)
+    {
+      return validation;
+    }
+
+    LastName = lastName;
+    return Result.Success();
+  }
+
+  public Result SetPhoneNumber(string phoneNumber)
+  {
+    var validation = ValidatePhoneNumber(phoneNumber);
+    if (validation.IsFailure)
+    {
+      return validation;
+    }
+
+    PhoneNumber = phoneNumber;
+    return Result.Success();
+  }
+
+  public static Result ValidateFirstName(string firstName)
+  {
+    if (string.IsNullOrWhiteSpace(firstName))
+    {
+      return Result.Failure(new Error("InvalidStudentName", $"Can't set Student.FirstName to a blank string | Provided FirstName: {firstName}"));
+    }
+
+    return Result.Success();
+  }
+
+  public static Result ValidateLastName(string lastName)
+  {
+    if (string.IsNullOrWhiteSpace(lastName))
+    {
+      return Result.Failure(new Error("InvalidStudentName", $"Can't set Student.LastName to a blank string | Provided LastName: {lastName}"));
+    }
+
+    return Result.Success();
+  }
+
+  public static Result ValidatePhoneNumber(string phoneNumber)
+  {
+    if (string.IsNullOrWhiteSpace(phoneNumber))
+    {
+      return Result.Failure(new Error("InvalidStudentPhoneNumber", $"Can't set Student.PhoneNumber to a blank string | Provided PhoneNumber: {phoneNumber}"));
+    }
+
+    return Result.Success();
+  }
+
+  public bool AddOrder(Guid orderId)
+  {
+    if (_orderHistory.Contains(orderId))
+    {
+      return false;
+    }
+
+    _orderHistory.Add(orderId);
+
+    return true;
+  }
+
+  public bool RemoveOrder(Guid orderId)
+  {
+    if (!_orderHistory.Contains(orderId))
+    {
+      return false;
+    }
+
+    _orderHistory.Remove(orderId);
+
+    return true;
+  }
+}
