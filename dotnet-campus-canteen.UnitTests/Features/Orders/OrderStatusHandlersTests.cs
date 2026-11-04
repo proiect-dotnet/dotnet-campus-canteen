@@ -64,10 +64,11 @@ public sealed class MarkOrderPickedUpHandlerTests
 {
     private readonly FakeOrderRepository _repo = new();
 
-    private MarkOrderPickedUpHandler Handler() => new(_repo, NullLogger<MarkOrderPickedUpHandler>.Instance);
+    private MarkOrderPickedUpHandler Handler(FakeTimeProvider? tp = null) =>
+        new(_repo, NullLogger<MarkOrderPickedUpHandler>.Instance, tp ?? FakeTimeProvider.AfterCutoffForPickup());
 
     [Fact]
-    public async Task Given_AlmostReadyOrder_When_MarkingPickedUp_Then_ReturnsPickedUp()
+    public async Task Given_AlmostReadyOrder_When_MarkingPickedUpAfter10_Then_ReturnsPickedUp()
     {
         // Arrange
         var order = ACookingOrder();
@@ -84,7 +85,23 @@ public sealed class MarkOrderPickedUpHandlerTests
     }
 
     [Fact]
-    public async Task Given_CancelledOrder_When_MarkingPickedUp_Then_ReturnsInvalidTransitionAndStaysCancelled()
+    public async Task Given_AlmostReadyOrder_When_MarkingPickedUpBefore10_Then_ReturnsPickupNotYetAllowed()
+    {
+        // Arrange
+        var order = ACookingOrder();
+        order.MarkAlmostReady();
+        _repo.Orders.Add(order);
+
+        // Act
+        var result = await Handler(FakeTimeProvider.BeforeCutoff()).HandleAsync(new MarkOrderPickedUpCommand(order.Id));
+
+        // Assert
+        result.IsFailure.Should().BeTrue();
+        result.Error!.Code.Should().Be("PickupNotYetAllowed");
+    }
+
+    [Fact]
+    public async Task Given_CancelledOrder_When_MarkingPickedUpAfter10_Then_ReturnsInvalidTransitionAndStaysCancelled()
     {
         // Arrange
         var order = APlacedOrder();
