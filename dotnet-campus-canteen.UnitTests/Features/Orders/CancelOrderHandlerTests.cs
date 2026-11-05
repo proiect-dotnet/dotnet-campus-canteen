@@ -15,20 +15,20 @@ public class CancelOrderHandlerTests
     private readonly FakeOrderRepository _orderRepo = new();
     private readonly FakeMenuItemRepository _menuItemRepo = new();
     private readonly FakeStockRepository _stockRepo = new();
-    private readonly CancelOrderHandler _handler;
 
-    public CancelOrderHandlerTests()
+    private CancelOrderHandler CreateHandler(FakeTimeProvider? tp = null)
     {
-        _handler = new CancelOrderHandler(
+        return new CancelOrderHandler(
             _orderRepo,
             _menuItemRepo,
             _stockRepo,
-            NullLogger<CancelOrderHandler>.Instance
+            NullLogger<CancelOrderHandler>.Instance,
+            tp ?? FakeTimeProvider.BeforeCutoff()
         );
     }
 
     [Fact]
-    public async Task Given_PlacedOrder_When_CancelOrder_Then_CancelsAndRestocksIngredients()
+    public async Task Given_PlacedOrder_When_CancelOrderBefore10_Then_CancelsAndRestocksIngredients()
     {
         // Arrange
         var menuItem = MenuItem.Create(
@@ -49,10 +49,8 @@ public class CancelOrderHandlerTests
         var order = Order.Create(Guid.NewGuid(), Guid.NewGuid(), window, [line]).Value;
         _orderRepo.Orders.Add(order);
 
-        var command = new CancelOrderCommand(order.Id);
-
         // Act
-        var result = await _handler.HandleAsync(command);
+        var result = await CreateHandler().HandleAsync(new CancelOrderCommand(order.Id));
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -66,7 +64,26 @@ public class CancelOrderHandlerTests
     }
 
     [Fact]
-    public async Task Given_CookingOrder_When_CancelOrder_Then_FailsWithInvalidOrderStatusTransitionAndDoesNotRestock()
+    public async Task Given_PlacedOrder_When_CancelOrderAfter10_Then_FailsWithCancellationClosedForToday()
+    {
+        // Arrange
+        var start = DateTime.UtcNow.AddHours(1);
+        var window = PickupWindow.Create(start, start.AddMinutes(15)).Value;
+        var line = OrderLine.Create(Guid.NewGuid(), Guid.NewGuid(), 1, new Price(5m, Currency.USD)).Value;
+        var order = Order.Create(Guid.NewGuid(), Guid.NewGuid(), window, [line]).Value;
+        _orderRepo.Orders.Add(order);
+
+        // Act
+        var result = await CreateHandler(FakeTimeProvider.AfterCutoff()).HandleAsync(new CancelOrderCommand(order.Id));
+
+        // Assert
+        result.IsFailure.Should().BeTrue();
+        result.Error!.Code.Should().Be("CancellationClosedForToday");
+        order.Status.Should().Be(OrderStatus.Placed);
+    }
+
+    [Fact]
+    public async Task Given_CookingOrder_When_CancelOrderBefore10_Then_FailsWithInvalidOrderStatusTransitionAndDoesNotRestock()
     {
         // Arrange
         var menuItem = MenuItem.Create(
@@ -88,10 +105,8 @@ public class CancelOrderHandlerTests
         order.MarkCooking(); // Kitchen began cooking!
         _orderRepo.Orders.Add(order);
 
-        var command = new CancelOrderCommand(order.Id);
-
         // Act
-        var result = await _handler.HandleAsync(command);
+        var result = await CreateHandler().HandleAsync(new CancelOrderCommand(order.Id));
 
         // Assert
         result.IsFailure.Should().BeTrue();
@@ -106,13 +121,13 @@ public class CancelOrderHandlerTests
     }
 
     [Fact]
-    public async Task Given_NonExistentOrder_When_CancelOrder_Then_FailsWithOrderNotFound()
+    public async Task Given_NonExistentOrder_When_CancelOrderBefore10_Then_FailsWithOrderNotFound()
     {
         // Arrange
         var command = new CancelOrderCommand(Guid.NewGuid());
 
         // Act
-        var result = await _handler.HandleAsync(command);
+        var result = await CreateHandler().HandleAsync(command);
 
         // Assert
         result.IsFailure.Should().BeTrue();

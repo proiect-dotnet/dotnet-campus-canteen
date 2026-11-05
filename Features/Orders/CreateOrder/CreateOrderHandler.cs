@@ -17,6 +17,9 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
   private readonly IStockRepository _stockRepo;
   private readonly ILogger<CreateOrderHandler> _logger;
   private readonly int _maxOrdersPerWindow;
+  private readonly TimeProvider _timeProvider;
+
+  public static readonly TimeOnly OrderCutoff = new(10, 0);
 
   public CreateOrderHandler(
       IOrderRepository orderRepo,
@@ -24,6 +27,7 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       IMenuItemRepository menuItemRepo,
       IStockRepository stockRepo,
       ILogger<CreateOrderHandler> logger,
+      TimeProvider timeProvider,
       IOptions<PickupWindowOptions>? options = null)
   {
     _orderRepo = orderRepo;
@@ -31,6 +35,7 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     _menuItemRepo = menuItemRepo;
     _stockRepo = stockRepo;
     _logger = logger;
+    _timeProvider = timeProvider;
     var configuredLimit = options?.Value?.MaxOrdersPerWindow;
     _maxOrdersPerWindow = configuredLimit is >= 15 and <= 25
         ? configuredLimit.Value
@@ -40,6 +45,17 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
   public async Task<Result<CreateOrderResponse>> HandleAsync(CreateOrderCommand command)
   {
     _logger.LogInformation("Creating new Order for Student {StudentId}", command.StudentId);
+
+    // Orders close at 10:00 on the same day
+    var now = _timeProvider.GetLocalNow();
+    if (TimeOnly.FromTimeSpan(now.TimeOfDay) >= OrderCutoff)
+    {
+      var error = new Error(
+        "OrdersClosedForToday",
+        $"Orders close at {OrderCutoff} each day. Current time: {now:HH:mm}");
+      _logger.LogWarning("Cannot place order after {Cutoff}: {Message}", OrderCutoff, error.Message);
+      return Result.Failure<CreateOrderResponse>(error);
+    }
 
     var student = await _studentRepo.GetByIdAsync(command.StudentId);
     if (student is null)

@@ -18,11 +18,14 @@ public sealed class CreateOrderHandlerTests
     private readonly FakeMenuItemRepository _menuItemRepo = new();
     private readonly FakeStockRepository _stockRepo = new();
 
-    private CreateOrderHandler CreateHandler(int? maxCapacity = null)
+    private CreateOrderHandler CreateHandler(int? maxCapacity = null, FakeTimeProvider? tp = null)
     {
         IOptions<PickupWindowOptions>? options = maxCapacity.HasValue
             ? Options.Create(new PickupWindowOptions { MaxOrdersPerWindow = maxCapacity.Value })
             : null;
+
+        // Default to before-cutoff so existing tests are unaffected by time-of-day
+        var timeProvider = tp ?? FakeTimeProvider.BeforeCutoff();
 
         return new CreateOrderHandler(
             _orderRepo,
@@ -30,6 +33,7 @@ public sealed class CreateOrderHandlerTests
             _menuItemRepo,
             _stockRepo,
             NullLogger<CreateOrderHandler>.Instance,
+            timeProvider,
             options);
     }
 
@@ -53,6 +57,50 @@ public sealed class CreateOrderHandlerTests
             var order = Order.Create(Guid.NewGuid(), Guid.NewGuid(), window, [line]).Value;
             _orderRepo.Orders.Add(order);
         }
+    }
+
+    [Fact]
+    public async Task Given_TimeAfter10_When_PlacingOrder_Then_FailsWithOrdersClosedForToday()
+    {
+        // Arrange
+        var (student, item) = SeedStudentAndMenuItem();
+        var handler = CreateHandler(tp: FakeTimeProvider.AfterCutoff());
+
+        var baseTime = DateTime.UtcNow.AddHours(2);
+        var command = new CreateOrderCommand(
+            student.Id,
+            new CreateOrderPickupWindowRequest(baseTime, baseTime.AddMinutes(15)),
+            null, null,
+            [new CreateOrderLineRequest(item.Id, 1, null)]);
+
+        // Act
+        var result = await handler.HandleAsync(command);
+
+        // Assert
+        result.IsFailure.Should().BeTrue();
+        result.Error!.Code.Should().Be("OrdersClosedForToday");
+        _stockRepo.GetStock(Ingredient.BeefPatty).Should().Be(100); // stock unchanged
+    }
+
+    [Fact]
+    public async Task Given_TimeBefore10_When_PlacingOrder_Then_Succeeds()
+    {
+        // Arrange
+        var (student, item) = SeedStudentAndMenuItem();
+        var handler = CreateHandler(tp: FakeTimeProvider.BeforeCutoff());
+
+        var baseTime = DateTime.UtcNow.AddHours(2);
+        var command = new CreateOrderCommand(
+            student.Id,
+            new CreateOrderPickupWindowRequest(baseTime, baseTime.AddMinutes(15)),
+            null, null,
+            [new CreateOrderLineRequest(item.Id, 1, null)]);
+
+        // Act
+        var result = await handler.HandleAsync(command);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
     }
 
     [Fact]

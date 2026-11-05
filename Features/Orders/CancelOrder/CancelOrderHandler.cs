@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Orders.CreateOrder;
 
 namespace dotnet_campus_canteen.Features.Orders.CancelOrder;
 
@@ -12,22 +13,37 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
   private readonly IMenuItemRepository _menuItemRepo;
   private readonly IStockRepository _stockRepo;
   private readonly ILogger<CancelOrderHandler> _logger;
+  private readonly TimeProvider _timeProvider;
 
   public CancelOrderHandler(
       IOrderRepository orderRepo,
       IMenuItemRepository menuItemRepo,
       IStockRepository stockRepo,
-      ILogger<CancelOrderHandler> logger)
+      ILogger<CancelOrderHandler> logger,
+      TimeProvider timeProvider)
   {
     _orderRepo = orderRepo;
     _menuItemRepo = menuItemRepo;
     _stockRepo = stockRepo;
     _logger = logger;
+    _timeProvider = timeProvider;
   }
 
   public async Task<Result<CancelOrderResponse>> HandleAsync(CancelOrderCommand command)
   {
     _logger.LogInformation("Cancelling Order with ID {Id}", command.Id);
+
+    // Cancelling is allowed only until 10:00 on the same day
+    var now = _timeProvider.GetLocalNow();
+    if (TimeOnly.FromTimeSpan(now.TimeOfDay) >= CreateOrderHandler.OrderCutoff)
+    {
+      var error = new Error(
+        "CancellationClosedForToday",
+        $"Order cancellation is only allowed before {CreateOrderHandler.OrderCutoff}. Current time: {now:HH:mm}");
+      _logger.LogWarning("Cannot cancel order after {Cutoff}: {Message}", CreateOrderHandler.OrderCutoff, error.Message);
+      return Result.Failure<CancelOrderResponse>(error);
+    }
+
     var order = await _orderRepo.GetByIdAsync(command.Id);
     if (order is null)
     {

@@ -13,13 +13,15 @@ namespace dotnet_campus_canteen.Tests.Infrastructure;
 /// database. The SqliteConnection is kept open for the factory's lifetime
 /// so that the in-memory database is not destroyed between EF Core calls.
 /// </summary>
-public sealed class CanteenWebApplicationFactory : WebApplicationFactory<Program>, IAsyncDisposable
+public class CanteenWebApplicationFactory : WebApplicationFactory<Program>, IAsyncDisposable
 {
     // One open connection keeps the in-memory database alive for this test.
     private readonly SqliteConnection _keepAliveConnection;
+    private readonly TimeSpan _timeOfDay;
 
-    public CanteenWebApplicationFactory()
+    public CanteenWebApplicationFactory(TimeSpan? timeOfDay = null)
     {
+        _timeOfDay = timeOfDay ?? TimeSpan.FromHours(9);
         var dbName = $"test_{Guid.NewGuid():N}";
         _keepAliveConnection = new SqliteConnection(
             $"DataSource={dbName};Mode=Memory;Cache=Shared");
@@ -43,6 +45,15 @@ public sealed class CanteenWebApplicationFactory : WebApplicationFactory<Program
             // Cache=Shared lets EF Core open new connections to the same DB.
             services.AddDbContext<AppDbContext>(options =>
                 options.UseSqlite(_keepAliveConnection));
+
+            // Replace TimeProvider with our test provider
+            var timeProviderDescriptors = services
+                .Where(d => d.ServiceType == typeof(TimeProvider))
+                .ToList();
+            foreach (var d in timeProviderDescriptors)
+                services.Remove(d);
+
+            services.AddSingleton<TimeProvider>(new FixedTimeProvider(_timeOfDay));
         });
     }
 

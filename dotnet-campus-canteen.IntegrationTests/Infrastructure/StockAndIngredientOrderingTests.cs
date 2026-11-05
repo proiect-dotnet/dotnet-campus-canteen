@@ -18,6 +18,8 @@ namespace dotnet_campus_canteen.Tests.Infrastructure;
 
 public class StockAndIngredientOrderingTests : IDisposable
 {
+  // Fixed to 09:00 so tests pass regardless of when they run (order cutoff is 10:00)
+  private static readonly TimeProvider BeforeCutoff = new FixedTimeProvider(TimeSpan.FromHours(9));
   private readonly SqliteConnection _connection;
   private readonly AppDbContext _context;
   private readonly SqliteStockRepository _stockRepo;
@@ -107,7 +109,9 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
-      NullLogger<CreateOrderHandler>.Instance
+      NullLogger<CreateOrderHandler>.Instance,
+
+      BeforeCutoff
     );
 
     var now = DateTime.UtcNow;
@@ -156,7 +160,9 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
-      NullLogger<CreateOrderHandler>.Instance
+      NullLogger<CreateOrderHandler>.Instance,
+
+      BeforeCutoff
     );
 
     var now = DateTime.UtcNow;
@@ -207,7 +213,9 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
-      NullLogger<CreateOrderHandler>.Instance
+      NullLogger<CreateOrderHandler>.Instance,
+
+      BeforeCutoff
     );
 
     var now = DateTime.UtcNow;
@@ -255,7 +263,9 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
-      NullLogger<CreateOrderHandler>.Instance
+      NullLogger<CreateOrderHandler>.Instance,
+
+      BeforeCutoff
     );
 
     var now = DateTime.UtcNow;
@@ -302,7 +312,9 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
-      NullLogger<CreateOrderHandler>.Instance
+      NullLogger<CreateOrderHandler>.Instance,
+
+      BeforeCutoff
     );
 
     var now = DateTime.UtcNow;
@@ -371,7 +383,9 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
-      NullLogger<CreateOrderHandler>.Instance
+      NullLogger<CreateOrderHandler>.Instance,
+
+      BeforeCutoff
     );
 
     var now = DateTime.UtcNow;
@@ -478,7 +492,9 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
-      NullLogger<CreateOrderHandler>.Instance
+      NullLogger<CreateOrderHandler>.Instance,
+
+      BeforeCutoff
     );
 
     var now = DateTime.UtcNow;
@@ -525,7 +541,9 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
-      NullLogger<CreateOrderHandler>.Instance
+      NullLogger<CreateOrderHandler>.Instance,
+
+      BeforeCutoff
     );
 
     var now = DateTime.UtcNow;
