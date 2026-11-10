@@ -19,10 +19,12 @@ using dotnet_campus_canteen.Features.Orders.DeleteOrder;
 using dotnet_campus_canteen.Features.Orders.GetOrderById;
 using dotnet_campus_canteen.Features.Orders.GetOrderReadyTime;
 using dotnet_campus_canteen.Features.Orders.GetOrders;
+using dotnet_campus_canteen.Features.Orders.GetOrderStatus;
 using dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
 using dotnet_campus_canteen.Features.Orders.MarkOrderNoShow;
 using dotnet_campus_canteen.Features.Orders.MarkOrderPickedUp;
 using dotnet_campus_canteen.Features.Orders.MarkOrderReady;
+using dotnet_campus_canteen.Features.Orders.ProcessExpiredOrders;
 using dotnet_campus_canteen.Features.Orders.RemoveIngredientFromOrder;
 using dotnet_campus_canteen.Features.Orders.UpdateOrder;
 using dotnet_campus_canteen.Features.Stocks.GetStocks;
@@ -43,6 +45,7 @@ public static class KitchenEndpoints
       DeleteOrderEndpoint.Map(orderGroup);
       GetOrdersEndpoint.Map(orderGroup);
       GetOrderByIdEndpoint.Map(orderGroup);
+      GetOrderStatusEndpoint.Map(orderGroup);
       RemoveIngredientFromOrderEndpoint.Map(orderGroup);
       
       ConfirmOrderEndpoint.Map(orderGroup);
@@ -50,6 +53,7 @@ public static class KitchenEndpoints
       MarkOrderPickedUpEndpoint.Map(orderGroup);
       MarkOrderNoShowEndpoint.Map(orderGroup);
       MarkAlmostReadyOrdersEndpoint.Map(orderGroup);
+      ProcessExpiredOrdersEndpoint.Map(orderGroup);
       GetOrderReadyTimeEndpoint.Map(orderGroup);
       
       var dailyGroup = root.MapGroup("/dailymenus");
