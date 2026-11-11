@@ -59,6 +59,15 @@ public class SqliteOrderRepository : IOrderRepository
     return orders.AsReadOnly();
   }
 
+  public async Task<IReadOnlyList<Order>> GetByStatusesAsync(IReadOnlyCollection<OrderStatus> statuses)
+  {
+    var orders = await _context.Orders
+      .AsNoTracking()
+      .Where(o => statuses.Contains(o.Status))
+      .ToListAsync();
+    return orders.AsReadOnly();
+  }
+
   public async Task<Order?> GetByIdAsync(Guid id)
   {
     return await _context.Orders.FindAsync(id);

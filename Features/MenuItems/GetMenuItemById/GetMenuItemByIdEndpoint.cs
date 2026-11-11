@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class GetMenuItemByIdEndpoint
 
   private static async Task<Results<Ok<GetMenuItemByIdResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      IQueryHandler<GetMenuItemByIdQuery, GetMenuItemByIdResponse> handler
+      [FromServices] IQueryHandler<GetMenuItemByIdQuery, GetMenuItemByIdResponse> handler
       )
   {
     var result = await handler.HandleAsync(new GetMenuItemByIdQuery(id));

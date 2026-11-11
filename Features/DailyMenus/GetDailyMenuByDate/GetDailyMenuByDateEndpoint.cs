@@ -1,4 +1,5 @@
-using dotnet_campus_canteen.Domain.DailyMenus;
+using Microsoft.AspNetCore.Mvc;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuByDate;
@@ -10,22 +11,16 @@ public class GetDailyMenuByDateEndpoint
     group.MapGet("/date/{date}", Handle);
   }
 
-  private static async Task<Results<Ok<GetDailyMenuByDateResponse>, NotFound<string>>> Handle(
+  private static async Task<Results<Ok<GetDailyMenuByDateResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       DateOnly date,
-      IDailyMenuRepository repo,
-      ILogger<GetDailyMenuByDateEndpoint> logger
-      )
+      [FromServices] IQueryHandler<GetDailyMenuByDateQuery, GetDailyMenuByDateResponse> handler)
   {
-    logger.LogInformation("Fetching DailyMenu for date {Date}", date);
-    var menu = await repo.GetByDateAsync(date);
-    if (menu is null)
+    var result = await handler.HandleAsync(new GetDailyMenuByDateQuery(date));
+    if (result.IsFailure)
     {
-      var message = $"DailyMenu for date {date} was not found";
-      logger.LogWarning("DailyMenu for date {Date} not found: {Message}", date, message);
-      return TypedResults.NotFound(message);
+      return result.Error!.ToHttpResult<Ok<GetDailyMenuByDateResponse>>();
     }
 
-    var response = new GetDailyMenuByDateResponse(menu.Id, menu.MenuDate, menu.MenuItemIds);
-    return TypedResults.Ok(response);
+    return TypedResults.Ok(result.Value);
   }
 }

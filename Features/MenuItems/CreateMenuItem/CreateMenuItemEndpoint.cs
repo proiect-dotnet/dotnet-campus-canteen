@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class CreateMenuItemEndpoint
 
   private static async Task<Results<Created<CreateMenuItemResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       CreateMenuItemRequest request,
-      ICommandHandler<CreateMenuItemCommand, CreateMenuItemResponse> handler
+      [FromServices] ICommandHandler<CreateMenuItemCommand, CreateMenuItemResponse> handler
       )
   {
     var command = new CreateMenuItemCommand(request.Price, request.Currency, request.Name, request.ImgUrl, request.Description, request.Ingredients, request.IngredientCounts);

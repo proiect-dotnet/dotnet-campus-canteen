@@ -83,7 +83,7 @@ public sealed class GetDailyReportHandlerTests : IDisposable
         await _db.SaveChangesAsync();
 
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 10, 0, 0, 0, TimeSpan.Zero));
-        var handler = new GetDailyReportHandler(_db, clock, NullLogger<GetDailyReportHandler>.Instance);
+        var handler = new GetDailyReportHandler(new SqliteOrderRepository(_db), new SqliteMenuItemRepository(_db), clock, NullLogger<GetDailyReportHandler>.Instance);
 
         // Act
         var result = await handler.HandleAsync(new GetDailyReportQuery(targetDate));
@@ -124,7 +124,7 @@ public sealed class GetDailyReportHandlerTests : IDisposable
         // Arrange
         var today = new DateOnly(2026, 11, 5);
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 5, 14, 0, 0, TimeSpan.Zero));
-        var handler = new GetDailyReportHandler(_db, clock, NullLogger<GetDailyReportHandler>.Instance);
+        var handler = new GetDailyReportHandler(new SqliteOrderRepository(_db), new SqliteMenuItemRepository(_db), clock, NullLogger<GetDailyReportHandler>.Instance);
 
         // Act
         var result = await handler.HandleAsync(new GetDailyReportQuery(null));

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -13,7 +14,7 @@ public class UpdateOrderEndpoint
   private static async Task<Results<Ok<UpdateOrderResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
       UpdateOrderRequest request,
-      ICommandHandler<UpdateOrderCommand, UpdateOrderResponse> handler
+      [FromServices] ICommandHandler<UpdateOrderCommand, UpdateOrderResponse> handler
       )
   {
     var command = new UpdateOrderCommand(id, request.Status);

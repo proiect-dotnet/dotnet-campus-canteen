@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -13,7 +14,7 @@ public class GetDailyMenuSuggestionEndpoint
   private static async Task<Results<Ok<GetDailyMenuSuggestionResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       DateOnly? date,
       int? size,
-      IQueryHandler<GetDailyMenuSuggestionQuery, GetDailyMenuSuggestionResponse> handler)
+      [FromServices] IQueryHandler<GetDailyMenuSuggestionQuery, GetDailyMenuSuggestionResponse> handler)
   {
     var result = await handler.HandleAsync(new GetDailyMenuSuggestionQuery(date, size));
     if (result.IsFailure)

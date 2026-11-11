@@ -17,6 +17,10 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
   private readonly IStockRepository _stockRepo;
   private readonly ILogger<CreateOrderHandler> _logger;
   private readonly int _maxOrdersPerWindow;
+  private readonly TimeProvider _timeProvider;
+  private readonly IUnitOfWork? _unitOfWork;
+
+  public static readonly TimeOnly OrderCutoff = new(10, 0);
 
   public CreateOrderHandler(
       IOrderRepository orderRepo,
@@ -24,13 +28,17 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       IMenuItemRepository menuItemRepo,
       IStockRepository stockRepo,
       ILogger<CreateOrderHandler> logger,
-      IOptions<PickupWindowOptions>? options = null)
+      TimeProvider timeProvider,
+      IOptions<PickupWindowOptions>? options = null,
+      IUnitOfWork? unitOfWork = null)
   {
     _orderRepo = orderRepo;
     _studentRepo = studentRepo;
     _menuItemRepo = menuItemRepo;
     _stockRepo = stockRepo;
     _logger = logger;
+    _timeProvider = timeProvider;
+    _unitOfWork = unitOfWork;
     var configuredLimit = options?.Value?.MaxOrdersPerWindow;
     _maxOrdersPerWindow = configuredLimit is >= 15 and <= 25
         ? configuredLimit.Value
@@ -59,6 +67,19 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     }
 
     var pickupWindow = pickupWindowResult.Value;
+
+    // Orders close at 10:00 on the same day
+    var now = _timeProvider.GetLocalNow();
+    var pickupDate = DateOnly.FromDateTime(pickupWindow.Start.Date);
+    var currentDate = DateOnly.FromDateTime(now.Date);
+    if (pickupDate == currentDate && TimeOnly.FromTimeSpan(now.TimeOfDay) >= OrderCutoff)
+    {
+      var error = new Error(
+        "OrdersClosedForToday",
+        $"Orders close at {OrderCutoff} each day. Current time: {now:HH:mm}");
+      _logger.LogWarning("Cannot place order after {Cutoff}: {Message}", OrderCutoff, error.Message);
+      return Result.Failure<CreateOrderResponse>(error);
+    }
 
     var existingOrders = await _orderRepo.GetAllAsync();
     if (PickupWindowAvailabilityService.IsWindowCrowded(pickupWindow, existingOrders, _maxOrdersPerWindow))
@@ -115,6 +136,16 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       }
     }
 
+    var newId = Guid.NewGuid();
+    var orderResult = Order.Create(newId, command.StudentId, pickupWindow, orderLines);
+    if (orderResult.IsFailure)
+    {
+      _logger.LogWarning("Failed to create Order: {Message}", orderResult.Error!.Message);
+      return Result.Failure<CreateOrderResponse>(orderResult.Error!);
+    }
+
+    var order = orderResult.Value;
+
     // Calculate required stocks for remaining ingredients
     var requiredStocks = new Dictionary<Ingredient, int>();
     if (command.Lines is not null)
@@ -138,44 +169,36 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       }
     }
 
-    // Deduct stock atomically
-    var deductResult = await _stockRepo.DeductStocksAsync(requiredStocks);
-    if (deductResult.IsFailure)
+    async Task<Result<CreateOrderResponse>> PersistAsync()
     {
-      _logger.LogWarning("Insufficient stock for Order creation: {Message}", deductResult.Error!.Message);
-      return Result.Failure<CreateOrderResponse>(deductResult.Error!);
+      var deductResult = await _stockRepo.DeductStocksAsync(requiredStocks);
+      if (deductResult.IsFailure)
+      {
+        _logger.LogWarning("Insufficient stock for Order creation: {Message}", deductResult.Error!.Message);
+        return Result.Failure<CreateOrderResponse>(deductResult.Error!);
+      }
+
+      var addResult = await _orderRepo.AddAsync(order);
+      if (addResult.IsFailure)
+      {
+        _logger.LogWarning("Failed to create Order with ID {OrderId}: {Message}", order.Id, addResult.Error!.Message);
+        return Result.Failure<CreateOrderResponse>(addResult.Error!);
+      }
+
+      return Result.Success(MapToResponse(order));
     }
 
-    var newId = Guid.NewGuid();
-    var orderResult = Order.Create(newId, command.StudentId, pickupWindow, orderLines);
-    if (orderResult.IsFailure)
-    {
-      // Rollback deducted stock
-      foreach (var (ing, needed) in requiredStocks)
-      {
-        await _stockRepo.AddStockAsync(ing, needed);
-      }
-      _logger.LogWarning("Failed to create Order: {Message}", orderResult.Error!.Message);
-      return Result.Failure<CreateOrderResponse>(orderResult.Error!);
-    }
+    var persistenceResult = _unitOfWork is null
+        ? await PersistAsync()
+        : await _unitOfWork.ExecuteAsync(PersistAsync);
 
-    var order = orderResult.Value;
-    var addResult = await _orderRepo.AddAsync(order);
-    if (addResult.IsFailure)
+    if (persistenceResult.IsFailure)
     {
-      // Rollback deducted stock
-      foreach (var (ing, needed) in requiredStocks)
-      {
-        await _stockRepo.AddStockAsync(ing, needed);
-      }
-      _logger.LogWarning("Failed to create Order with ID {OrderId}: {Message}", order.Id, addResult.Error!.Message);
-      return Result.Failure<CreateOrderResponse>(addResult.Error!);
+      return persistenceResult;
     }
 
     _logger.LogInformation("Successfully created Order with ID {OrderId}", order.Id);
-
-    var response = MapToResponse(order);
-    return Result.Success(response);
+    return persistenceResult;
   }
 
   private static CreateOrderResponse MapToResponse(Order order)

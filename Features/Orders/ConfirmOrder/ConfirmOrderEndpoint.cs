@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class ConfirmOrderEndpoint
 
   private static async Task<Results<Ok<ConfirmOrderResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      ICommandHandler<ConfirmOrderCommand, ConfirmOrderResponse> handler)
+      [FromServices] ICommandHandler<ConfirmOrderCommand, ConfirmOrderResponse> handler)
   {
     var result = await handler.HandleAsync(new ConfirmOrderCommand(id));
     if (result.IsFailure)

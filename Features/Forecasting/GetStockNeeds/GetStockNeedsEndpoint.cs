@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class GetStockNeedsEndpoint
 
   private static async Task<Results<Ok<GetStockNeedsResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       int? days,
-      IQueryHandler<GetStockNeedsQuery, GetStockNeedsResponse> handler
+      [FromServices] IQueryHandler<GetStockNeedsQuery, GetStockNeedsResponse> handler
       )
   {
     var result = await handler.HandleAsync(new GetStockNeedsQuery(days));

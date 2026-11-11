@@ -2,23 +2,24 @@ using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
-using dotnet_campus_canteen.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 
 namespace dotnet_campus_canteen.Features.Reports.GetDailyReport;
 
 public class GetDailyReportHandler : IQueryHandler<GetDailyReportQuery, GetDailyReportResponse>
 {
-  private readonly AppDbContext _db;
+  private readonly IOrderRepository _orderRepo;
+  private readonly IMenuItemRepository _menuItemRepo;
   private readonly TimeProvider _timeProvider;
   private readonly ILogger<GetDailyReportHandler> _logger;
 
   public GetDailyReportHandler(
-      AppDbContext db,
+      IOrderRepository orderRepo,
+      IMenuItemRepository menuItemRepo,
       TimeProvider timeProvider,
       ILogger<GetDailyReportHandler> logger)
   {
-    _db = db;
+    _orderRepo = orderRepo;
+    _menuItemRepo = menuItemRepo;
     _timeProvider = timeProvider;
     _logger = logger;
   }
@@ -28,17 +29,14 @@ public class GetDailyReportHandler : IQueryHandler<GetDailyReportQuery, GetDaily
     var targetDate = query.Date ?? DateOnly.FromDateTime(_timeProvider.GetUtcNow().Date);
     _logger.LogInformation("Generating daily report for date {Date}", targetDate);
 
-    var orders = await _db.Orders
-        .AsNoTracking()
-        .ToListAsync();
+    var orders = await _orderRepo.GetAllAsync();
 
     var dayOrders = orders
         .Where(o => DateOnly.FromDateTime(o.PickupWindow.Start) == targetDate)
         .ToList();
 
-    var menuItems = await _db.MenuItems
-        .AsNoTracking()
-        .ToDictionaryAsync(m => m.Id);
+    var allMenuItems = await _menuItemRepo.GetAllAsync();
+    var menuItems = allMenuItems.ToDictionary(m => m.Id);
 
     int totalOrders = dayOrders.Count;
     int placedCount = dayOrders.Count(o => o.Status == OrderStatus.Placed);

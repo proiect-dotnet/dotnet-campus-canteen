@@ -8,6 +8,7 @@ public interface IOrderRepository
   Task<Order?> GetByIdAsync(Guid id);
   Task<IReadOnlyList<Order>> GetByStudentIdAsync(Guid studentId);
   Task<IReadOnlyList<Order>> GetAllAsync();
+  Task<IReadOnlyList<Order>> GetByStatusesAsync(IReadOnlyCollection<OrderStatus> statuses);
   Task<Result> UpdateAsync(Order order);
   Task<Result> DeleteAsync(Guid id);
 }

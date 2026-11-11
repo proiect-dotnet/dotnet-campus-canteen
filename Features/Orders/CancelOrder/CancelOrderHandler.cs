@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Orders.CreateOrder;
 
 namespace dotnet_campus_canteen.Features.Orders.CancelOrder;
 
@@ -12,27 +13,47 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
   private readonly IMenuItemRepository _menuItemRepo;
   private readonly IStockRepository _stockRepo;
   private readonly ILogger<CancelOrderHandler> _logger;
+  private readonly TimeProvider _timeProvider;
+  private readonly IUnitOfWork? _unitOfWork;
 
   public CancelOrderHandler(
       IOrderRepository orderRepo,
       IMenuItemRepository menuItemRepo,
       IStockRepository stockRepo,
-      ILogger<CancelOrderHandler> logger)
+      ILogger<CancelOrderHandler> logger,
+      TimeProvider timeProvider,
+      IUnitOfWork? unitOfWork = null)
   {
     _orderRepo = orderRepo;
     _menuItemRepo = menuItemRepo;
     _stockRepo = stockRepo;
     _logger = logger;
+    _timeProvider = timeProvider;
+    _unitOfWork = unitOfWork;
   }
 
   public async Task<Result<CancelOrderResponse>> HandleAsync(CancelOrderCommand command)
   {
     _logger.LogInformation("Cancelling Order with ID {Id}", command.Id);
+
     var order = await _orderRepo.GetByIdAsync(command.Id);
     if (order is null)
     {
       var error = new Error("OrderNotFound", $"Order with ID {command.Id} was not found");
       _logger.LogWarning("Order with ID {Id} not found: {Message}", command.Id, error.Message);
+      return Result.Failure<CancelOrderResponse>(error);
+    }
+
+    // Cancelling is allowed only until 10:00 on the same day
+    var now = _timeProvider.GetLocalNow();
+    var pickupDate = DateOnly.FromDateTime(order.PickupWindow.Start.Date);
+    var currentDate = DateOnly.FromDateTime(now.Date);
+    if (pickupDate == currentDate && TimeOnly.FromTimeSpan(now.TimeOfDay) >= CreateOrderHandler.OrderCutoff)
+    {
+      var error = new Error(
+        "CancellationClosedForToday",
+        $"Order cancellation is only allowed before {CreateOrderHandler.OrderCutoff}. Current time: {now:HH:mm}");
+      _logger.LogWarning("Cannot cancel order after {Cutoff}: {Message}", CreateOrderHandler.OrderCutoff, error.Message);
       return Result.Failure<CancelOrderResponse>(error);
     }
 
@@ -43,36 +64,48 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
       return Result.Failure<CancelOrderResponse>(cancelResult.Error!);
     }
 
-    // Restock ingredients back into inventory
-    var menuItems = await _menuItemRepo.GetAllAsync();
-    var menuItemsMap = menuItems.ToDictionary(m => m.Id);
-
-    foreach (var line in order.Lines)
+    async Task<Result<CancelOrderResponse>> PersistAsync()
     {
-      if (menuItemsMap.TryGetValue(line.MenuItemId, out var menuItem))
-      {
-        var remaining = menuItem.Ingredients.ToList();
-        foreach (var removed in line.RemovedIngredients)
-        {
-          remaining.Remove(removed);
-        }
+      var menuItems = await _menuItemRepo.GetAllAsync();
+      var menuItemsMap = menuItems.ToDictionary(m => m.Id);
 
-        foreach (var ing in remaining)
+      foreach (var line in order.Lines)
+      {
+        if (menuItemsMap.TryGetValue(line.MenuItemId, out var menuItem))
         {
-          await _stockRepo.AddStockAsync(ing, line.Quantity);
+          var remaining = menuItem.Ingredients.ToList();
+          foreach (var removed in line.RemovedIngredients)
+          {
+            remaining.Remove(removed);
+          }
+
+          foreach (var ing in remaining)
+          {
+            await _stockRepo.AddStockAsync(ing, line.Quantity);
+          }
         }
       }
+
+      var updateResult = await _orderRepo.UpdateAsync(order);
+      if (updateResult.IsFailure)
+      {
+        _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", command.Id, updateResult.Error!.Message);
+        return Result.Failure<CancelOrderResponse>(updateResult.Error!);
+      }
+
+      return Result.Success(MapToResponse(order));
     }
 
-    var updateResult = await _orderRepo.UpdateAsync(order);
-    if (updateResult.IsFailure)
+    var persistenceResult = _unitOfWork is null
+        ? await PersistAsync()
+        : await _unitOfWork.ExecuteAsync(PersistAsync);
+    if (persistenceResult.IsFailure)
     {
-      _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", command.Id, updateResult.Error!.Message);
-      return Result.Failure<CancelOrderResponse>(updateResult.Error!);
+      return persistenceResult;
     }
 
     _logger.LogInformation("Successfully cancelled Order with ID {Id}", command.Id);
-    return Result.Success(MapToResponse(order));
+    return persistenceResult;
   }
 
   private static CancelOrderResponse MapToResponse(Order order)

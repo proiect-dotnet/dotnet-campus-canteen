@@ -59,6 +59,15 @@ public class SqliteMenuItemRepository : IMenuItemRepository
     return items.AsReadOnly();
   }
 
+  public async Task<IReadOnlyList<MenuItem>> GetByIdsAsync(IReadOnlyCollection<Guid> ids)
+  {
+    var items = await _context.MenuItems
+      .AsNoTracking()
+      .Where(item => ids.Contains(item.Id))
+      .ToListAsync();
+    return items.AsReadOnly();
+  }
+
   public async Task<MenuItem?> GetByIdAsync(Guid id)
   {
     return await _context.MenuItems.FindAsync(id);

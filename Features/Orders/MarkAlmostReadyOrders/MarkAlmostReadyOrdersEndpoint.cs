@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -11,7 +12,7 @@ public class MarkAlmostReadyOrdersEndpoint
   }
 
   private static async Task<Results<Ok<MarkAlmostReadyOrdersResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
-      ICommandHandler<MarkAlmostReadyOrdersCommand, MarkAlmostReadyOrdersResponse> handler)
+      [FromServices] ICommandHandler<MarkAlmostReadyOrdersCommand, MarkAlmostReadyOrdersResponse> handler)
   {
     var result = await handler.HandleAsync(new MarkAlmostReadyOrdersCommand());
     if (result.IsFailure)

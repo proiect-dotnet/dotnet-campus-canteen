@@ -59,36 +59,6 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         json => (JsonSerializer.Deserialize<List<OrderLine>>(json, jsonOptions) ?? new List<OrderLine>())
       )
       .Metadata.SetValueComparer(lineListComparer);
-
-    var asm = builder.Metadata.GetType().Assembly;
-    var constructorBindingType = asm.GetType("Microsoft.EntityFrameworkCore.Metadata.ConstructorBinding")!;
-    var propertyParameterBindingType = asm.GetType("Microsoft.EntityFrameworkCore.Metadata.PropertyParameterBinding")!;
-    var parameterBindingType = asm.GetType("Microsoft.EntityFrameworkCore.Metadata.ParameterBinding")!;
-
-    var ctor = typeof(Order).GetConstructors(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)[0];
-    var idProp = builder.Metadata.FindProperty(nameof(Order.Id))!;
-    var studentIdProp = builder.Metadata.FindProperty(nameof(Order.StudentId))!;
-    var pwProp = builder.Metadata.FindProperty(nameof(Order.PickupWindow))!;
-    var linesProp = builder.Metadata.FindProperty("_lines")!;
-
-    var bId = Activator.CreateInstance(propertyParameterBindingType, idProp);
-    var bStudentId = Activator.CreateInstance(propertyParameterBindingType, studentIdProp);
-    var bPw = Activator.CreateInstance(propertyParameterBindingType, pwProp);
-    var bLines = Activator.CreateInstance(propertyParameterBindingType, linesProp);
-
-    var bindingsArray = Array.CreateInstance(parameterBindingType, 4);
-    bindingsArray.SetValue(bId, 0);
-    bindingsArray.SetValue(bStudentId, 1);
-    bindingsArray.SetValue(bPw, 2);
-    bindingsArray.SetValue(bLines, 3);
-
-    var binding = Activator.CreateInstance(constructorBindingType, ctor, bindingsArray)!;
-
-    var configSourceType = asm.GetType("Microsoft.EntityFrameworkCore.ConfigurationSource") ?? asm.GetType("Microsoft.EntityFrameworkCore.Metadata.ConfigurationSource")!;
-    var explicitValue = Enum.Parse(configSourceType, "Explicit");
-
-    var setBindingMethod = builder.Metadata.GetType().GetMethod("SetConstructorBinding", new[] { asm.GetType("Microsoft.EntityFrameworkCore.Metadata.InstantiationBinding")!, configSourceType });
-    setBindingMethod!.Invoke(builder.Metadata, new object[] { binding, explicitValue });
   }
 }
 

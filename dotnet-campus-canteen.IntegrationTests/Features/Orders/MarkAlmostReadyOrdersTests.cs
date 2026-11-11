@@ -10,11 +10,18 @@ namespace dotnet_campus_canteen.Tests.Features.Orders;
 
 public class MarkAlmostReadyOrdersTests : OrderLifecycleTestBase
 {
-    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.Zero));
+    // Start at 09:30 so placing orders is allowed (< 10:00 cutoff)
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 3, 9, 30, 0, TimeSpan.Zero));
 
     // Same in-memory database as Client, but the app uses the fake clock instead of TimeProvider.System.
     private HttpClient ClientWithFakeClock() =>
-        Factory.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<TimeProvider>(_clock))).CreateClient();
+        Factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
+        {
+            var descriptors = s.Where(d => d.ServiceType == typeof(TimeProvider)).ToList();
+            foreach (var d in descriptors)
+                s.Remove(d);
+            s.AddSingleton<TimeProvider>(_clock);
+        })).CreateClient();
 
     [Fact]
     public async Task Given_ConfirmedOrderPastEstimatedTime_When_RunningCheck_Then_Returns200AndPersistsAlmostReadyNotReady()

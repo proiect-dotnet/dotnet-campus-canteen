@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -13,7 +14,7 @@ public class UpdateMenuItemNameEndpoint
   private static async Task<Results<Ok<UpdateMenuItemNameResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
       UpdateMenuItemNameRequest request,
-      ICommandHandler<UpdateMenuItemNameCommand, UpdateMenuItemNameResponse> handler
+      [FromServices] ICommandHandler<UpdateMenuItemNameCommand, UpdateMenuItemNameResponse> handler
       )
   {
     var command = new UpdateMenuItemNameCommand(id, request.Name);

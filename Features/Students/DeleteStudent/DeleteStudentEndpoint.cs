@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class DeleteStudentEndpoint
 
   private static async Task<Results<NoContent, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      ICommandHandler<DeleteStudentCommand> handler
+      [FromServices] ICommandHandler<DeleteStudentCommand> handler
       )
   {
     var command = new DeleteStudentCommand(id);

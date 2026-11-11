@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class GetDailyReportEndpoint
 
   private static async Task<Results<Ok<GetDailyReportResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       DateOnly? date,
-      IQueryHandler<GetDailyReportQuery, GetDailyReportResponse> handler)
+      [FromServices] IQueryHandler<GetDailyReportQuery, GetDailyReportResponse> handler)
   {
     var result = await handler.HandleAsync(new GetDailyReportQuery(date));
     if (result.IsFailure)

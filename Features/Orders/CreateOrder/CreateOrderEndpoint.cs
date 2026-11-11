@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class CreateOrderEndpoint
 
   private static async Task<Results<Created<CreateOrderResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       CreateOrderRequest request,
-      ICommandHandler<CreateOrderCommand, CreateOrderResponse> handler)
+      [FromServices] ICommandHandler<CreateOrderCommand, CreateOrderResponse> handler)
   {
     var command = new CreateOrderCommand(request.StudentId, request.PickupWindow, request.Start, request.End, request.Lines);
     var result = await handler.HandleAsync(command);

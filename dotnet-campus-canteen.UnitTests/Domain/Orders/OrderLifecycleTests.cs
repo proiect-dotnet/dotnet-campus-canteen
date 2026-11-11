@@ -174,7 +174,7 @@ public sealed class OrderLifecycleTests
     }
 
     [Fact]
-    public void Given_AlmostReadyOrder_When_MarkingNoShow_Then_ReturnsInvalidTransitionAndStaysAlmostReady()
+    public void Given_AlmostReadyOrder_When_MarkingNoShow_Then_MarksNoShow()
     {
         // Arrange
         var order = AnAlmostReadyOrder();
@@ -183,9 +183,8 @@ public sealed class OrderLifecycleTests
         var result = order.MarkNoShow();
 
         // Assert
-        result.IsFailure.Should().BeTrue();
-        result.Error!.Code.Should().Be("InvalidOrderStatusTransition");
-        order.Status.Should().Be(OrderStatus.AlmostReady);
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be(OrderStatus.NoShow);
     }
 
     [Fact]

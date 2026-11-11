@@ -1,4 +1,5 @@
-using dotnet_campus_canteen.Domain.Students;
+using Microsoft.AspNetCore.Mvc;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.Students.RemoveOrderFromStudent;
@@ -10,39 +11,18 @@ public class RemoveOrderFromStudentEndpoint
     group.MapDelete("/{id:guid}/orders/{orderId:guid}", Handle);
   }
 
-  private static async Task<Results<NoContent, NotFound<string>, BadRequest<string>>> Handle(
+  private static async Task<Results<NoContent, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
       Guid orderId,
-      IStudentRepository repo,
-      ILogger<RemoveOrderFromStudentEndpoint> logger
+      [FromServices] ICommandHandler<RemoveOrderFromStudentCommand> handler
       )
   {
-    logger.LogInformation("Removing Order {OrderId} from Student {StudentId}", orderId, id);
-
-    var student = await repo.GetByIdAsync(id);
-    if (student is null)
+    var result = await handler.HandleAsync(new RemoveOrderFromStudentCommand(id, orderId));
+    if (result.IsFailure)
     {
-      var message = $"Student with ID {id} not found";
-      logger.LogWarning("Student with ID {Id} not found: {Message}", id, message);
-      return TypedResults.NotFound(message);
+      return result.Error!.ToHttpResult<NoContent>();
     }
 
-    var removed = student.RemoveOrder(orderId);
-    if (!removed)
-    {
-      var message = $"Order {orderId} not found in Student {id}";
-      logger.LogWarning("Order {OrderId} not found in Student {StudentId}: {Message}", orderId, id, message);
-      return TypedResults.NotFound(message);
-    }
-
-    var updateRepoResult = await repo.UpdateAsync(student);
-    if (updateRepoResult.IsFailure)
-    {
-      logger.LogWarning("Failed to update Student with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);
-      return TypedResults.BadRequest(updateRepoResult.Error!.Message);
-    }
-
-    logger.LogInformation("Successfully removed Order {OrderId} from Student {StudentId}", orderId, id);
     return TypedResults.NoContent();
   }
 }

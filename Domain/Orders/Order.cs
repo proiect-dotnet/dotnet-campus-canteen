@@ -30,6 +30,10 @@ public class Order
     _lines.Count > 0 ? _lines[0].UnitPrice.Currency : Currency.USD
   );
 
+  private Order()
+  {
+  }
+
   private Order(Guid id, Guid studentId, PickupWindow pickupWindow, IEnumerable<OrderLine> lines)
   {
     Id = id;
@@ -166,9 +170,9 @@ public class Order
 
   public Result MarkNoShow()
   {
-    if (Status != OrderStatus.Placed && Status != OrderStatus.Cooking && Status != OrderStatus.Ready)
+    if (Status != OrderStatus.Placed && Status != OrderStatus.Cooking && Status != OrderStatus.AlmostReady && Status != OrderStatus.Ready)
     {
-      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as NoShow when status is {Status} | Transition is only allowed from {OrderStatus.Placed}, {OrderStatus.Cooking}, or {OrderStatus.Ready}"));
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as NoShow when status is {Status} | Transition is only allowed from {OrderStatus.Placed}, {OrderStatus.Cooking}, {OrderStatus.AlmostReady}, or {OrderStatus.Ready}"));
     }
 
     Status = OrderStatus.NoShow;
@@ -177,7 +181,7 @@ public class Order
 
   public bool IsDueForNoShow(DateTimeOffset now)
   {
-    return (Status == OrderStatus.Placed || Status == OrderStatus.Cooking || Status == OrderStatus.Ready)
+    return (Status == OrderStatus.Placed || Status == OrderStatus.Cooking || Status == OrderStatus.AlmostReady || Status == OrderStatus.Ready)
            && now.UtcDateTime >= PickupWindow.End;
   }
 

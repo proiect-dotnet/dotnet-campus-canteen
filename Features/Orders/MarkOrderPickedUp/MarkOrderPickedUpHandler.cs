@@ -1,6 +1,7 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Orders.CreateOrder;
 
 namespace dotnet_campus_canteen.Features.Orders.MarkOrderPickedUp;
 
@@ -8,16 +9,33 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
 {
   private readonly IOrderRepository _repo;
   private readonly ILogger<MarkOrderPickedUpHandler> _logger;
+  private readonly TimeProvider _timeProvider;
 
-  public MarkOrderPickedUpHandler(IOrderRepository repo, ILogger<MarkOrderPickedUpHandler> logger)
+  public MarkOrderPickedUpHandler(
+    IOrderRepository repo,
+    ILogger<MarkOrderPickedUpHandler> logger,
+    TimeProvider timeProvider)
   {
     _repo = repo;
     _logger = logger;
+    _timeProvider = timeProvider;
   }
 
   public async Task<Result<MarkOrderPickedUpResponse>> HandleAsync(MarkOrderPickedUpCommand command)
   {
     _logger.LogInformation("Marking Order with ID {Id} as PickedUp", command.Id);
+
+    // Pickup is not allowed before 10:00 — the kitchen is still accepting orders until then
+    var now = _timeProvider.GetLocalNow();
+    if (TimeOnly.FromTimeSpan(now.TimeOfDay) < CreateOrderHandler.OrderCutoff)
+    {
+      var error = new Error(
+        "PickupNotYetAllowed",
+        $"Pickup is not allowed before {CreateOrderHandler.OrderCutoff}. Current time: {now:HH:mm}");
+      _logger.LogWarning("Cannot mark order as picked up before {Cutoff}: {Message}", CreateOrderHandler.OrderCutoff, error.Message);
+      return Result.Failure<MarkOrderPickedUpResponse>(error);
+    }
+
     var order = await _repo.GetByIdAsync(command.Id);
     if (order is null)
     {
