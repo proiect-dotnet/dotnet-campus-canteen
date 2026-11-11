@@ -19,12 +19,6 @@ public class AppDbContext : DbContext
   public DbSet<Order> Orders => Set<Order>();
   public DbSet<StockItem> Stocks => Set<StockItem>();
 
-  public override int SaveChanges(bool acceptAllChangesOnSuccess)
-  {
-    PopulatePhoneNumberHashes();
-    return base.SaveChanges(acceptAllChangesOnSuccess);
-  }
-
   public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
   {
     PopulatePhoneNumberHashes();

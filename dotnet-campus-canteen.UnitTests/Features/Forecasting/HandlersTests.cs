@@ -244,7 +244,7 @@ public sealed class GetStockNeedsHandlerTests
         await handler.HandleAsync(new GetStockNeedsQuery(7));
 
         // Assert
-        stockRepo.GetAllStocks().Should().Equal(new Dictionary<Ingredient, int> { [Ingredient.Bun] = 4 });
+        (await stockRepo.GetAllStocksAsync()).Should().Equal(new Dictionary<Ingredient, int> { [Ingredient.Bun] = 4 });
         menuRepo.Items.Should().ContainSingle();
     }
 

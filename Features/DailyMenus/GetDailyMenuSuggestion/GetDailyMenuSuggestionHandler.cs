@@ -67,7 +67,7 @@ public class GetDailyMenuSuggestionHandler : IQueryHandler<GetDailyMenuSuggestio
       date.DayNumber - today.DayNumber,
       size,
       menuItems,
-      _stockRepo.GetAllStocks(),
+      await _stockRepo.GetAllStocksAsync(),
       previousDayMenu?.MenuItemIds ?? []);
 
     var suggestion = _suggester.Suggest(input);

@@ -24,7 +24,7 @@ validation rules — derive them from the source.
 
 | What | Where | What to extract |
 |------|-------|-----------------|
-| Entry point | `Program.cs` | Middleware order, service registrations, `MapEndpoints()` call, `InitializeDatabase()` call |
+| Entry point | `Program.cs` | Middleware order, service registrations, `MapEndpoints()` call, `InitializeDatabaseAsync(args)` call |
 | DB bootstrap | `Infrastructure/DatabaseExtensions.cs` | Exact `IServiceCollection` extension method names and signatures |
 | EF context | `Infrastructure/AppDbContext.cs` | `DbSet<T>` names, `OnModelCreating` logic |
 | EF config | `Infrastructure/Configurations/*.cs` | Table/column names, value converters, unique constraints |

@@ -48,7 +48,7 @@ public class GetStockNeedsHandler : IQueryHandler<GetStockNeedsQuery, GetStockNe
     var totalOrders = (int)predictedPortions.Values.Sum();
 
     var needs = StockNeedsCalculator.CalculateNeeds(menuItems, predictedPortions);
-    var comparison = StockNeedsCalculator.CompareWithStock(needs, _stockRepo.GetAllStocks());
+    var comparison = StockNeedsCalculator.CompareWithStock(needs, await _stockRepo.GetAllStocksAsync());
 
     // kitchen notification: one warning per ingredient that will run short
     foreach (var item in comparison.Where(n => n.Shortage > 0))

@@ -59,7 +59,7 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
 
         foreach (var ing in remaining)
         {
-          _stockRepo.AddStock(ing, line.Quantity);
+          await _stockRepo.AddStockAsync(ing, line.Quantity);
         }
       }
     }

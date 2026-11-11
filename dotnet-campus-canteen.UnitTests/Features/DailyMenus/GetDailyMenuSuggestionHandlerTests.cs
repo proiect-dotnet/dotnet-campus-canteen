@@ -158,7 +158,7 @@ public sealed class GetDailyMenuSuggestionHandlerTests
 
         // Assert
         _suggester.LastInput!.Stock.Should().Equal(new Dictionary<Ingredient, int> { [Ingredient.Rice] = 7 });
-        _stock.GetAllStocks().Should().Equal(new Dictionary<Ingredient, int> { [Ingredient.Rice] = 7 });
+        (await _stock.GetAllStocksAsync()).Should().Equal(new Dictionary<Ingredient, int> { [Ingredient.Rice] = 7 });
         _dailyMenus.Menus.Should().ContainSingle().Which.MenuItemIds.Should().Equal(AMenuItem(1).Id);
         _menuItems.Items.Should().ContainSingle();
     }

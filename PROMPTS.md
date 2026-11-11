@@ -1284,3 +1284,25 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 - **Cleanup (group a only):** removed `MenuItem.SetDescription`, `MenuItem.SetIngredients`, the `(name, description, price)` overloads of `MenuItem.Update` and `MenuItem.UpdateDetails`, `EndpointExtensions.MapApiEndpoints`, `DatabaseExtensions.AddDatabase`, `DatabaseExtensions.InitDatabaseConnections(WebApplicationBuilder)`, the `NetMoney` package and 37 unused usings (IDE0005). 31 files, 73 lines deleted. `DatabaseExtensions.InitializeDatabase` was kept because two SKILL.md files still name it.
 
 - **Verification:** `dotnet build dotnet-campus-canteen.slnx` -> 0 warnings, 0 errors. `dotnet test dotnet-campus-canteen.slnx` -> encryption 4/4, unit 312/312, integration 203/203. New code 100% lines and branches. Backtest (top 5, 14 products, end 2026-10-31): model 94.3%, same weekday 87.1%, most sold 77.1%; over 28 end dates top 7 loses to same weekday (82.9% vs 83.8%). `ConcurrentOrderTests` still fails now and then (same SQLite error as before, shared test connection); not changed here.
+
+
+---
+
+### Prompt Log: 2026-11-11 - Remove remaining synchronous code (stock repository)
+
+- **User Prompt:**
+  > The professor saw synchronous code that was no longer used now that the app is async. Are there really none left? -> "fa-le pe amandoua si ruleaza testele" (remove the unused synchronous `InitializeDatabase` and make `IStockRepository` async, then run the tests).
+
+- **Skills used:** `efcore-sqlite-repositories` (stock repository), `cqrs` (handlers await the repository), `unit-testing` / `integration-testing` (fake and tests updated).
+
+- **Deviation from the efcore-sqlite-repositories skill (on purpose, asked by the user):** the skill said `IStockRepository` stays synchronous and that `Domain/**` and `Features/**` must not change. The interface and 9 handlers changed. The facts in `efcore-sqlite-repositories`, `cqrs` and `integration-testing` SKILL.md were updated to the new state.
+
+- **Changes:**
+  - Removed `DatabaseExtensions.InitializeDatabase` (sync, never called; `Program.cs` uses `InitializeDatabaseAsync`) and the sync `AppDbContext.SaveChanges` override (its only caller was the stock repository).
+  - `IStockRepository` is now `GetAllStocksAsync`, `SetStockAsync`, `AddStockAsync`, `DeductStocksAsync` (returns `Task<Result>`, error `InsufficientStock` with the same message as before, instead of `out` parameters), `GetAllPricesAsync`.
+  - Removed `GetStock`, `TryDeductStock`, `GetPrice`, `SetPrice`: no production code called them (only tests).
+  - `SqliteStockRepository`: `lock` replaced by a static `SemaphoreSlim(1, 1)` because `lock` cannot contain `await`; `Find`/`Reload`/`SaveChanges` replaced by their async versions.
+  - Tests: `FakeStockRepository` implements the async interface (keeps `GetStock`/`SetStock` as test helpers), integration tests use a test-only `GetStockAsync` extension. Removed the `GetPrice`/`SetPrice`/negative `TryDeductStock` tests; added tests for multi-ingredient atomic failure and empty requirements.
+  - No database column changed; `campus_canteen.db` can stay.
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` -> 0 warnings, 0 errors. `dotnet test dotnet-campus-canteen.slnx` -> encryption 4/4, unit 312/312, integration 200/200. `grep` for `SaveChanges(`, `.Find(`, `.Reload()`, `EnsureCreated()`, `.Result`, `.Wait()` in production code -> no matches.

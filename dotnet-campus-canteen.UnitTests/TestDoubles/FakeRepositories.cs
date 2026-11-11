@@ -91,42 +91,36 @@ public sealed class FakeStockRepository : IStockRepository
     private readonly Dictionary<Ingredient, int> _stocks = [];
     private readonly Dictionary<Ingredient, decimal> _prices = [];
 
+    // Test helpers for Arrange / Assert (not part of IStockRepository)
     public int GetStock(Ingredient ingredient) =>
         _stocks.TryGetValue(ingredient, out var quantity) ? quantity : 0;
-
-    public IReadOnlyDictionary<Ingredient, int> GetAllStocks() =>
-        new Dictionary<Ingredient, int>(_stocks);
 
     public void SetStock(Ingredient ingredient, int quantity) =>
         _stocks[ingredient] = quantity;
 
-    public void AddStock(Ingredient ingredient, int quantity) =>
-        _stocks[ingredient] = GetStock(ingredient) + quantity;
+    public Task<IReadOnlyDictionary<Ingredient, int>> GetAllStocksAsync() =>
+        Task.FromResult<IReadOnlyDictionary<Ingredient, int>>(new Dictionary<Ingredient, int>(_stocks));
 
-    public bool TryDeductStock(Ingredient ingredient, int quantity)
+    public Task SetStockAsync(Ingredient ingredient, int quantity)
     {
-        if (GetStock(ingredient) < quantity)
-        {
-            return false;
-        }
-
-        _stocks[ingredient] = GetStock(ingredient) - quantity;
-        return true;
+        SetStock(ingredient, quantity);
+        return Task.CompletedTask;
     }
 
-    public bool TryDeductStocks(
-        IReadOnlyDictionary<Ingredient, int> requiredStocks,
-        out Ingredient missingIngredient,
-        out int availableQuantity)
+    public Task AddStockAsync(Ingredient ingredient, int quantity)
+    {
+        _stocks[ingredient] = GetStock(ingredient) + quantity;
+        return Task.CompletedTask;
+    }
+
+    public Task<Result> DeductStocksAsync(IReadOnlyDictionary<Ingredient, int> requiredStocks)
     {
         foreach (var (ing, needed) in requiredStocks)
         {
             var available = GetStock(ing);
             if (available < needed)
             {
-                missingIngredient = ing;
-                availableQuantity = available;
-                return false;
+                return Task.FromResult(Result.Failure(new Error("InsufficientStock", $"Not enough stock for ingredient '{ing}'. Required: {needed}, Available: {available}")));
             }
         }
 
@@ -135,19 +129,11 @@ public sealed class FakeStockRepository : IStockRepository
             _stocks[ing] = GetStock(ing) - needed;
         }
 
-        missingIngredient = default;
-        availableQuantity = 0;
-        return true;
+        return Task.FromResult(Result.Success());
     }
 
-    public decimal GetPrice(Ingredient ingredient) =>
-        _prices.TryGetValue(ingredient, out var price) ? price : 0m;
-
-    public IReadOnlyDictionary<Ingredient, decimal> GetAllPrices() =>
-        new Dictionary<Ingredient, decimal>(_prices);
-
-    public void SetPrice(Ingredient ingredient, decimal price) =>
-        _prices[ingredient] = price;
+    public Task<IReadOnlyDictionary<Ingredient, decimal>> GetAllPricesAsync() =>
+        Task.FromResult<IReadOnlyDictionary<Ingredient, decimal>>(new Dictionary<Ingredient, decimal>(_prices));
 }
 
 public sealed class FakeStudentRepository : IStudentRepository

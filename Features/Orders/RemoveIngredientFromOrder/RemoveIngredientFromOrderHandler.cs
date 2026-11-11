@@ -69,7 +69,7 @@ public class RemoveIngredientFromOrderHandler : ICommandHandler<RemoveIngredient
     }
 
     // Refund deducted stock since ingredient is no longer needed
-    _stockRepo.AddStock(command.Ingredient, line.Quantity);
+    await _stockRepo.AddStockAsync(command.Ingredient, line.Quantity);
 
     _logger.LogInformation("Successfully removed ingredient {Ingredient} from MenuItem {MenuItemId} in Order {OrderId}", command.Ingredient, command.MenuItemId, command.OrderId);
 

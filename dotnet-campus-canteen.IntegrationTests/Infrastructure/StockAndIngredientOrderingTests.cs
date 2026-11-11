@@ -61,7 +61,7 @@ public class StockAndIngredientOrderingTests : IDisposable
     result.IsSuccess.Should().BeTrue();
     result.Value.Ingredient.Should().Be(Ingredient.Tomato);
     result.Value.Quantity.Should().Be(85);
-    _stockRepo.GetStock(Ingredient.Tomato).Should().Be(85);
+    (await _stockRepo.GetStockAsync(Ingredient.Tomato)).Should().Be(85);
   }
 
   [Fact]
@@ -96,9 +96,9 @@ public class StockAndIngredientOrderingTests : IDisposable
     ).Value;
     await _menuItemRepo.AddAsync(burger);
 
-    _stockRepo.SetStock(Ingredient.Bun, 10);
-    _stockRepo.SetStock(Ingredient.BeefPatty, 10);
-    _stockRepo.SetStock(Ingredient.Cheese, 10);
+    await _stockRepo.SetStockAsync(Ingredient.Bun, 10);
+    await _stockRepo.SetStockAsync(Ingredient.BeefPatty, 10);
+    await _stockRepo.SetStockAsync(Ingredient.Cheese, 10);
 
     var handler = new CreateOrderHandler(
       _orderRepo,
@@ -123,9 +123,9 @@ public class StockAndIngredientOrderingTests : IDisposable
     // Assert
     result.IsSuccess.Should().BeTrue();
     // 2 burgers = 2 buns, 2 beef patties, 2 cheese
-    _stockRepo.GetStock(Ingredient.Bun).Should().Be(8);
-    _stockRepo.GetStock(Ingredient.BeefPatty).Should().Be(8);
-    _stockRepo.GetStock(Ingredient.Cheese).Should().Be(8);
+    (await _stockRepo.GetStockAsync(Ingredient.Bun)).Should().Be(8);
+    (await _stockRepo.GetStockAsync(Ingredient.BeefPatty)).Should().Be(8);
+    (await _stockRepo.GetStockAsync(Ingredient.Cheese)).Should().Be(8);
   }
 
   [Fact]
@@ -145,9 +145,9 @@ public class StockAndIngredientOrderingTests : IDisposable
     ).Value;
     await _menuItemRepo.AddAsync(burger);
 
-    _stockRepo.SetStock(Ingredient.Bun, 10);
-    _stockRepo.SetStock(Ingredient.BeefPatty, 1); // Only 1 beef patty!
-    _stockRepo.SetStock(Ingredient.Cheese, 10);
+    await _stockRepo.SetStockAsync(Ingredient.Bun, 10);
+    await _stockRepo.SetStockAsync(Ingredient.BeefPatty, 1); // Only 1 beef patty!
+    await _stockRepo.SetStockAsync(Ingredient.Cheese, 10);
 
     var handler = new CreateOrderHandler(
       _orderRepo,
@@ -173,9 +173,9 @@ public class StockAndIngredientOrderingTests : IDisposable
     result.IsFailure.Should().BeTrue();
     result.Error!.Code.Should().Be("InsufficientStock");
     // Stocks should remain unchanged
-    _stockRepo.GetStock(Ingredient.Bun).Should().Be(10);
-    _stockRepo.GetStock(Ingredient.BeefPatty).Should().Be(1);
-    _stockRepo.GetStock(Ingredient.Cheese).Should().Be(10);
+    (await _stockRepo.GetStockAsync(Ingredient.Bun)).Should().Be(10);
+    (await _stockRepo.GetStockAsync(Ingredient.BeefPatty)).Should().Be(1);
+    (await _stockRepo.GetStockAsync(Ingredient.Cheese)).Should().Be(10);
   }
 
   [Fact]
@@ -195,10 +195,10 @@ public class StockAndIngredientOrderingTests : IDisposable
     ).Value;
     await _menuItemRepo.AddAsync(burger);
 
-    _stockRepo.SetStock(Ingredient.Bun, 10);
-    _stockRepo.SetStock(Ingredient.BeefPatty, 10);
-    _stockRepo.SetStock(Ingredient.Cheese, 10);
-    _stockRepo.SetStock(Ingredient.Mayo, 10);
+    await _stockRepo.SetStockAsync(Ingredient.Bun, 10);
+    await _stockRepo.SetStockAsync(Ingredient.BeefPatty, 10);
+    await _stockRepo.SetStockAsync(Ingredient.Cheese, 10);
+    await _stockRepo.SetStockAsync(Ingredient.Mayo, 10);
 
     var handler = new CreateOrderHandler(
       _orderRepo,
@@ -224,11 +224,11 @@ public class StockAndIngredientOrderingTests : IDisposable
     // Assert
     result.IsSuccess.Should().BeTrue();
     // Bun and BeefPatty should be deducted (2 each)
-    _stockRepo.GetStock(Ingredient.Bun).Should().Be(8);
-    _stockRepo.GetStock(Ingredient.BeefPatty).Should().Be(8);
+    (await _stockRepo.GetStockAsync(Ingredient.Bun)).Should().Be(8);
+    (await _stockRepo.GetStockAsync(Ingredient.BeefPatty)).Should().Be(8);
     // Mayo and Cheese were removed, so stock should remain at 10!
-    _stockRepo.GetStock(Ingredient.Mayo).Should().Be(10);
-    _stockRepo.GetStock(Ingredient.Cheese).Should().Be(10);
+    (await _stockRepo.GetStockAsync(Ingredient.Mayo)).Should().Be(10);
+    (await _stockRepo.GetStockAsync(Ingredient.Cheese)).Should().Be(10);
   }
 
   [Fact]
@@ -291,9 +291,9 @@ public class StockAndIngredientOrderingTests : IDisposable
     ).Value;
     await _menuItemRepo.AddAsync(burger);
 
-    _stockRepo.SetStock(Ingredient.Bun, 10);
-    _stockRepo.SetStock(Ingredient.BeefPatty, 10);
-    _stockRepo.SetStock(Ingredient.Cheese, 10);
+    await _stockRepo.SetStockAsync(Ingredient.Bun, 10);
+    await _stockRepo.SetStockAsync(Ingredient.BeefPatty, 10);
+    await _stockRepo.SetStockAsync(Ingredient.Cheese, 10);
 
     var createHandler = new CreateOrderHandler(
       _orderRepo,
@@ -317,7 +317,7 @@ public class StockAndIngredientOrderingTests : IDisposable
     var orderId = createResult.Value.Id;
 
     // Stock for Cheese should be 9
-    _stockRepo.GetStock(Ingredient.Cheese).Should().Be(9);
+    (await _stockRepo.GetStockAsync(Ingredient.Cheese)).Should().Be(9);
 
     var removeHandler = new RemoveIngredientFromOrderHandler(
       _orderRepo,
@@ -337,7 +337,7 @@ public class StockAndIngredientOrderingTests : IDisposable
     removeResult.Value.RemovedIngredients.Should().Contain(Ingredient.Cheese);
 
     // Cheese stock should now be refunded back to 10!
-    _stockRepo.GetStock(Ingredient.Cheese).Should().Be(10);
+    (await _stockRepo.GetStockAsync(Ingredient.Cheese)).Should().Be(10);
 
     var updatedOrder = await _orderRepo.GetByIdAsync(orderId);
     updatedOrder!.Lines[0].RemovedIngredients.Should().Contain(Ingredient.Cheese);
@@ -360,9 +360,9 @@ public class StockAndIngredientOrderingTests : IDisposable
     ).Value;
     await _menuItemRepo.AddAsync(burger);
 
-    _stockRepo.SetStock(Ingredient.Bun, 10);
-    _stockRepo.SetStock(Ingredient.BeefPatty, 10);
-    _stockRepo.SetStock(Ingredient.Cheese, 10);
+    await _stockRepo.SetStockAsync(Ingredient.Bun, 10);
+    await _stockRepo.SetStockAsync(Ingredient.BeefPatty, 10);
+    await _stockRepo.SetStockAsync(Ingredient.Cheese, 10);
 
     var createHandler = new CreateOrderHandler(
       _orderRepo,
@@ -435,9 +435,9 @@ public class StockAndIngredientOrderingTests : IDisposable
     ).Value;
     await _menuItemRepo.AddAsync(doubleBurger);
 
-    _stockRepo.SetStock(Ingredient.Bun, 5);
-    _stockRepo.SetStock(Ingredient.Cheese, 5);
-    _stockRepo.SetStock(Ingredient.BeefPatty, 1); // Only 1 BeefPatty available, but 2 are required!
+    await _stockRepo.SetStockAsync(Ingredient.Bun, 5);
+    await _stockRepo.SetStockAsync(Ingredient.Cheese, 5);
+    await _stockRepo.SetStockAsync(Ingredient.BeefPatty, 1); // Only 1 BeefPatty available, but 2 are required!
 
     var handler = new GetMenuItemsHandler(_menuItemRepo, _stockRepo, NullLogger<GetMenuItemsHandler>.Instance);
 
@@ -449,7 +449,7 @@ public class StockAndIngredientOrderingTests : IDisposable
     result.Value.Should().NotContain(item => item.Id == doubleBurger.Id);
 
     // Now update stock to 2 BeefPatties
-    _stockRepo.SetStock(Ingredient.BeefPatty, 2);
+    await _stockRepo.SetStockAsync(Ingredient.BeefPatty, 2);
     var result2 = await handler.HandleAsync(new GetMenuItemsQuery(OnlyAvailable: true));
     result2.Value.Should().Contain(item => item.Id == doubleBurger.Id);
   }
@@ -514,9 +514,9 @@ public class StockAndIngredientOrderingTests : IDisposable
     ).Value;
     await _menuItemRepo.AddAsync(burger);
 
-    _stockRepo.SetStock(Ingredient.Bun, 10);
-    _stockRepo.SetStock(Ingredient.BeefPatty, 10);
-    _stockRepo.SetStock(Ingredient.Cheese, 10);
+    await _stockRepo.SetStockAsync(Ingredient.Bun, 10);
+    await _stockRepo.SetStockAsync(Ingredient.BeefPatty, 10);
+    await _stockRepo.SetStockAsync(Ingredient.Cheese, 10);
 
     var createHandler = new CreateOrderHandler(
       _orderRepo,
