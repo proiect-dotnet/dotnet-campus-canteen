@@ -2,7 +2,6 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit.Abstractions;
 using dotnet_campus_canteen.Domain.Forecasting;
-using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Infrastructure.Forecasting;
 using dotnet_campus_canteen.Tests.TestDoubles;

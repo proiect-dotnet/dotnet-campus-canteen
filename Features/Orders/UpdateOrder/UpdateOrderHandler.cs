@@ -69,7 +69,7 @@ public class UpdateOrderHandler : ICommandHandler<UpdateOrderCommand, UpdateOrde
 
           foreach (var ing in remaining)
           {
-            _stockRepo.AddStock(ing, line.Quantity);
+            await _stockRepo.AddStockAsync(ing, line.Quantity);
           }
         }
       }

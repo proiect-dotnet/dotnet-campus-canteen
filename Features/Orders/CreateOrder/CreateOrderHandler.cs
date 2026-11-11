@@ -155,11 +155,11 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     }
 
     // Deduct stock atomically
-    if (!_stockRepo.TryDeductStocks(requiredStocks, out var missingIngredient, out var availableQty))
+    var deductResult = await _stockRepo.DeductStocksAsync(requiredStocks);
+    if (deductResult.IsFailure)
     {
-      var error = new Error("InsufficientStock", $"Not enough stock for ingredient '{missingIngredient}'. Required: {requiredStocks[missingIngredient]}, Available: {availableQty}");
-      _logger.LogWarning("Insufficient stock for Order creation: {Message}", error.Message);
-      return Result.Failure<CreateOrderResponse>(error);
+      _logger.LogWarning("Insufficient stock for Order creation: {Message}", deductResult.Error!.Message);
+      return Result.Failure<CreateOrderResponse>(deductResult.Error!);
     }
 
     var newId = Guid.NewGuid();
@@ -169,7 +169,7 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       // Rollback deducted stock
       foreach (var (ing, needed) in requiredStocks)
       {
-        _stockRepo.AddStock(ing, needed);
+        await _stockRepo.AddStockAsync(ing, needed);
       }
       _logger.LogWarning("Failed to create Order: {Message}", orderResult.Error!.Message);
       return Result.Failure<CreateOrderResponse>(orderResult.Error!);
@@ -182,7 +182,7 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       // Rollback deducted stock
       foreach (var (ing, needed) in requiredStocks)
       {
-        _stockRepo.AddStock(ing, needed);
+        await _stockRepo.AddStockAsync(ing, needed);
       }
       _logger.LogWarning("Failed to create Order with ID {OrderId}: {Message}", order.Id, addResult.Error!.Message);
       return Result.Failure<CreateOrderResponse>(addResult.Error!);

@@ -24,7 +24,7 @@ public class GetMenuItemsHandler : IQueryHandler<GetMenuItemsQuery, IReadOnlyLis
     var items = await _menuItemRepo.GetAllAsync();
     if (query.OnlyAvailable == true)
     {
-      var stocks = _stockRepo.GetAllStocks();
+      var stocks = await _stockRepo.GetAllStocksAsync();
       items = items.Where(item => item.IngredientCounts.All(pair => stocks.TryGetValue(pair.Key, out var q) && q >= pair.Value)).ToList();
     }
 

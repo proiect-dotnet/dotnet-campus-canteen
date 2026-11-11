@@ -1,7 +1,6 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using dotnet_campus_canteen.Domain.Forecasting;
-using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Features.Forecasting.GetMenuItemForecast;
 using dotnet_campus_canteen.Features.Forecasting.GetOrderForecast;
@@ -245,7 +244,7 @@ public sealed class GetStockNeedsHandlerTests
         await handler.HandleAsync(new GetStockNeedsQuery(7));
 
         // Assert
-        stockRepo.GetAllStocks().Should().Equal(new Dictionary<Ingredient, int> { [Ingredient.Bun] = 4 });
+        (await stockRepo.GetAllStocksAsync()).Should().Equal(new Dictionary<Ingredient, int> { [Ingredient.Bun] = 4 });
         menuRepo.Items.Should().ContainSingle();
     }
 

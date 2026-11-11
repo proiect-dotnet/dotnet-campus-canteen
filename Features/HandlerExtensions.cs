@@ -2,6 +2,7 @@ using dotnet_campus_canteen.Features.Common;
 using dotnet_campus_canteen.Features.DailyMenus.CreateDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.DeleteDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuById;
+using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuSuggestion;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenus;
 using dotnet_campus_canteen.Features.DailyMenus.UpdateDailyMenu;
 using dotnet_campus_canteen.Features.Forecasting.GetMenuItemForecast;
@@ -18,16 +19,21 @@ using dotnet_campus_canteen.Features.MenuItems.UpdateMenuItemPrice;
 using dotnet_campus_canteen.Features.Orders.CancelOrder;
 using dotnet_campus_canteen.Features.Orders.ConfirmOrder;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
+using dotnet_campus_canteen.Features.Orders.GetOrderById;
 using dotnet_campus_canteen.Features.Orders.GetOrderReadyTime;
+using dotnet_campus_canteen.Features.Orders.GetOrderStatus;
 using dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
 using dotnet_campus_canteen.Features.Orders.MarkOrderNoShow;
 using dotnet_campus_canteen.Features.Orders.MarkOrderPickedUp;
 using dotnet_campus_canteen.Features.Orders.MarkOrderReady;
+using dotnet_campus_canteen.Features.Orders.ProcessExpiredOrders;
 using dotnet_campus_canteen.Features.Orders.RemoveIngredientFromOrder;
 using dotnet_campus_canteen.Features.Orders.UpdateOrder;
+using dotnet_campus_canteen.Features.Reports.GetDailyReport;
 using dotnet_campus_canteen.Features.Stocks.GetStocks;
 using dotnet_campus_canteen.Features.Stocks.UpdateStockCount;
 using dotnet_campus_canteen.Features.Students.DeleteStudent;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace dotnet_campus_canteen.Features;
 
@@ -35,6 +41,8 @@ public static class HandlerExtensions
 {
   public static IServiceCollection AddFeatureHandlers(this IServiceCollection services)
   {
+    services.TryAddSingleton(TimeProvider.System);
+
     // MenuItems
     services.AddScoped<ICommandHandler<CreateMenuItemCommand, CreateMenuItemResponse>, CreateMenuItemHandler>();
     services.AddScoped<IQueryHandler<GetMenuItemByIdQuery, GetMenuItemByIdResponse>, GetMenuItemByIdHandler>();
@@ -51,6 +59,7 @@ public static class HandlerExtensions
     services.AddScoped<IQueryHandler<GetDailyMenusQuery, IReadOnlyList<GetDailyMenusResponse>>, GetDailyMenusHandler>();
     services.AddScoped<ICommandHandler<UpdateDailyMenuCommand, UpdateDailyMenuResponse>, UpdateDailyMenuHandler>();
     services.AddScoped<ICommandHandler<DeleteDailyMenuCommand>, DeleteDailyMenuHandler>();
+    services.AddScoped<IQueryHandler<GetDailyMenuSuggestionQuery, GetDailyMenuSuggestionResponse>, GetDailyMenuSuggestionHandler>();
 
     // Orders
     services.AddScoped<ICommandHandler<CreateOrderCommand, CreateOrderResponse>, CreateOrderHandler>();
@@ -62,7 +71,13 @@ public static class HandlerExtensions
     services.AddScoped<ICommandHandler<MarkOrderPickedUpCommand, MarkOrderPickedUpResponse>, MarkOrderPickedUpHandler>();
     services.AddScoped<ICommandHandler<MarkOrderNoShowCommand, MarkOrderNoShowResponse>, MarkOrderNoShowHandler>();
     services.AddScoped<ICommandHandler<MarkAlmostReadyOrdersCommand, MarkAlmostReadyOrdersResponse>, MarkAlmostReadyOrdersHandler>();
+    services.AddScoped<ICommandHandler<ProcessExpiredOrdersCommand, ProcessExpiredOrdersResponse>, ProcessExpiredOrdersHandler>();
     services.AddScoped<IQueryHandler<GetOrderReadyTimeQuery, GetOrderReadyTimeResponse>, GetOrderReadyTimeHandler>();
+    services.AddScoped<IQueryHandler<GetOrderByIdQuery, GetOrderByIdResponse>, GetOrderByIdHandler>();
+    services.AddScoped<IQueryHandler<GetOrderStatusQuery, GetOrderStatusResponse>, GetOrderStatusHandler>();
+
+    // Reports
+    services.AddScoped<IQueryHandler<GetDailyReportQuery, GetDailyReportResponse>, GetDailyReportHandler>();
 
     // Stocks
     services.AddScoped<ICommandHandler<UpdateStockCountCommand, UpdateStockCountResponse>, UpdateStockCountHandler>();

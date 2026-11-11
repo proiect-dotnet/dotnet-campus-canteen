@@ -1254,3 +1254,55 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 - **Result / Changes:** see `git status`; new slice `Features/Forecasting/GetMenuItemForecast/`, new domain types and `BaselineForecaster`, `Infrastructure/Forecasting/MenuItemDemandForecaster.cs`, wiring in `ForecastEndpoints.cs`, `HandlerExtensions.cs`, `ForecastingExtensions.cs`, README "Forecasting" section.
 
 - **Verification:** `dotnet build dotnet-campus-canteen.slnx` -> 0 warnings, 0 errors. `dotnet test dotnet-campus-canteen.slnx` -> unit 245/245, encryption 4/4, integration 188/188. Coverage (`--collect:"XPlat Code Coverage"`): forecasting domain code and handlers 100% lines and branches; `SsaDemandForecaster` has the known unreachable non-finite guard; `SyntheticOrderHistoryProvider` and `ForecastingExtensions` are covered by integration tests. `ConcurrentOrderTests` failed in 3 of 117 runs on this working copy and 0 of 106 on a clean export of HEAD, with `SqliteException: unable to delete/modify user-function due to active statements` while a connection opens; forecasting code is not on that path, and the difference is not statistically conclusive. Not changed here.
+
+
+---
+
+### Prompt Log: 2026-11-11 - Dead-code cleanup and daily menu suggestion
+
+- **User Prompt:**
+  > Phase 1: analyse the repo (recent commits, ML inventory, daily menus, dead-code candidates in groups a/b/c). Phase 2: remove only provably dead code (group a) and unused usings, build and test after each group. Phase 3: if the data allows it, add `GET /api/v1/kitchen/dailymenus/suggestion?date=&size=` that only suggests a menu (demand score + stock, variety and quick/slow rules), evaluated against baselines on held-out synthetic days. No git writes, no new database columns.
+
+- **Skills used:** `cqrs` (query slice GetDailyMenuSuggestion), `unit-testing`, `integration-testing`; `efcore-sqlite-repositories` read only (no persistence change).
+
+- **Inspection findings - unit-testing / integration-testing:**
+
+| Production unit | Success behaviors | Failure/edge behaviors | Fakes |
+|---|---|---|---|
+| `DailyMenuSelector` | top N by portions, tie by name, reasons, quick swap | stock exclusion (shared ingredient, twice per portion), yesterday's items last, no quick item fits, stock dictionary unchanged | none |
+| `DailyMenuSuggestionLimits` | size 1..20, date tomorrow..+14 | 0, -1, 21, today, +15 | none |
+| `DailyMenuSuggestionEvaluator` | overlap per ranking | no history, too short, cold-start fallback | `LastValueDemandForecaster` |
+| `GetDailyMenuSuggestionHandler` | defaults, inputs passed, mapping | 400 size/date, stock and menus unchanged | `FakeDailyMenuSuggester`, repositories, `FakeTimeProvider` |
+| `ForecastDailyMenuSuggester` | horizon, ranking, determinism, backtest | empty menu | forecasting fakes, real SSA on synthetic data |
+
+| Method | Route | Success code | Failure conditions and codes |
+|---|---|---|---|
+| GET | /api/v1/kitchen/dailymenus/suggestion | 200 | 400 size outside 1..20, 400 date outside tomorrow..+14 |
+
+- **Decisions:** the existing per-product forecast is the score (no new model): the synthetic history assumes every item is offered every day, so features such as "days since last on a menu" would have no signal. Default size 5 was fixed before measuring.
+
+- **Cleanup (group a only):** removed `MenuItem.SetDescription`, `MenuItem.SetIngredients`, the `(name, description, price)` overloads of `MenuItem.Update` and `MenuItem.UpdateDetails`, `EndpointExtensions.MapApiEndpoints`, `DatabaseExtensions.AddDatabase`, `DatabaseExtensions.InitDatabaseConnections(WebApplicationBuilder)`, the `NetMoney` package and 37 unused usings (IDE0005). 31 files, 73 lines deleted. `DatabaseExtensions.InitializeDatabase` was kept because two SKILL.md files still name it.
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` -> 0 warnings, 0 errors. `dotnet test dotnet-campus-canteen.slnx` -> encryption 4/4, unit 312/312, integration 203/203. New code 100% lines and branches. Backtest (top 5, 14 products, end 2026-10-31): model 94.3%, same weekday 87.1%, most sold 77.1%; over 28 end dates top 7 loses to same weekday (82.9% vs 83.8%). `ConcurrentOrderTests` still fails now and then (same SQLite error as before, shared test connection); not changed here.
+
+
+---
+
+### Prompt Log: 2026-11-11 - Remove remaining synchronous code (stock repository)
+
+- **User Prompt:**
+  > The professor saw synchronous code that was no longer used now that the app is async. Are there really none left? -> "fa-le pe amandoua si ruleaza testele" (remove the unused synchronous `InitializeDatabase` and make `IStockRepository` async, then run the tests).
+
+- **Skills used:** `efcore-sqlite-repositories` (stock repository), `cqrs` (handlers await the repository), `unit-testing` / `integration-testing` (fake and tests updated).
+
+- **Deviation from the efcore-sqlite-repositories skill (on purpose, asked by the user):** the skill said `IStockRepository` stays synchronous and that `Domain/**` and `Features/**` must not change. The interface and 9 handlers changed. The facts in `efcore-sqlite-repositories`, `cqrs` and `integration-testing` SKILL.md were updated to the new state.
+
+- **Changes:**
+  - Removed `DatabaseExtensions.InitializeDatabase` (sync, never called; `Program.cs` uses `InitializeDatabaseAsync`) and the sync `AppDbContext.SaveChanges` override (its only caller was the stock repository).
+  - `IStockRepository` is now `GetAllStocksAsync`, `SetStockAsync`, `AddStockAsync`, `DeductStocksAsync` (returns `Task<Result>`, error `InsufficientStock` with the same message as before, instead of `out` parameters), `GetAllPricesAsync`.
+  - Removed `GetStock`, `TryDeductStock`, `GetPrice`, `SetPrice`: no production code called them (only tests).
+  - `SqliteStockRepository`: `lock` replaced by a static `SemaphoreSlim(1, 1)` because `lock` cannot contain `await`; `Find`/`Reload`/`SaveChanges` replaced by their async versions.
+  - Tests: `FakeStockRepository` implements the async interface (keeps `GetStock`/`SetStock` as test helpers), integration tests use a test-only `GetStockAsync` extension. Removed the `GetPrice`/`SetPrice`/negative `TryDeductStock` tests; added tests for multi-ingredient atomic failure and empty requirements.
+  - No database column changed; `campus_canteen.db` can stay.
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` -> 0 warnings, 0 errors. `dotnet test dotnet-campus-canteen.slnx` -> encryption 4/4, unit 312/312, integration 200/200. `grep` for `SaveChanges(`, `.Find(`, `.Reload()`, `EnsureCreated()`, `.Result`, `.Wait()` in production code -> no matches.

@@ -5,7 +5,6 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 
 namespace dotnet_campus_canteen.Tests.Infrastructure.DataSeeding;
 

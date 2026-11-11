@@ -175,6 +175,28 @@ public class Order
     return Result.Success();
   }
 
+  public bool IsDueForNoShow(DateTimeOffset now)
+  {
+    return (Status == OrderStatus.Placed || Status == OrderStatus.Cooking || Status == OrderStatus.Ready)
+           && now.UtcDateTime >= PickupWindow.End;
+  }
+
+  public Result MarkAsNoShow(TimeProvider timeProvider)
+  {
+    if (timeProvider is null)
+    {
+      return Result.Failure(new Error("InvalidTimeProvider", "TimeProvider cannot be null"));
+    }
+
+    var now = timeProvider.GetUtcNow();
+    if (now.UtcDateTime < PickupWindow.End)
+    {
+      return Result.Failure(new Error("PickupWindowNotExpired", $"Cannot mark Order as NoShow before its pickup window has expired | PickupWindow End: {PickupWindow.End:s}, Current Time: {now:s}"));
+    }
+
+    return MarkNoShow();
+  }
+
   public Result RemoveIngredientFromLine(Guid lineOrMenuItemId, Ingredient ingredient, MenuItem menuItem)
   {
     if (Status != OrderStatus.Placed)

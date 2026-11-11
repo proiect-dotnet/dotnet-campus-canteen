@@ -15,12 +15,12 @@ public class GetStocksHandler : IQueryHandler<GetStocksQuery, IReadOnlyList<Stoc
     _logger = logger;
   }
 
-  public Task<Result<IReadOnlyList<StockDto>>> HandleAsync(GetStocksQuery query)
+  public async Task<Result<IReadOnlyList<StockDto>>> HandleAsync(GetStocksQuery query)
   {
     _logger.LogInformation("Fetching stocks");
 
-    var allStocks = _stockRepo.GetAllStocks();
-    var allPrices = _stockRepo.GetAllPrices();
+    var allStocks = await _stockRepo.GetAllStocksAsync();
+    var allPrices = await _stockRepo.GetAllPricesAsync();
 
     var list = new List<StockDto>();
     if (query.Ingredient.HasValue)
@@ -40,6 +40,6 @@ public class GetStocksHandler : IQueryHandler<GetStocksQuery, IReadOnlyList<Stoc
     }
 
     _logger.LogInformation("Successfully fetched {Count} stock items", list.Count);
-    return Task.FromResult(Result.Success<IReadOnlyList<StockDto>>(list.AsReadOnly()));
+    return Result.Success<IReadOnlyList<StockDto>>(list.AsReadOnly());
   }
 }

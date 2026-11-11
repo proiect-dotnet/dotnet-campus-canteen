@@ -1,17 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
-using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
 using dotnet_campus_canteen.Features.Orders.CancelOrder;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
-using dotnet_campus_canteen.Features.Orders.UpdateOrder;
 using dotnet_campus_canteen.Features.Stocks.GetStocks;
-using dotnet_campus_canteen.Features.Stocks.UpdateStockCount;
 using dotnet_campus_canteen.Features.Students.CreateStudent;
 using dotnet_campus_canteen.Tests.Infrastructure;
 using FluentAssertions;
-using Xunit;
 
 namespace dotnet_campus_canteen.Tests.Features.Orders;
 
