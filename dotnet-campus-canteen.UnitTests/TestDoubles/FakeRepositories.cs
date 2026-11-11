@@ -1,6 +1,5 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.DailyMenus;
-using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Stocks;

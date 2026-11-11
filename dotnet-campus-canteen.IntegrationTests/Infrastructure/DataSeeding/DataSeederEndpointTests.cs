@@ -6,10 +6,8 @@ using dotnet_campus_canteen.Features.Stocks.GetStocks;
 using dotnet_campus_canteen.Features.Students.GetStudents;
 using dotnet_campus_canteen.Infrastructure;
 using dotnet_campus_canteen.Infrastructure.DataSeeding;
-using dotnet_campus_canteen.Tests.Infrastructure;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 
 namespace dotnet_campus_canteen.Tests.Infrastructure.DataSeeding;
 

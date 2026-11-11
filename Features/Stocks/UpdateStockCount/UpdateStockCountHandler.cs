@@ -1,5 +1,4 @@
 using dotnet_campus_canteen.Domain.Common;
-using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Features.Common;
 

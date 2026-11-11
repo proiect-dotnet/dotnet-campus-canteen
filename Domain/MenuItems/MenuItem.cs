@@ -94,16 +94,6 @@ public class MenuItem
     return Result.Success();
   }
 
-  public void SetDescription(string? description)
-  {
-    Description = description;
-  }
-
-  public void SetIngredients(IReadOnlyCollection<Ingredient> ingredients)
-  {
-    Ingredients = ingredients ?? [];
-  }
-
   public Result SetImgUrl(string imgUrl)
   {
     var validation = ValidateImgUrl(imgUrl);
@@ -156,17 +146,8 @@ public class MenuItem
 
     return Result.Success();
   }
-  public Result Update(string name, string? description, Price price, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null)
-  {
-    return Update(name, price, description, imgUrl, ingredients);
-  }
 
   public Result UpdateDetails(string name, Price price, string? description = null, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null)
-  {
-    return Update(name, price, description, imgUrl, ingredients);
-  }
-
-  public Result UpdateDetails(string name, string? description, Price price, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null)
   {
     return Update(name, price, description, imgUrl, ingredients);
   }

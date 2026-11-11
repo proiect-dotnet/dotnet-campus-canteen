@@ -1,10 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
-using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
-using dotnet_campus_canteen.Features.Orders.CreateOrder;
 using dotnet_campus_canteen.Features.Students.CreateStudent;
 using dotnet_campus_canteen.Tests.Infrastructure;
 

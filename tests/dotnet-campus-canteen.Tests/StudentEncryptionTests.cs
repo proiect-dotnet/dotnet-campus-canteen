@@ -4,7 +4,6 @@ using dotnet_campus_canteen.Infrastructure.Encryption;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Xunit;
 
 namespace dotnet_campus_canteen.Tests;
 

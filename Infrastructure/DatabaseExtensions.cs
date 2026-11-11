@@ -30,17 +30,6 @@ public static class DatabaseExtensions
     return services;
   }
 
-  public static IServiceCollection AddDatabase(this IServiceCollection services, IConfiguration configuration)
-  {
-    return services.InitDatabaseConnections(configuration);
-  }
-
-  public static WebApplicationBuilder InitDatabaseConnections(this WebApplicationBuilder builder)
-  {
-    builder.Services.InitDatabaseConnections(builder.Configuration);
-    return builder;
-  }
-
   public static async Task<WebApplication> InitializeDatabaseAsync(this WebApplication app, string[]? args = null)
   {
     using var scope = app.Services.CreateScope();

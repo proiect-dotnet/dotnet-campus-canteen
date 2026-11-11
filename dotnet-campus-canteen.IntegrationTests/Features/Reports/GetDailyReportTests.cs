@@ -1,8 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
-using dotnet_campus_canteen.Features.Orders.CreateOrder;
 using dotnet_campus_canteen.Features.Reports.GetDailyReport;
 using dotnet_campus_canteen.Features.Students.CreateStudent;
 using dotnet_campus_canteen.Tests.Infrastructure;

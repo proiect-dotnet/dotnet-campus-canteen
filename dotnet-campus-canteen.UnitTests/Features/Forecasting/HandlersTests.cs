@@ -1,7 +1,6 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using dotnet_campus_canteen.Domain.Forecasting;
-using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Features.Forecasting.GetMenuItemForecast;
 using dotnet_campus_canteen.Features.Forecasting.GetOrderForecast;

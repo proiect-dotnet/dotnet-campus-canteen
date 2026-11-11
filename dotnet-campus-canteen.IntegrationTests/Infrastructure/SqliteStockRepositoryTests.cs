@@ -1,9 +1,7 @@
-using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Infrastructure;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Xunit;
 
 namespace dotnet_campus_canteen.Tests.Infrastructure;
 

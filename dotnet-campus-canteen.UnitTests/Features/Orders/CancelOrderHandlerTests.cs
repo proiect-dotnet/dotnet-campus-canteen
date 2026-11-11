@@ -1,4 +1,3 @@
-using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
@@ -6,7 +5,6 @@ using dotnet_campus_canteen.Features.Orders.CancelOrder;
 using dotnet_campus_canteen.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Xunit;
 
 namespace dotnet_campus_canteen.Tests.Features.Orders;
 
