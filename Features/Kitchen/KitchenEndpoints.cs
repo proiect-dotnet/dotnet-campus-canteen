@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Features.DailyMenus.CreateDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.DeleteDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuByDate;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuById;
+using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuSuggestion;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenus;
 using dotnet_campus_canteen.Features.DailyMenus.RemoveMenuItemFromDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.UpdateDailyMenu;
@@ -65,6 +66,7 @@ public static class KitchenEndpoints
       GetDailyMenusEndpoint.Map(dailyGroup);
       GetDailyMenuByIdEndpoint.Map(dailyGroup);
       GetDailyMenuByDateEndpoint.Map(dailyGroup);
+      GetDailyMenuSuggestionEndpoint.Map(dailyGroup);
       
       var menuGroup = root.MapGroup("/menuitem");
       CreateMenuItemEndpoint.Map(menuGroup);

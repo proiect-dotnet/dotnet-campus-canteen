@@ -2,6 +2,7 @@ using dotnet_campus_canteen.Features.Common;
 using dotnet_campus_canteen.Features.DailyMenus.CreateDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.DeleteDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuById;
+using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuSuggestion;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenus;
 using dotnet_campus_canteen.Features.DailyMenus.UpdateDailyMenu;
 using dotnet_campus_canteen.Features.Forecasting.GetMenuItemForecast;
@@ -58,6 +59,7 @@ public static class HandlerExtensions
     services.AddScoped<IQueryHandler<GetDailyMenusQuery, IReadOnlyList<GetDailyMenusResponse>>, GetDailyMenusHandler>();
     services.AddScoped<ICommandHandler<UpdateDailyMenuCommand, UpdateDailyMenuResponse>, UpdateDailyMenuHandler>();
     services.AddScoped<ICommandHandler<DeleteDailyMenuCommand>, DeleteDailyMenuHandler>();
+    services.AddScoped<IQueryHandler<GetDailyMenuSuggestionQuery, GetDailyMenuSuggestionResponse>, GetDailyMenuSuggestionHandler>();
 
     // Orders
     services.AddScoped<ICommandHandler<CreateOrderCommand, CreateOrderResponse>, CreateOrderHandler>();

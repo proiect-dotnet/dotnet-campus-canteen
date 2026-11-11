@@ -2,6 +2,7 @@ using dotnet_campus_canteen.Features;
 using dotnet_campus_canteen.Features.Orders;
 using dotnet_campus_canteen.Infrastructure;
 using dotnet_campus_canteen.Infrastructure.Forecasting;
+using dotnet_campus_canteen.Infrastructure.MenuSuggestions;
 using dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
 using dotnet_campus_canteen.Infrastructure.ReadyTimes;
 
@@ -16,6 +17,7 @@ builder.Services.AddFeatureHandlers();
 builder.Services.AddForecasting();
 builder.Services.Configure<ReadyTimeOptions>(builder.Configuration.GetSection(ReadyTimeOptions.SectionName));
 builder.Services.AddReadyTimeEstimation();
+builder.Services.AddDailyMenuSuggestions();
 builder.Services.AddHostedService<AlmostReadyBackgroundService>();
 
 var app = builder.Build();
