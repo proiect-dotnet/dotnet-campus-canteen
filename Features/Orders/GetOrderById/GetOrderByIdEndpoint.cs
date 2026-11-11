@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class GetOrderByIdEndpoint
 
   private static async Task<Results<Ok<GetOrderByIdResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      IQueryHandler<GetOrderByIdQuery, GetOrderByIdResponse> handler)
+      [FromServices] IQueryHandler<GetOrderByIdQuery, GetOrderByIdResponse> handler)
   {
     var result = await handler.HandleAsync(new GetOrderByIdQuery(id));
     if (result.IsFailure)

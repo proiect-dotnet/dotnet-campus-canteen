@@ -1,4 +1,5 @@
-using dotnet_campus_canteen.Domain.Students;
+using Microsoft.AspNetCore.Mvc;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.Students.GetStudentsByLastName;
@@ -10,22 +11,17 @@ public class GetStudentsByLastNameEndpoint
     group.MapGet("/lastname/{lastName}", Handle);
   }
 
-  private static async Task<Ok<List<GetStudentsByLastNameResponse>>> Handle(
+  private static async Task<Results<Ok<IReadOnlyList<GetStudentsByLastNameResponse>>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       string lastName,
-      IStudentRepository repo,
-      ILogger<GetStudentsByLastNameEndpoint> logger
+      [FromServices] IQueryHandler<GetStudentsByLastNameQuery, IReadOnlyList<GetStudentsByLastNameResponse>> handler
       )
   {
-    logger.LogInformation("Fetching Students with LastName {LastName}", lastName);
-    var students = await repo.GetByLastNameAsync(lastName);
-    var response = students.Select(s => new GetStudentsByLastNameResponse(
-        s.Id,
-        s.FirstName,
-        s.LastName,
-        s.PhoneNumber,
-        s.OrderHistory.ToList()
-    )).ToList();
+    var result = await handler.HandleAsync(new GetStudentsByLastNameQuery(lastName));
+    if (result.IsFailure)
+    {
+      return result.Error!.ToHttpResult<Ok<IReadOnlyList<GetStudentsByLastNameResponse>>>();
+    }
 
-    return TypedResults.Ok(response);
+    return TypedResults.Ok(result.Value);
   }
 }

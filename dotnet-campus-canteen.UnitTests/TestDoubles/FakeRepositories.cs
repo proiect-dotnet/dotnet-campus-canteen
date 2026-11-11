@@ -30,6 +30,9 @@ public sealed class FakeMenuItemRepository : IMenuItemRepository
     public Task<IReadOnlyList<MenuItem>> GetAllAsync() =>
         Task.FromResult<IReadOnlyList<MenuItem>>(Items.ToList());
 
+    public Task<IReadOnlyList<MenuItem>> GetByIdsAsync(IReadOnlyCollection<Guid> ids) =>
+        Task.FromResult<IReadOnlyList<MenuItem>>(Items.Where(item => ids.Contains(item.Id)).ToList());
+
     public Task<Result> UpdateAsync(MenuItem item)
     {
         return Task.FromResult(UpdateResult);
@@ -186,6 +189,9 @@ public sealed class FakeOrderRepository : IOrderRepository
 
     public Task<IReadOnlyList<Order>> GetAllAsync() =>
         Task.FromResult<IReadOnlyList<Order>>(Orders.ToList());
+
+    public Task<IReadOnlyList<Order>> GetByStatusesAsync(IReadOnlyCollection<OrderStatus> statuses) =>
+        Task.FromResult<IReadOnlyList<Order>>(Orders.Where(order => statuses.Contains(order.Status)).ToList());
 
     public Task<Result> UpdateAsync(Order order) =>
         Task.FromResult(Result.Success());

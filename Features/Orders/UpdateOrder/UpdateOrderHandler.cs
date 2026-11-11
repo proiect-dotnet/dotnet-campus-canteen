@@ -39,6 +39,7 @@ public class UpdateOrderHandler : ICommandHandler<UpdateOrderCommand, UpdateOrde
     Result transitionResult = command.Status switch
     {
       OrderStatus.Cooking => order.MarkCooking(),
+      OrderStatus.AlmostReady => order.MarkAlmostReady(),
       OrderStatus.Ready => order.MarkReady(),
       OrderStatus.Cancelled => order.Cancel(),
       OrderStatus.PickedUp => order.MarkPickedUp(),

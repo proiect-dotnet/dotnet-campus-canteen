@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class MarkOrderNoShowEndpoint
 
   private static async Task<Results<Ok<MarkOrderNoShowResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      ICommandHandler<MarkOrderNoShowCommand, MarkOrderNoShowResponse> handler)
+      [FromServices] ICommandHandler<MarkOrderNoShowCommand, MarkOrderNoShowResponse> handler)
   {
     var result = await handler.HandleAsync(new MarkOrderNoShowCommand(id));
     if (result.IsFailure)

@@ -1,4 +1,5 @@
-using dotnet_campus_canteen.Domain.Students;
+using Microsoft.AspNetCore.Mvc;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.Students.GetStudents;
@@ -10,14 +11,16 @@ public class GetStudentsEndpoint
     group.MapGet("/", Handle);
   }
 
-  private static async Task<Ok<List<GetStudentsResponse>>> Handle(
-      IStudentRepository repo,
-      ILogger<GetStudentsEndpoint> logger
+  private static async Task<Results<Ok<IReadOnlyList<GetStudentsResponse>>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
+      [FromServices] IQueryHandler<GetStudentsQuery, IReadOnlyList<GetStudentsResponse>> handler
       )
   {
-    logger.LogInformation("Fetching all Students");
-    var students = await repo.GetAllAsync();
-    var response = students.Select(s => new GetStudentsResponse(s.Id, s.FirstName, s.LastName, s.PhoneNumber, s.OrderHistory.ToList())).ToList();
-    return TypedResults.Ok(response);
+    var result = await handler.HandleAsync(new GetStudentsQuery());
+    if (result.IsFailure)
+    {
+      return result.Error!.ToHttpResult<Ok<IReadOnlyList<GetStudentsResponse>>>();
+    }
+
+    return TypedResults.Ok(result.Value);
   }
 }

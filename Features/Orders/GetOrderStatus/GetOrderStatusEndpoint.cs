@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class GetOrderStatusEndpoint
 
   private static async Task<Results<Ok<GetOrderStatusResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      IQueryHandler<GetOrderStatusQuery, GetOrderStatusResponse> handler)
+      [FromServices] IQueryHandler<GetOrderStatusQuery, GetOrderStatusResponse> handler)
   {
     var result = await handler.HandleAsync(new GetOrderStatusQuery(id));
     if (result.IsFailure)

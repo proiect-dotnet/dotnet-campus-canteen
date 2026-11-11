@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -13,7 +14,7 @@ public class GetMenuItemForecastEndpoint
   private static async Task<Results<Ok<IReadOnlyList<GetMenuItemForecastResponse>>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       int? days,
       Guid? menuItemId,
-      IQueryHandler<GetMenuItemForecastQuery, IReadOnlyList<GetMenuItemForecastResponse>> handler
+      [FromServices] IQueryHandler<GetMenuItemForecastQuery, IReadOnlyList<GetMenuItemForecastResponse>> handler
       )
   {
     var result = await handler.HandleAsync(new GetMenuItemForecastQuery(days, menuItemId));

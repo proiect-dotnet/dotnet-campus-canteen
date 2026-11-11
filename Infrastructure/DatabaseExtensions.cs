@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.DailyMenus;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
@@ -25,6 +26,7 @@ public static class DatabaseExtensions
     services.AddScoped<IStudentRepository, SqliteStudentRepository>();
     services.AddScoped<IOrderRepository, SqliteOrderRepository>();
     services.AddScoped<IStockRepository, SqliteStockRepository>();
+    services.AddScoped<IUnitOfWork, SqliteUnitOfWork>();
     services.AddScoped<IDataSeeder, DataSeeder>();
 
     return services;

@@ -58,7 +58,7 @@ public class GetDailyMenuSuggestionHandler : IQueryHandler<GetDailyMenuSuggestio
     var menuItems = await _menuItemRepo.GetAllAsync();
     if (menuItems.Count == 0)
     {
-      _logger.LogWarning("No MenuItems found: there is nothing to suggest for {Date}", date);
+      _logger.LogWarning("No MenuItems found: there is nothing to suggest for {Date}: {Message}", date, "Menu catalog is empty");
     }
 
     var previousDayMenu = await _dailyMenuRepo.GetByDateAsync(DateOnly.FromDayNumber(date.DayNumber - 1));

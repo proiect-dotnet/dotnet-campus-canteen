@@ -33,14 +33,8 @@ public class ProcessExpiredOrdersHandler : ICommandHandler<ProcessExpiredOrdersC
     var dueOrders = orders.Where(o => o.IsDueForNoShow(now)).ToList();
 
     var marked = new List<Guid>();
-    foreach (var dueOrder in dueOrders)
+    foreach (var order in dueOrders)
     {
-      var order = await _repo.GetByIdAsync(dueOrder.Id);
-      if (order is null)
-      {
-        continue;
-      }
-
       var result = order.MarkAsNoShow(_timeProvider);
       if (result.IsFailure)
       {
@@ -58,7 +52,7 @@ public class ProcessExpiredOrdersHandler : ICommandHandler<ProcessExpiredOrdersC
       marked.Add(order.Id);
     }
 
-    _logger.LogInformation("Marked {Count} Orders as NoShow", marked.Count);
+    _logger.LogInformation("Marked {Count} expired orders as NoShow", marked.Count);
     return Result.Success(new ProcessExpiredOrdersResponse(now, marked));
   }
 }

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class GetDailyMenuByIdEndpoint
 
   private static async Task<Results<Ok<GetDailyMenuByIdResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      IQueryHandler<GetDailyMenuByIdQuery, GetDailyMenuByIdResponse> handler
+      [FromServices] IQueryHandler<GetDailyMenuByIdQuery, GetDailyMenuByIdResponse> handler
       )
   {
     var result = await handler.HandleAsync(new GetDailyMenuByIdQuery(id));

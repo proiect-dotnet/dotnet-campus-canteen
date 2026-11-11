@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -11,7 +12,7 @@ public class ProcessExpiredOrdersEndpoint
   }
 
   private static async Task<Results<Ok<ProcessExpiredOrdersResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
-      ICommandHandler<ProcessExpiredOrdersCommand, ProcessExpiredOrdersResponse> handler)
+      [FromServices] ICommandHandler<ProcessExpiredOrdersCommand, ProcessExpiredOrdersResponse> handler)
   {
     var result = await handler.HandleAsync(new ProcessExpiredOrdersCommand());
     if (result.IsFailure)

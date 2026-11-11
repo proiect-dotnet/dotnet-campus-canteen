@@ -31,10 +31,11 @@ public class AppDbContext : DbContext
     {
       if (entry.State is EntityState.Added or EntityState.Modified)
       {
+        var phoneProperty = entry.Property(s => s.PhoneNumber);
         var hashProperty = entry.Property<string>("PhoneNumberHash");
-        if (string.IsNullOrEmpty(hashProperty.CurrentValue) && !string.IsNullOrEmpty(entry.Entity.PhoneNumber))
+        if ((entry.State == EntityState.Added || phoneProperty.IsModified || string.IsNullOrEmpty(hashProperty.CurrentValue)) && !string.IsNullOrEmpty(phoneProperty.CurrentValue))
         {
-          hashProperty.CurrentValue = AesEncryptionService.Instance.ComputePhoneHash(entry.Entity.PhoneNumber);
+          hashProperty.CurrentValue = AesEncryptionService.Instance.ComputePhoneHash(phoneProperty.CurrentValue);
         }
       }
     }
