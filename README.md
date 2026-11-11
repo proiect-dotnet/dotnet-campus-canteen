@@ -126,3 +126,14 @@ If `stock-needs` (or `/api/v1/stocks`) returns `no such table: Stocks`, your loc
 - Enums are sent and returned as **numbers** in JSON (for example `status` `6` = `AlmostReady`).
 
 This feature added three columns to `Orders` (`ConfirmedAt`, `EstimatedReadyFrom`, `EstimatedReadyTo`). The app does not migrate an existing database file, so an old `campus_canteen.db` fails with `no such column: o.ConfirmedAt`. Delete or rename it (or run with `--recreate-db`).
+
+
+## Daily menu suggestion (ML-assisted)
+
+`GET /api/v1/kitchen/dailymenus/suggestion?date=YYYY-MM-DD&size=N` (also under `/kitchen/dailymenus/suggestion`) suggests N menu items for a date. It only **suggests**: it never creates or changes a `DailyMenu` and never changes the stock; the cook decides.
+
+- **Score:** no new model. Each item's score is its existing per-product forecast (`IMenuItemDemandForecaster`: SSA, or the baseline when SSA did not beat it) for the target date, so `date` must be between tomorrow and 14 days ahead (default: tomorrow). `size` is 1..20 (default 5). Invalid values return 400.
+- **Rules** (`Domain/MenuSuggestions/DailyMenuSelector.cs`): items are taken by predicted portions (ties by name); an item is skipped when the stock left after the items already chosen does not cover its predicted portions (a local copy of the stock is used); items on the previous day's menu come after all the others (variety); if every chosen item is slower than the median dish (ready-time estimator, one portion at 12:00, empty queue), the last one is swapped for the best quick item that fits.
+- **Response:** `{"date":"2026-11-12","size":3,"items":[{"menuItemId":"...","name":"Classic French Fries","predictedPortions":68,"reason":"high predicted demand"}, ...]}`. Fewer than N items come back when the stock does not cover more.
+- **Evaluation (synthetic data, seed 42):** on 14 held-out days, the share of the day's real top-N sellers that the ranking also put in its top N. Reference series (14 products, history ending 2026-10-31, top 5): **model 94.3%**, same weekday last week 87.1%, most sold 77.1%. Averaged over 28 end dates: top 5 93.3% vs 90.6% / 78.0% (model wins on 20 of 28 dates); top 3 83.3% vs 78.9% / 82.0%; **top 7 82.9% vs 83.8% / 80.8% (the model loses to "same weekday last week")**. The numbers are logged on every call (`beatsBaselines`). Stock and variety rules are not part of this score, because past sales do not depend on them.
+- **Limits:** all sales history is synthetic and assumes every item is offered every day, so "days since the item was last on a menu" carries no signal and was not used; prices and ingredient counts are not demand features either. Replace `SyntheticOrderHistoryProvider` with real order history before trusting the numbers.
