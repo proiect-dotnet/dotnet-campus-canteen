@@ -10,7 +10,7 @@ namespace dotnet_campus_canteen.Tests;
 public class StudentEncryptionTests : IDisposable
 {
   private readonly SqliteConnection _connection;
-  private readonly DbContextOptions<AppDbContext> _contextOptions;
+  private readonly DbContextOptions<CampusCanteenDbContext> _contextOptions;
   private readonly IEncryptionService _encryptionService;
 
   public StudentEncryptionTests()
@@ -18,11 +18,11 @@ public class StudentEncryptionTests : IDisposable
     _connection = new SqliteConnection("Data Source=:memory:");
     _connection.Open();
 
-    _contextOptions = new DbContextOptionsBuilder<AppDbContext>()
+    _contextOptions = new DbContextOptionsBuilder<CampusCanteenDbContext>()
       .UseSqlite(_connection)
       .Options;
 
-    using var context = new AppDbContext(_contextOptions);
+    using var context = new CampusCanteenDbContext(_contextOptions);
     context.Database.EnsureCreated();
 
     _encryptionService = new AesEncryptionService();
@@ -56,7 +56,7 @@ public class StudentEncryptionTests : IDisposable
   public async Task Given_SavedStudent_When_QueriedWithRawSql_Then_PhoneNumberIsEncryptedCiphertextAndHashIsPopulated()
   {
     // Arrange
-    using var context = new AppDbContext(_contextOptions);
+    using var context = new CampusCanteenDbContext(_contextOptions);
     var repository = new SqliteStudentRepository(context, _encryptionService);
 
     var studentId = Guid.NewGuid();
@@ -91,7 +91,7 @@ public class StudentEncryptionTests : IDisposable
   public async Task Given_SavedStudent_When_QueriedViaRepositoryGetByPhoneNumber_Then_FindsStudentUsingIndexAndReturnsPlaintext()
   {
     // Arrange
-    using var context = new AppDbContext(_contextOptions);
+    using var context = new CampusCanteenDbContext(_contextOptions);
     var repository = new SqliteStudentRepository(context, _encryptionService);
 
     var studentId = Guid.NewGuid();
@@ -102,7 +102,7 @@ public class StudentEncryptionTests : IDisposable
     addResult.IsSuccess.Should().BeTrue();
 
     // Act
-    using var queryContext = new AppDbContext(_contextOptions);
+    using var queryContext = new CampusCanteenDbContext(_contextOptions);
     var queryRepo = new SqliteStudentRepository(queryContext, _encryptionService);
     var foundStudent = await queryRepo.GetByPhoneNumberAsync(plainPhone);
 
@@ -118,7 +118,7 @@ public class StudentEncryptionTests : IDisposable
   public async Task Given_SavedStudent_When_QueriedViaGetById_Then_PhoneNumberIsDecryptedInPlaintext()
   {
     // Arrange
-    using var context = new AppDbContext(_contextOptions);
+    using var context = new CampusCanteenDbContext(_contextOptions);
     var repository = new SqliteStudentRepository(context, _encryptionService);
 
     var studentId = Guid.NewGuid();
@@ -129,7 +129,7 @@ public class StudentEncryptionTests : IDisposable
     addResult.IsSuccess.Should().BeTrue();
 
     // Act
-    using var queryContext = new AppDbContext(_contextOptions);
+    using var queryContext = new CampusCanteenDbContext(_contextOptions);
     var queryRepo = new SqliteStudentRepository(queryContext, _encryptionService);
     var foundStudent = await queryRepo.GetByIdAsync(studentId);
 

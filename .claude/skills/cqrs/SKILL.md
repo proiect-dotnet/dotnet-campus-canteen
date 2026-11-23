@@ -10,7 +10,7 @@ This skill turns one use case into a CQRS slice: a command or query record, a ha
 Facts about this repo (verified on 2026-10-28). The repo changes, so every time you use this skill, re-verify them first by reading `Infrastructure/DatabaseExtensions.cs`, the files in `Infrastructure/`, `Program.cs` and `Domain/*/I*Repository.cs`. If something below is no longer true, follow the repo and mention the difference in your report:
 - Single project `dotnet-campus-canteen.csproj`, `net10.0`, root namespace `dotnet_campus_canteen`, file-scoped namespaces, nullable enabled.
 - `Domain/Common/Result.cs`, `Domain/Common/ResultT.cs` and `Domain/Common/Error.cs` (`public record Error(string Code, string Message);`) already exist. Use them; do not create another result type.
-- Repository interfaces live in `Domain/<Resource>s/I<Resource>Repository.cs`. `IMenuItemRepository`, `IDailyMenuRepository`, `IStudentRepository` and `IOrderRepository` are fully async (`Task<Result>`, `Task<T?>`, `Task<IReadOnlyList<T>>`). Their implementations are `Infrastructure/SqliteMenuItemRepository.cs`, `SqliteDailyMenuRepository.cs`, `SqliteStudentRepository.cs` and `SqliteOrderRepository.cs` (EF Core, `AppDbContext`). `Domain/Stocks/IStockRepository.cs` is async too (`GetAllStocksAsync`, `SetStockAsync`, `AddStockAsync`, `DeductStocksAsync` returning `Task<Result>`, `GetAllPricesAsync`); its implementation is `Infrastructure/SqliteStockRepository.cs` (EF Core, Scoped).
+- Repository interfaces live in `Domain/<Resource>s/I<Resource>Repository.cs`. `IMenuItemRepository`, `IDailyMenuRepository`, `IStudentRepository` and `IOrderRepository` are fully async (`Task<Result>`, `Task<T?>`, `Task<IReadOnlyList<T>>`). Their implementations are `Infrastructure/SqliteMenuItemRepository.cs`, `SqliteDailyMenuRepository.cs`, `SqliteStudentRepository.cs` and `SqliteOrderRepository.cs` (EF Core, `CampusCanteenDbContext`). `Domain/Stocks/IStockRepository.cs` is async too (`GetAllStocksAsync`, `SetStockAsync`, `AddStockAsync`, `DeductStocksAsync` returning `Task<Result>`, `GetAllPricesAsync`); its implementation is `Infrastructure/SqliteStockRepository.cs` (EF Core, Scoped).
 - DI is registered through extension methods: `Infrastructure/DatabaseExtensions.cs` registers the five Sqlite repositories (including `IStockRepository` → `SqliteStockRepository`) as **Scoped**. Handlers are registered as **Scoped** (see `Features/HandlerExtensions.cs`). Routes are mapped by `Features/<Resource>s/<Resource>Endpoints.cs`, which `Features/EndpointExtensions.cs` calls through `app.MapEndpoints()`.
 - Route prefixes (do not change them): `/api/v1/menuitem`, `/api/v1/dailymenus`, `/api/v1/student`, `/api/v1/orders`.
 
@@ -47,7 +47,7 @@ Shared types (created once, see "Shared files")
 
 Handler
 9. `public class <UseCase>Handler`, constructor injection into `private readonly` fields (`_repo`, `_logger`; with two repos use `_menuItemRepo`, `_dailyMenuRepo`), as in `Infrastructure/Sqlite*Repository.cs`. Do not use primary constructors.
-10. A handler depends only on `Domain` repository interfaces (`I*Repository`) and `ILogger<<UseCase>Handler>`. It never references `AppDbContext`, `Sqlite*Repository`, `InMemory*`, EF Core types, `HttpContext`, or `TypedResults`.
+10. A handler depends only on `Domain` repository interfaces (`I*Repository`) and `ILogger<<UseCase>Handler>`. It never references `CampusCanteenDbContext`, `Sqlite*Repository`, `InMemory*`, EF Core types, `HttpContext`, or `TypedResults`.
 11. Handlers are `async`. They `await` every repository call that returns `Task` and never use `.Result`, `.Wait()` or `async void`. All repository interfaces are async; do not add synchronous repository methods. A handler may depend on several repositories (rule 9), whatever their lifetime (all Scoped Sqlite repositories). No `CancellationToken` parameter: the repository interfaces do not accept one, and they must not be changed.
 12. A handler never `throw`s for expected failures. A missing entity, a domain validation failure, a duplicate or a repository failure is always returned as `Result.Failure...(error)`. Domain errors are passed through unchanged (`Result.Failure<TResponse>(x.Error!)`). Do not rewrite their code or message.
 13. A handler may: load entities, return a not-found error when one is `null`, call domain methods, propagate their `Result`, persist through repositories, map entities to the `<UseCase>Response`, log, and coordinate several aggregates when the old endpoint already did so (e.g. the DeleteMenuItem cascade). It may not invent business rules (limits, dates, prices, status rules). Those stay in `Domain/**`. If a rule seems missing, report it; do not add it.
@@ -208,7 +208,7 @@ public static class ErrorExtensions
 }
 ```
 
-`Features/HandlerExtensions.cs`: one line per handler, grouped by resource with a `// <Resource>` comment, mirroring `Features/EndpointExtensions.cs`. Lifetime is **Scoped** because the Sqlite repositories (and their `AppDbContext`) are scoped.
+`Features/HandlerExtensions.cs`: one line per handler, grouped by resource with a `// <Resource>` comment, mirroring `Features/EndpointExtensions.cs`. Lifetime is **Scoped** because the Sqlite repositories (and their `CampusCanteenDbContext`) are scoped.
 ```csharp
 using dotnet_campus_canteen.Features.Common;
 using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
@@ -527,7 +527,7 @@ Run from the repo root in Git Bash (the Bash tool in Claude Code), not in PowerS
    grep -nE "foreach|for \(|while|switch" $EPS
    ```
    Also read each of those endpoints: its only `if` is `if (result.IsFailure)`.
-4. **Handlers use interfaces only:** `grep -rnE "AppDbContext|Sqlite|InMemory|EntityFrameworkCore|TypedResults|HttpContext" Features --include=*Handler.cs` prints nothing.
+4. **Handlers use interfaces only:** `grep -rnE "CampusCanteenDbContext|Sqlite|InMemory|EntityFrameworkCore|TypedResults|HttpContext" Features --include=*Handler.cs` prints nothing.
 5. **Queries do not mutate:** `grep -nE "\.(Add|Update|Delete)Async|\.(Set|Add|Remove|Mark|Cancel|Update)[A-Za-z]*\(" Features/*/Get*/*Handler.cs` prints nothing (query handlers are the ones in `Get*` folders and implement `IQueryHandler`).
 6. **One folder per use case:** every `*Command.cs` / `*Query.cs` sits next to exactly one `*Handler.cs` and one `*Endpoint.cs` with the same `<UseCase>` prefix. `find Features -name "*Handler.cs" -not -path "Features/Common/*" | wc -l` equals `grep -c "AddScoped" Features/HandlerExtensions.cs`. (`Features/Common/` is excluded because `ICommandHandler.cs` and `IQueryHandler.cs` also match `*Handler.cs` but are not handlers.)
 7. **Every handler is registered:** each `*Handler` class name appears exactly once in `Features/HandlerExtensions.cs`, and `Program.cs` contains `AddFeatureHandlers()` once.

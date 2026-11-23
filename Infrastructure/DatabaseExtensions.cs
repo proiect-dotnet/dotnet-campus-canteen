@@ -14,7 +14,7 @@ public static class DatabaseExtensions
 {
   public static IServiceCollection InitDatabaseConnections(this IServiceCollection services, IConfiguration configuration)
   {
-    services.AddDbContext<AppDbContext>(options =>
+    services.AddDbContext<CampusCanteenDbContext>(options =>
     {
       options.UseSqlite(configuration.GetConnectionString("DefaultConnection")
                         ?? "Data Source=campus_canteen.db");
@@ -35,7 +35,7 @@ public static class DatabaseExtensions
   public static async Task<WebApplication> InitializeDatabaseAsync(this WebApplication app, string[]? args = null)
   {
     using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var db = scope.ServiceProvider.GetRequiredService<CampusCanteenDbContext>();
 
     bool shouldRecreate = (args != null && args.Any(a =>
         string.Equals(a, "--recreate-db", StringComparison.OrdinalIgnoreCase) ||

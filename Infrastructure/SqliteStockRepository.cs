@@ -10,9 +10,9 @@ public class SqliteStockRepository : IStockRepository
 {
   // SemaphoreSlim instead of lock: a lock block cannot contain await
   private static readonly SemaphoreSlim _stockLock = new(1, 1);
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
 
-  public SqliteStockRepository(AppDbContext context)
+  public SqliteStockRepository(CampusCanteenDbContext context)
   {
     _context = context;
   }

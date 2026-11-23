@@ -10,7 +10,7 @@ namespace dotnet_campus_canteen.Tests.Infrastructure.DataSeeding;
 public class DataSeederTests : IDisposable
 {
     private readonly SqliteConnection _connection;
-    private readonly AppDbContext _context;
+    private readonly CampusCanteenDbContext _context;
     private readonly DataSeeder _seeder;
 
     public DataSeederTests()
@@ -18,11 +18,11 @@ public class DataSeederTests : IDisposable
         _connection = new SqliteConnection("Data Source=:memory:");
         _connection.Open();
 
-        var options = new DbContextOptionsBuilder<AppDbContext>()
+        var options = new DbContextOptionsBuilder<CampusCanteenDbContext>()
             .UseSqlite(_connection)
             .Options;
 
-        _context = new AppDbContext(options);
+        _context = new CampusCanteenDbContext(options);
         _context.Database.EnsureCreated();
         _seeder = new DataSeeder();
     }
@@ -96,8 +96,8 @@ public class DataSeederTests : IDisposable
         // Second db
         using var conn2 = new SqliteConnection("Data Source=:memory:");
         conn2.Open();
-        var dbOpts2 = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(conn2).Options;
-        using var ctx2 = new AppDbContext(dbOpts2);
+        var dbOpts2 = new DbContextOptionsBuilder<CampusCanteenDbContext>().UseSqlite(conn2).Options;
+        using var ctx2 = new CampusCanteenDbContext(dbOpts2);
         ctx2.Database.EnsureCreated();
 
         await _seeder.SeedAsync(ctx2, options);

@@ -5,9 +5,9 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public sealed class SqliteUnitOfWork : IUnitOfWork
 {
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
 
-  public SqliteUnitOfWork(AppDbContext context)
+  public SqliteUnitOfWork(CampusCanteenDbContext context)
   {
     _context = context;
   }

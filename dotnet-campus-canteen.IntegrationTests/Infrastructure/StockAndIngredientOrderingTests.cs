@@ -19,7 +19,7 @@ public class StockAndIngredientOrderingTests : IDisposable
   // Fixed to 09:00 so tests pass regardless of when they run (order cutoff is 10:00)
   private static readonly TimeProvider BeforeCutoff = new FixedTimeProvider(TimeSpan.FromHours(9));
   private readonly SqliteConnection _connection;
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
   private readonly SqliteStockRepository _stockRepo;
   private readonly SqliteMenuItemRepository _menuItemRepo;
   private readonly SqliteStudentRepository _studentRepo;
@@ -30,11 +30,11 @@ public class StockAndIngredientOrderingTests : IDisposable
     _connection = new SqliteConnection("Data Source=:memory:");
     _connection.Open();
 
-    var options = new DbContextOptionsBuilder<AppDbContext>()
+    var options = new DbContextOptionsBuilder<CampusCanteenDbContext>()
       .UseSqlite(_connection)
       .Options;
 
-    _context = new AppDbContext(options);
+    _context = new CampusCanteenDbContext(options);
     _context.Database.EnsureCreated();
 
     _stockRepo = new SqliteStockRepository(_context);

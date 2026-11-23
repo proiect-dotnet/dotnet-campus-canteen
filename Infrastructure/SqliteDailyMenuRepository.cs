@@ -6,9 +6,9 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class SqliteDailyMenuRepository : IDailyMenuRepository
 {
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
 
-  public SqliteDailyMenuRepository(AppDbContext context)
+  public SqliteDailyMenuRepository(CampusCanteenDbContext context)
   {
     _context = context;
   }

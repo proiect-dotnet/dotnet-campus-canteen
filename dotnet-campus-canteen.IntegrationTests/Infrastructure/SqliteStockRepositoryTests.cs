@@ -8,7 +8,7 @@ namespace dotnet_campus_canteen.Tests.Infrastructure;
 public class SqliteStockRepositoryTests : IDisposable
 {
   private readonly SqliteConnection _connection;
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
   private readonly SqliteStockRepository _repository;
 
   public SqliteStockRepositoryTests()
@@ -16,11 +16,11 @@ public class SqliteStockRepositoryTests : IDisposable
     _connection = new SqliteConnection("Data Source=:memory:");
     _connection.Open();
 
-    var options = new DbContextOptionsBuilder<AppDbContext>()
+    var options = new DbContextOptionsBuilder<CampusCanteenDbContext>()
       .UseSqlite(_connection)
       .Options;
 
-    _context = new AppDbContext(options);
+    _context = new CampusCanteenDbContext(options);
     _context.Database.EnsureCreated();
 
     _repository = new SqliteStockRepository(_context);

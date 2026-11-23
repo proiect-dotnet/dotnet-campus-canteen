@@ -21,7 +21,7 @@ public abstract class IntegrationTestBase : IAsyncLifetime
 
         // Create the database schema once for this test's database.
         using var scope = Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<CampusCanteenDbContext>();
         await db.Database.EnsureCreatedAsync();
     }
 
@@ -34,9 +34,9 @@ public abstract class IntegrationTestBase : IAsyncLifetime
     public sealed class DbScope : IDisposable
     {
         private readonly IServiceScope _scope;
-        public AppDbContext Db { get; }
+        public CampusCanteenDbContext Db { get; }
 
-        public DbScope(IServiceScope scope, AppDbContext db)
+        public DbScope(IServiceScope scope, CampusCanteenDbContext db)
         {
             _scope = scope;
             Db = db;
@@ -52,7 +52,7 @@ public abstract class IntegrationTestBase : IAsyncLifetime
     protected DbScope CreateDbScope()
     {
         var scope = Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<CampusCanteenDbContext>();
         return new DbScope(scope, db);
     }
 }

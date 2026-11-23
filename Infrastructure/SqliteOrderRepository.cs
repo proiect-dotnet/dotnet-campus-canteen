@@ -6,9 +6,9 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class SqliteOrderRepository : IOrderRepository
 {
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
 
-  public SqliteOrderRepository(AppDbContext context)
+  public SqliteOrderRepository(CampusCanteenDbContext context)
   {
     _context = context;
   }

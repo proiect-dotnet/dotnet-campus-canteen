@@ -19,7 +19,7 @@ public class DataSeederEndpointTests : IntegrationTestBase
         // Arrange
         using (var scope = Factory.Services.CreateScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<CampusCanteenDbContext>();
             var seeder = scope.ServiceProvider.GetRequiredService<IDataSeeder>();
 
             await seeder.SeedAsync(db, new DataSeederOptions

@@ -7,9 +7,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace dotnet_campus_canteen.Infrastructure;
 
-public class AppDbContext : DbContext
+public class CampusCanteenDbContext : DbContext
 {
-  public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
+  public CampusCanteenDbContext(DbContextOptions<CampusCanteenDbContext> options) : base(options)
   {
   }
 
@@ -45,6 +45,6 @@ public class AppDbContext : DbContext
   {
     base.OnModelCreating(modelBuilder);
     modelBuilder.Ignore<OrderLine>();
-    modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+    modelBuilder.ApplyConfigurationsFromAssembly(typeof(CampusCanteenDbContext).Assembly);
   }
 }

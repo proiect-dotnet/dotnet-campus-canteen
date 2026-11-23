@@ -14,18 +14,18 @@ namespace dotnet_campus_canteen.Tests.Features.Reports;
 public sealed class GetDailyReportHandlerTests : IDisposable
 {
     private readonly SqliteConnection _connection;
-    private readonly AppDbContext _db;
+    private readonly CampusCanteenDbContext _db;
 
     public GetDailyReportHandlerTests()
     {
         _connection = new SqliteConnection("DataSource=:memory:");
         _connection.Open();
 
-        var options = new DbContextOptionsBuilder<AppDbContext>()
+        var options = new DbContextOptionsBuilder<CampusCanteenDbContext>()
             .UseSqlite(_connection)
             .Options;
 
-        _db = new AppDbContext(options);
+        _db = new CampusCanteenDbContext(options);
         _db.Database.EnsureCreated();
     }
 

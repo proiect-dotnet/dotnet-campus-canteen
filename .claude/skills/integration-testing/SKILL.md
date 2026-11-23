@@ -26,7 +26,7 @@ validation rules — derive them from the source.
 |------|-------|-----------------|
 | Entry point | `Program.cs` | Middleware order, service registrations, `MapEndpoints()` call, `InitializeDatabaseAsync(args)` call |
 | DB bootstrap | `Infrastructure/DatabaseExtensions.cs` | Exact `IServiceCollection` extension method names and signatures |
-| EF context | `Infrastructure/AppDbContext.cs` | `DbSet<T>` names, `OnModelCreating` logic |
+| EF context | `Infrastructure/CampusCanteenDbContext.cs` | `DbSet<T>` names, `OnModelCreating` logic |
 | EF config | `Infrastructure/Configurations/*.cs` | Table/column names, value converters, unique constraints |
 | Repositories | `Infrastructure/Sqlite*.cs`, `Infrastructure/InMemory*.cs` | Which operations hit the DB vs. in-memory |
 | Every endpoint | `Features/**/*Endpoint.cs` | HTTP method, route, request type + properties, response type + properties, all returned status codes |
@@ -201,14 +201,14 @@ public sealed class CanteenWebApplicationFactory : WebApplicationFactory<Program
         {
             // Remove the production DbContext registration.
             var toRemove = services
-                .Where(d => d.ServiceType == typeof(DbContextOptions<AppDbContext>))
+                .Where(d => d.ServiceType == typeof(DbContextOptions<CampusCanteenDbContext>))
                 .ToList();
             foreach (var d in toRemove)
                 services.Remove(d);
 
-            // Point AppDbContext at the same named in-memory SQLite database.
+            // Point CampusCanteenDbContext at the same named in-memory SQLite database.
             // Cache=Shared lets EF Core open new connections to the same DB.
-            services.AddDbContext<AppDbContext>(options =>
+            services.AddDbContext<CampusCanteenDbContext>(options =>
                 options.UseSqlite(_keepAliveConnection));
         });
     }
@@ -253,7 +253,7 @@ public abstract class IntegrationTestBase : IAsyncLifetime
 
         // Create the database schema once for this test's database.
         using var scope = Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<CampusCanteenDbContext>();
         await db.Database.EnsureCreatedAsync();
     }
 
@@ -266,9 +266,9 @@ public abstract class IntegrationTestBase : IAsyncLifetime
     public sealed class DbScope : IDisposable
     {
         private readonly IServiceScope _scope;
-        public AppDbContext Db { get; }
+        public CampusCanteenDbContext Db { get; }
 
-        public DbScope(IServiceScope scope, AppDbContext db)
+        public DbScope(IServiceScope scope, CampusCanteenDbContext db)
         {
             _scope = scope;
             Db = db;
@@ -284,7 +284,7 @@ public abstract class IntegrationTestBase : IAsyncLifetime
     protected DbScope CreateDbScope()
     {
         var scope = Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<CampusCanteenDbContext>();
         return new DbScope(scope, db);
     }
 }
@@ -415,7 +415,7 @@ The test host must **never** touch the production `campus_canteen.db` file.
 Guarantee this with the following checks:
 
 1. `CanteenWebApplicationFactory.ConfigureWebHost` removes the production
-   `DbContextOptions<AppDbContext>` registration before adding the test one.
+   `DbContextOptions<CampusCanteenDbContext>` registration before adding the test one.
 2. `builder.UseEnvironment("Testing")` suppresses `appsettings.Development.json`
    and prevents the app from applying environment-specific overrides.
 3. No test configuration file (e.g. `appsettings.Testing.json`) sets
@@ -575,7 +575,7 @@ public class CreateMenuItemTests : IntegrationTestBase
 3. **Real HTTP via `WebApplicationFactory<Program>`.** No direct handler or repository calls.
 4. **One open `SqliteConnection` per factory.** Opened in the constructor, closed in `DisposeAsync`. Schema created via `EnsureCreatedAsync` in `InitializeAsync`.
 5. **Fresh isolated database per test class.** Each `CanteenWebApplicationFactory` instance uses a new `Guid`-named in-memory database.
-6. **Override DB config safely.** Remove `DbContextOptions<AppDbContext>` from production registrations before adding the test one.
+6. **Override DB config safely.** Remove `DbContextOptions<CampusCanteenDbContext>` from production registrations before adding the test one.
 7. **Never touch the production DB file.** Verify with `UseEnvironment("Testing")` and the absence of file-path connection strings.
 8. **Assert triple every time.** HTTP status code + response body + database state.
 9. **Failure paths assert DB unchanged.**
