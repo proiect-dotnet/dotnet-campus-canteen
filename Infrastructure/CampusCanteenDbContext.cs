@@ -7,9 +7,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace dotnet_campus_canteen.Infrastructure;
 
-public class AppDbContext : DbContext
+public class CampusCanteenDbContext : DbContext
 {
-  public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
+  public CampusCanteenDbContext(DbContextOptions<CampusCanteenDbContext> options) : base(options)
   {
   }
 
@@ -18,12 +18,6 @@ public class AppDbContext : DbContext
   public DbSet<Student> Students => Set<Student>();
   public DbSet<Order> Orders => Set<Order>();
   public DbSet<StockItem> Stocks => Set<StockItem>();
-
-  public override int SaveChanges(bool acceptAllChangesOnSuccess)
-  {
-    PopulatePhoneNumberHashes();
-    return base.SaveChanges(acceptAllChangesOnSuccess);
-  }
 
   public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
   {
@@ -37,10 +31,11 @@ public class AppDbContext : DbContext
     {
       if (entry.State is EntityState.Added or EntityState.Modified)
       {
+        var phoneProperty = entry.Property(s => s.PhoneNumber);
         var hashProperty = entry.Property<string>("PhoneNumberHash");
-        if (string.IsNullOrEmpty(hashProperty.CurrentValue) && !string.IsNullOrEmpty(entry.Entity.PhoneNumber))
+        if ((entry.State == EntityState.Added || phoneProperty.IsModified || string.IsNullOrEmpty(hashProperty.CurrentValue)) && !string.IsNullOrEmpty(phoneProperty.CurrentValue))
         {
-          hashProperty.CurrentValue = AesEncryptionService.Instance.ComputePhoneHash(entry.Entity.PhoneNumber);
+          hashProperty.CurrentValue = AesEncryptionService.Instance.ComputePhoneHash(phoneProperty.CurrentValue);
         }
       }
     }
@@ -50,6 +45,6 @@ public class AppDbContext : DbContext
   {
     base.OnModelCreating(modelBuilder);
     modelBuilder.Ignore<OrderLine>();
-    modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+    modelBuilder.ApplyConfigurationsFromAssembly(typeof(CampusCanteenDbContext).Assembly);
   }
 }

@@ -39,15 +39,15 @@ public class CanteenWebApplicationFactory : WebApplicationFactory<Program>, IAsy
         {
             // Remove the production DbContext registration.
             var toRemove = services
-                .Where(d => d.ServiceType == typeof(DbContextOptions<AppDbContext>))
+                .Where(d => d.ServiceType == typeof(DbContextOptions<CampusCanteenDbContext>))
                 .ToList();
             foreach (var d in toRemove)
                 services.Remove(d);
 
-            // Point AppDbContext at the same named in-memory SQLite database.
+            // Point CampusCanteenDbContext at the same named in-memory SQLite database.
             // Cache=Shared lets EF Core open new connections to the same DB.
-            services.AddDbContext<AppDbContext>(options =>
-                options.UseSqlite(_keepAliveConnection));
+            services.AddDbContext<CampusCanteenDbContext>(options =>
+                options.UseSqlite(_keepAliveConnection.ConnectionString));
 
             // Replace TimeProvider with our test provider
             var timeProviderDescriptors = services

@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.DailyMenus;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
@@ -13,7 +14,7 @@ public static class DatabaseExtensions
 {
   public static IServiceCollection InitDatabaseConnections(this IServiceCollection services, IConfiguration configuration)
   {
-    services.AddDbContext<AppDbContext>(options =>
+    services.AddDbContext<CampusCanteenDbContext>(options =>
     {
       options.UseSqlite(configuration.GetConnectionString("DefaultConnection")
                         ?? "Data Source=campus_canteen.db");
@@ -25,26 +26,16 @@ public static class DatabaseExtensions
     services.AddScoped<IStudentRepository, SqliteStudentRepository>();
     services.AddScoped<IOrderRepository, SqliteOrderRepository>();
     services.AddScoped<IStockRepository, SqliteStockRepository>();
+    services.AddScoped<IUnitOfWork, SqliteUnitOfWork>();
     services.AddScoped<IDataSeeder, DataSeeder>();
 
     return services;
   }
 
-  public static IServiceCollection AddDatabase(this IServiceCollection services, IConfiguration configuration)
-  {
-    return services.InitDatabaseConnections(configuration);
-  }
-
-  public static WebApplicationBuilder InitDatabaseConnections(this WebApplicationBuilder builder)
-  {
-    builder.Services.InitDatabaseConnections(builder.Configuration);
-    return builder;
-  }
-
   public static async Task<WebApplication> InitializeDatabaseAsync(this WebApplication app, string[]? args = null)
   {
     using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var db = scope.ServiceProvider.GetRequiredService<CampusCanteenDbContext>();
 
     bool shouldRecreate = (args != null && args.Any(a =>
         string.Equals(a, "--recreate-db", StringComparison.OrdinalIgnoreCase) ||
@@ -67,14 +58,6 @@ public static class DatabaseExtensions
       await db.Database.EnsureCreatedAsync();
     }
 
-    return app;
-  }
-
-  public static WebApplication InitializeDatabase(this WebApplication app)
-  {
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    db.Database.EnsureCreated();
     return app;
   }
 }

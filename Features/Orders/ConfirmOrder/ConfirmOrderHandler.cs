@@ -39,10 +39,11 @@ public class ConfirmOrderHandler : ICommandHandler<ConfirmOrderCommand, ConfirmO
       return Result.Failure<ConfirmOrderResponse>(error);
     }
 
-    var allOrders = await _orderRepo.GetAllAsync();
+    var allOrders = await _orderRepo.GetByStatusesAsync([OrderStatus.Cooking, OrderStatus.AlmostReady]);
     var ordersInQueue = allOrders.Count(o => o.Id != order.Id && (o.Status == OrderStatus.Cooking || o.Status == OrderStatus.AlmostReady));
 
-    var menuItems = await _menuItemRepo.GetAllAsync();
+    var menuItemIds = order.Lines.Select(line => line.MenuItemId).Distinct().ToList();
+    var menuItems = await _menuItemRepo.GetByIdsAsync(menuItemIds);
     var menuItemsMap = menuItems.ToDictionary(m => m.Id);
 
     var now = _timeProvider.GetUtcNow();

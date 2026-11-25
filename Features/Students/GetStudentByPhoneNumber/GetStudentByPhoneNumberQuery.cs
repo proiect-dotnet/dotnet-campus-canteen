@@ -1,0 +1,3 @@
+namespace dotnet_campus_canteen.Features.Students.GetStudentByPhoneNumber;
+
+public record GetStudentByPhoneNumberQuery(string PhoneNumber);

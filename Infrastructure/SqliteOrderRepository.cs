@@ -6,9 +6,9 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class SqliteOrderRepository : IOrderRepository
 {
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
 
-  public SqliteOrderRepository(AppDbContext context)
+  public SqliteOrderRepository(CampusCanteenDbContext context)
   {
     _context = context;
   }
@@ -56,6 +56,15 @@ public class SqliteOrderRepository : IOrderRepository
   public async Task<IReadOnlyList<Order>> GetAllAsync()
   {
     var orders = await _context.Orders.AsNoTracking().ToListAsync();
+    return orders.AsReadOnly();
+  }
+
+  public async Task<IReadOnlyList<Order>> GetByStatusesAsync(IReadOnlyCollection<OrderStatus> statuses)
+  {
+    var orders = await _context.Orders
+      .AsNoTracking()
+      .Where(o => statuses.Contains(o.Status))
+      .ToListAsync();
     return orders.AsReadOnly();
   }
 

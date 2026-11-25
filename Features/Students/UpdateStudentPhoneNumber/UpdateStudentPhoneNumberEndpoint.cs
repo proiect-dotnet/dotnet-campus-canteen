@@ -1,4 +1,5 @@
-using dotnet_campus_canteen.Domain.Students;
+using Microsoft.AspNetCore.Mvc;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.Students.UpdateStudentPhoneNumber;
@@ -10,38 +11,18 @@ public class UpdateStudentPhoneNumberEndpoint
     group.MapPatch("/{id:guid}/phonenumber", Handle);
   }
 
-  private static async Task<Results<Ok<UpdateStudentPhoneNumberResponse>, NotFound<string>, BadRequest<string>>> Handle(
+  private static async Task<Results<Ok<UpdateStudentPhoneNumberResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
       UpdateStudentPhoneNumberRequest request,
-      IStudentRepository repo,
-      ILogger<UpdateStudentPhoneNumberEndpoint> logger
+      [FromServices] ICommandHandler<UpdateStudentPhoneNumberCommand, UpdateStudentPhoneNumberResponse> handler
       )
   {
-    logger.LogInformation("Updating PhoneNumber for Student with ID {Id}", id);
-    var student = await repo.GetByIdAsync(id);
-    if (student is null)
-    {
-      var message = $"Student with ID {id} was not found";
-      logger.LogWarning("Student with ID {Id} not found: {Message}", id, message);
-      return TypedResults.NotFound(message);
-    }
-
-    var result = student.SetPhoneNumber(request.PhoneNumber);
+    var result = await handler.HandleAsync(new UpdateStudentPhoneNumberCommand(id, request.PhoneNumber));
     if (result.IsFailure)
     {
-      logger.LogWarning("Failed to update PhoneNumber for Student with ID {Id} due to validation error: {Message}", id, result.Error!.Message);
-      return TypedResults.BadRequest(result.Error!.Message);
+      return result.Error!.ToHttpResult<Ok<UpdateStudentPhoneNumberResponse>>();
     }
 
-    var updateRepoResult = await repo.UpdateAsync(student);
-    if (updateRepoResult.IsFailure)
-    {
-      logger.LogWarning("Failed to update PhoneNumber for Student with ID {Id} in database: {Message}", id, updateRepoResult.Error!.Message);
-      return TypedResults.BadRequest(updateRepoResult.Error!.Message);
-    }
-
-    logger.LogInformation("Successfully updated PhoneNumber for Student with ID {Id}", id);
-    var response = new UpdateStudentPhoneNumberResponse(student.Id, student.PhoneNumber);
-    return TypedResults.Ok(response);
+    return TypedResults.Ok(result.Value);
   }
 }

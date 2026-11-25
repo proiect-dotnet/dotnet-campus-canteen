@@ -14,6 +14,7 @@ using dotnet_campus_canteen.Features.Students.CreateStudent;
 using dotnet_campus_canteen.Features.Students.DeleteStudent;
 using dotnet_campus_canteen.Features.Students.GetStudentById;
 using dotnet_campus_canteen.Features.Students.GetStudentByPhoneNumber;
+using dotnet_campus_canteen.Features.Students.GetStudentPenaltyStatus;
 using dotnet_campus_canteen.Features.Students.GetStudents;
 using dotnet_campus_canteen.Features.Students.GetStudentsByLastName;
 using dotnet_campus_canteen.Features.Students.RemoveOrderFromStudent;
@@ -88,5 +89,8 @@ public static class StudentEndpoints
       GetDailyMenuByIdEndpoint.Map(dailyGroup);
       GetDailyMenuByDateEndpoint.Map(dailyGroup);
     }
+
+    var studentsGroup = app.MapGroup("/api/v1/students");
+    GetStudentPenaltyStatusEndpoint.Map(studentsGroup);
   }
 }

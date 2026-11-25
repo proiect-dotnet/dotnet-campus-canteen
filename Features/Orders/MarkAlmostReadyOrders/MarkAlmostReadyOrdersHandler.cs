@@ -35,35 +35,29 @@ public class MarkAlmostReadyOrdersHandler : ICommandHandler<MarkAlmostReadyOrder
     _logger.LogInformation("Checking Cooking orders for AlmostReady at {Now} (threshold {Threshold})", now, _threshold);
 
     var orders = await _repo.GetAllAsync();
-    var dueIds = orders.Where(o => o.IsDueForAlmostReady(now, _threshold)).Select(o => o.Id).ToList();
+    var dueOrders = orders.Where(o => o.IsDueForAlmostReady(now, _threshold)).ToList();
 
     var marked = new List<Guid>();
-    foreach (var id in dueIds)
+    foreach (var order in dueOrders)
     {
-      var order = await _repo.GetByIdAsync(id);
-      if (order is null)
-      {
-        continue;
-      }
-
       var transitionResult = order.MarkAlmostReady();
       if (transitionResult.IsFailure)
       {
-        _logger.LogWarning("Invalid order status transition for Order {Id}: {Message}", id, transitionResult.Error!.Message);
+        _logger.LogWarning("Invalid order status transition for Order {Id}: {Message}", order.Id, transitionResult.Error!.Message);
         continue;
       }
 
       var updateResult = await _repo.UpdateAsync(order);
       if (updateResult.IsFailure)
       {
-        _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", id, updateResult.Error!.Message);
+        _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", order.Id, updateResult.Error!.Message);
         continue;
       }
 
-      marked.Add(id);
+      marked.Add(order.Id);
     }
 
-    _logger.LogInformation("Marked {Count} Orders as AlmostReady", marked.Count);
+    _logger.LogInformation("Marked {Count} orders as AlmostReady", marked.Count);
     return Result.Success(new MarkAlmostReadyOrdersResponse(now, marked));
   }
 }

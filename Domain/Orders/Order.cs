@@ -21,6 +21,8 @@ public class Order
 
   public DateTimeOffset? EstimatedReadyTo { get; private set; }
 
+  public DateTimeOffset? NoShowAt { get; private set; }
+
   private readonly List<OrderLine> _lines = [];
 
   public IReadOnlyList<OrderLine> Lines => _lines.AsReadOnly();
@@ -29,6 +31,10 @@ public class Order
     _lines.Sum(line => line.UnitPrice.Value * line.Quantity),
     _lines.Count > 0 ? _lines[0].UnitPrice.Currency : Currency.USD
   );
+
+  private Order()
+  {
+  }
 
   private Order(Guid id, Guid studentId, PickupWindow pickupWindow, IEnumerable<OrderLine> lines)
   {
@@ -164,16 +170,42 @@ public class Order
     return Result.Success();
   }
 
-  public Result MarkNoShow()
+  public Result MarkNoShow(DateTimeOffset? noShowAt = null)
   {
-    if (Status != OrderStatus.Placed && Status != OrderStatus.Cooking && Status != OrderStatus.Ready)
+    if (Status != OrderStatus.Placed && Status != OrderStatus.Cooking && Status != OrderStatus.AlmostReady && Status != OrderStatus.Ready)
     {
-      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as NoShow when status is {Status} | Transition is only allowed from {OrderStatus.Placed}, {OrderStatus.Cooking}, or {OrderStatus.Ready}"));
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as NoShow when status is {Status} | Transition is only allowed from {OrderStatus.Placed}, {OrderStatus.Cooking}, {OrderStatus.AlmostReady}, or {OrderStatus.Ready}"));
     }
 
     Status = OrderStatus.NoShow;
+    NoShowAt = noShowAt;
     return Result.Success();
   }
+
+  public bool IsDueForNoShow(DateTimeOffset now)
+  {
+    return (Status == OrderStatus.Placed || Status == OrderStatus.Cooking || Status == OrderStatus.AlmostReady || Status == OrderStatus.Ready)
+           && now.UtcDateTime >= PickupWindow.End;
+  }
+
+  public Result MarkAsNoShow(TimeProvider timeProvider)
+  {
+    if (timeProvider is null)
+    {
+      return Result.Failure(new Error("InvalidTimeProvider", "TimeProvider cannot be null"));
+    }
+
+    var now = timeProvider.GetUtcNow();
+    if (now.UtcDateTime < PickupWindow.End)
+    {
+      return Result.Failure(new Error("PickupWindowNotExpired", $"Cannot mark Order as NoShow before its pickup window has expired | PickupWindow End: {PickupWindow.End:s}, Current Time: {now:s}"));
+    }
+
+    return MarkNoShow(now);
+  }
+
+  public DateTimeOffset GetNoShowTimestamp() =>
+    NoShowAt ?? new DateTimeOffset(DateTime.SpecifyKind(PickupWindow.End, DateTimeKind.Utc));
 
   public Result RemoveIngredientFromLine(Guid lineOrMenuItemId, Ingredient ingredient, MenuItem menuItem)
   {

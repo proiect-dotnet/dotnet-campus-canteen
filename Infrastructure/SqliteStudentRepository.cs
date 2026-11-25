@@ -7,15 +7,15 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class SqliteStudentRepository : IStudentRepository
 {
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
   private readonly IEncryptionService _encryptionService;
 
-  public SqliteStudentRepository(AppDbContext context)
+  public SqliteStudentRepository(CampusCanteenDbContext context)
     : this(context, AesEncryptionService.Instance)
   {
   }
 
-  public SqliteStudentRepository(AppDbContext context, IEncryptionService encryptionService)
+  public SqliteStudentRepository(CampusCanteenDbContext context, IEncryptionService encryptionService)
   {
     _context = context;
     _encryptionService = encryptionService;
@@ -60,6 +60,11 @@ public class SqliteStudentRepository : IStudentRepository
     {
       return Result.Failure(new Error("DatabaseError", ex.Message));
     }
+  }
+
+  public async Task<bool> ExistsAsync(Guid id)
+  {
+    return await _context.Students.AsNoTracking().AnyAsync(s => s.Id == id);
   }
 
   public async Task<IReadOnlyList<Student>> GetAllAsync()

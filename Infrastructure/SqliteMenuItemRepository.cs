@@ -6,9 +6,9 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class SqliteMenuItemRepository : IMenuItemRepository
 {
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
 
-  public SqliteMenuItemRepository(AppDbContext context)
+  public SqliteMenuItemRepository(CampusCanteenDbContext context)
   {
     _context = context;
   }
@@ -56,6 +56,15 @@ public class SqliteMenuItemRepository : IMenuItemRepository
   public async Task<IReadOnlyList<MenuItem>> GetAllAsync()
   {
     var items = await _context.MenuItems.AsNoTracking().ToListAsync();
+    return items.AsReadOnly();
+  }
+
+  public async Task<IReadOnlyList<MenuItem>> GetByIdsAsync(IReadOnlyCollection<Guid> ids)
+  {
+    var items = await _context.MenuItems
+      .AsNoTracking()
+      .Where(item => ids.Contains(item.Id))
+      .ToListAsync();
     return items.AsReadOnly();
   }
 

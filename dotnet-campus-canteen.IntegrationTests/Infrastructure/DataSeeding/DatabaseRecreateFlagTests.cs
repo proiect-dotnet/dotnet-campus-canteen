@@ -5,7 +5,6 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 
 namespace dotnet_campus_canteen.Tests.Infrastructure.DataSeeding;
 
@@ -31,7 +30,7 @@ public class DatabaseRecreateFlagTests : IDisposable
     private WebApplication BuildTestApp()
     {
         var builder = WebApplication.CreateBuilder();
-        builder.Services.AddDbContext<AppDbContext>(opts => opts.UseSqlite(_connectionString));
+        builder.Services.AddDbContext<CampusCanteenDbContext>(opts => opts.UseSqlite(_connectionString));
         builder.Services.AddScoped<IDataSeeder, DataSeeder>();
         return builder.Build();
     }
@@ -45,7 +44,7 @@ public class DatabaseRecreateFlagTests : IDisposable
 
         using (var scope = app1.Services.CreateScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<CampusCanteenDbContext>();
             var student = Student.Create(Guid.NewGuid(), "Preserved", "Student", "+1-555-1111").Value;
             db.Students.Add(student);
             await db.SaveChangesAsync();
@@ -58,7 +57,7 @@ public class DatabaseRecreateFlagTests : IDisposable
         // Assert: Existing student must still be in the database
         using (var scope = app2.Services.CreateScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<CampusCanteenDbContext>();
             var found = await db.Students.FirstOrDefaultAsync(s => s.FirstName == "Preserved" && s.LastName == "Student");
             found.Should().NotBeNull();
             found!.PhoneNumber.Should().Be("+1-555-1111");
@@ -74,7 +73,7 @@ public class DatabaseRecreateFlagTests : IDisposable
 
         using (var scope = app1.Services.CreateScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<CampusCanteenDbContext>();
             var student = Student.Create(Guid.NewGuid(), "Old", "Student", "+1-555-9999").Value;
             db.Students.Add(student);
             await db.SaveChangesAsync();
@@ -87,7 +86,7 @@ public class DatabaseRecreateFlagTests : IDisposable
         // Assert: Old student is gone, and fresh seeded data is present
         using (var scope = app2.Services.CreateScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<CampusCanteenDbContext>();
             var oldStudent = await db.Students.FirstOrDefaultAsync(s => s.FirstName == "Old");
             oldStudent.Should().BeNull();
 

@@ -41,7 +41,7 @@ public class DataSeeder : IDataSeeder
         "Lee", "Perez", "Thompson", "White", "Harris", "Sanchez", "Clark", "Ramirez", "Lewis", "Robinson"
     ];
 
-    public async Task SeedAsync(AppDbContext db, DataSeederOptions? options = null, CancellationToken cancellationToken = default)
+    public async Task SeedAsync(CampusCanteenDbContext db, DataSeederOptions? options = null, CancellationToken cancellationToken = default)
     {
         options ??= new DataSeederOptions();
         var random = options.Seed.HasValue ? new Random(options.Seed.Value) : new Random();

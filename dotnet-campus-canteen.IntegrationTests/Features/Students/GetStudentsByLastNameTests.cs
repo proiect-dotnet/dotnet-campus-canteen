@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
 using dotnet_campus_canteen.Tests.Infrastructure;
-using dotnet_campus_canteen.Features.Students.CreateStudent;
 using dotnet_campus_canteen.Features.Students.GetStudentsByLastName;
 
 namespace dotnet_campus_canteen.Tests.Features.Students;

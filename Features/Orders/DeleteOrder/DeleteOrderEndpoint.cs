@@ -1,4 +1,5 @@
-using dotnet_campus_canteen.Domain.Orders;
+using Microsoft.AspNetCore.Mvc;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.Orders.DeleteOrder;
@@ -10,27 +11,16 @@ public class DeleteOrderEndpoint
     group.MapDelete("/{id:guid}", Handle);
   }
 
-  private static async Task<Results<NoContent, NotFound<string>, BadRequest<string>>> Handle(
+  private static async Task<Results<NoContent, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      IOrderRepository repo,
-      ILogger<DeleteOrderEndpoint> logger
-      )
+      [FromServices] ICommandHandler<DeleteOrderCommand> handler)
   {
-    logger.LogInformation("Deleting Order with ID {Id}", id);
-    var deleteResult = await repo.DeleteAsync(id);
-    if (deleteResult.IsFailure)
+    var result = await handler.HandleAsync(new DeleteOrderCommand(id));
+    if (result.IsFailure)
     {
-      if (deleteResult.Error!.Code.EndsWith("NotFound", StringComparison.Ordinal))
-      {
-        logger.LogWarning("Order with ID {Id} not found: {Message}", id, deleteResult.Error!.Message);
-        return TypedResults.NotFound(deleteResult.Error!.Message);
-      }
-
-      logger.LogWarning("Failed to delete Order with ID {Id}: {Message}", id, deleteResult.Error!.Message);
-      return TypedResults.BadRequest(deleteResult.Error!.Message);
+      return result.Error!.ToHttpResult<NoContent>();
     }
 
-    logger.LogInformation("Successfully deleted Order with ID {Id}", id);
     return TypedResults.NoContent();
   }
 }

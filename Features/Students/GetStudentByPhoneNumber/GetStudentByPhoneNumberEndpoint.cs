@@ -1,4 +1,5 @@
-using dotnet_campus_canteen.Domain.Students;
+using Microsoft.AspNetCore.Mvc;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.Students.GetStudentByPhoneNumber;
@@ -10,29 +11,17 @@ public class GetStudentByPhoneNumberEndpoint
     group.MapGet("/phonenumber/{phoneNumber}", Handle);
   }
 
-  private static async Task<Results<Ok<GetStudentByPhoneNumberResponse>, NotFound<string>>> Handle(
+  private static async Task<Results<Ok<GetStudentByPhoneNumberResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       string phoneNumber,
-      IStudentRepository repo,
-      ILogger<GetStudentByPhoneNumberEndpoint> logger
+      [FromServices] IQueryHandler<GetStudentByPhoneNumberQuery, GetStudentByPhoneNumberResponse> handler
       )
   {
-    logger.LogInformation("Fetching Student with PhoneNumber {PhoneNumber}", phoneNumber);
-    var student = await repo.GetByPhoneNumberAsync(phoneNumber);
-    if (student is null)
+    var result = await handler.HandleAsync(new GetStudentByPhoneNumberQuery(phoneNumber));
+    if (result.IsFailure)
     {
-      var message = $"Student with PhoneNumber {phoneNumber} was not found";
-      logger.LogWarning("Student with PhoneNumber {PhoneNumber} not found: {Message}", phoneNumber, message);
-      return TypedResults.NotFound(message);
+      return result.Error!.ToHttpResult<Ok<GetStudentByPhoneNumberResponse>>();
     }
 
-    var response = new GetStudentByPhoneNumberResponse(
-        student.Id,
-        student.FirstName,
-        student.LastName,
-        student.PhoneNumber,
-        student.OrderHistory.ToList()
-    );
-
-    return TypedResults.Ok(response);
+    return TypedResults.Ok(result.Value);
   }
 }

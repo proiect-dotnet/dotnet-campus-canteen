@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -13,7 +14,7 @@ public class GetStocksEndpoint
   }
 
   private static async Task<Results<Ok<IReadOnlyList<StockDto>>, BadRequest<string>, NotFound<string>, Conflict<string>>> HandleAll(
-      IQueryHandler<GetStocksQuery, IReadOnlyList<StockDto>> handler)
+      [FromServices] IQueryHandler<GetStocksQuery, IReadOnlyList<StockDto>> handler)
   {
     var query = new GetStocksQuery();
     var result = await handler.HandleAsync(query);
@@ -27,7 +28,7 @@ public class GetStocksEndpoint
 
   private static async Task<Results<Ok<IReadOnlyList<StockDto>>, BadRequest<string>, NotFound<string>, Conflict<string>>> HandleOne(
       Ingredient ingredient,
-      IQueryHandler<GetStocksQuery, IReadOnlyList<StockDto>> handler)
+      [FromServices] IQueryHandler<GetStocksQuery, IReadOnlyList<StockDto>> handler)
   {
     var query = new GetStocksQuery(ingredient);
     var result = await handler.HandleAsync(query);

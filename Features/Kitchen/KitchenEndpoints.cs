@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Features.DailyMenus.CreateDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.DeleteDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuByDate;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuById;
+using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuSuggestion;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenus;
 using dotnet_campus_canteen.Features.DailyMenus.RemoveMenuItemFromDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.UpdateDailyMenu;
@@ -19,10 +20,12 @@ using dotnet_campus_canteen.Features.Orders.DeleteOrder;
 using dotnet_campus_canteen.Features.Orders.GetOrderById;
 using dotnet_campus_canteen.Features.Orders.GetOrderReadyTime;
 using dotnet_campus_canteen.Features.Orders.GetOrders;
+using dotnet_campus_canteen.Features.Orders.GetOrderStatus;
 using dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
 using dotnet_campus_canteen.Features.Orders.MarkOrderNoShow;
 using dotnet_campus_canteen.Features.Orders.MarkOrderPickedUp;
 using dotnet_campus_canteen.Features.Orders.MarkOrderReady;
+using dotnet_campus_canteen.Features.Orders.ProcessExpiredOrders;
 using dotnet_campus_canteen.Features.Orders.RemoveIngredientFromOrder;
 using dotnet_campus_canteen.Features.Orders.UpdateOrder;
 using dotnet_campus_canteen.Features.Stocks.GetStocks;
@@ -65,6 +68,7 @@ public static class KitchenEndpoints
       DeleteOrderEndpoint.Map(orderGroup);
       GetOrdersEndpoint.Map(orderGroup);
       GetOrderByIdEndpoint.Map(orderGroup);
+      GetOrderStatusEndpoint.Map(orderGroup);
       RemoveIngredientFromOrderEndpoint.Map(orderGroup);
 
       ConfirmOrderEndpoint.Map(orderGroup);
@@ -72,6 +76,7 @@ public static class KitchenEndpoints
       MarkOrderPickedUpEndpoint.Map(orderGroup);
       MarkOrderNoShowEndpoint.Map(orderGroup);
       MarkAlmostReadyOrdersEndpoint.Map(orderGroup);
+      ProcessExpiredOrdersEndpoint.Map(orderGroup);
       GetOrderReadyTimeEndpoint.Map(orderGroup);
 
       // Daily menus: WRITE routes require KitchenStaff; the read-only browse

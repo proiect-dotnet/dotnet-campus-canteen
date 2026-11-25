@@ -40,7 +40,7 @@ public class GetStockNeedsHandler : IQueryHandler<GetStockNeedsQuery, GetStockNe
     var menuItems = await _menuItemRepo.GetAllAsync();
     if (menuItems.Count == 0)
     {
-      _logger.LogWarning("No MenuItems found: ingredient needs for {Days} days cannot be derived from the menu", days);
+      _logger.LogWarning("No MenuItems found: ingredient needs for {Days} days cannot be derived from the menu: {Message}", days, "Menu catalog is empty");
     }
 
     var predictedPortions = _forecaster.Forecast(menuItems, days)
@@ -48,12 +48,13 @@ public class GetStockNeedsHandler : IQueryHandler<GetStockNeedsQuery, GetStockNe
     var totalOrders = (int)predictedPortions.Values.Sum();
 
     var needs = StockNeedsCalculator.CalculateNeeds(menuItems, predictedPortions);
-    var comparison = StockNeedsCalculator.CompareWithStock(needs, _stockRepo.GetAllStocks());
+    var comparison = StockNeedsCalculator.CompareWithStock(needs, await _stockRepo.GetAllStocksAsync());
 
     // kitchen notification: one warning per ingredient that will run short
     foreach (var item in comparison.Where(n => n.Shortage > 0))
     {
-      _logger.LogWarning("Stock shortage for Ingredient {Ingredient}: needed {Needed}, in stock {InStock}, short by {Shortage} over the next {Days} days", item.Ingredient, item.Needed, item.InStock, item.Shortage, days);
+      _logger.LogWarning("Stock shortage for Ingredient {Ingredient}: needed {Needed}, in stock {InStock}, short by {Shortage} over the next {Days} days: {Message}",
+        item.Ingredient, item.Needed, item.InStock, item.Shortage, days, $"Shortage of {item.Shortage} units");
     }
 
     var dtos = comparison.Select(n => new StockNeedDto(n.Ingredient, n.Needed, n.InStock, n.Shortage)).ToList();

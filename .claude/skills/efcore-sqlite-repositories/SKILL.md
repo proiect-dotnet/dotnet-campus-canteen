@@ -1,22 +1,22 @@
 ---
 name: efcore-sqlite-repositories
-description: Replaces in-memory repositories with EF Core + SQLite implementations for integration tests and persistent storage in CampusCanteen. Implements Domain repository interfaces (I*Repository) against AppDbContext, maps domain entities and value objects via EF Core Fluent API Configurations (value conversions, JSON, enums, value comparers), encapsulates data access with Result / Result<T> error handling without throwing unhandled database exceptions, and registers scoped services in DatabaseExtensions. Use when asked to "replace in-memory repositories with SQLite", "implement IStockRepository with EF Core", "add persistence for integration tests", "create Sqlite<Resource>Repository", or "configure EF Core entity mapping for <Entity>".
+description: Replaces in-memory repositories with EF Core + SQLite implementations for integration tests and persistent storage in CampusCanteen. Implements Domain repository interfaces (I*Repository) against CampusCanteenDbContext, maps domain entities and value objects via EF Core Fluent API Configurations (value conversions, JSON, enums, value comparers), encapsulates data access with Result / Result<T> error handling without throwing unhandled database exceptions, and registers scoped services in DatabaseExtensions. Use when asked to "replace in-memory repositories with SQLite", "implement IStockRepository with EF Core", "add persistence for integration tests", "create Sqlite<Resource>Repository", or "configure EF Core entity mapping for <Entity>".
 ---
 
 # EF Core + SQLite Repositories for CampusCanteen
 
-This skill provides persistent SQLite storage for CampusCanteen, replacing in-memory repositories to support integration tests and durable data access. The generated code must look like the repositories and configurations already in `Infrastructure/`. It must use the same namespaces, 2-space indentation, `AppDbContext`, file-scoped namespaces, `Result` / `Error` style, error codes (`<Entity>NotFound`, `<Entity>AlreadyExists`, `DatabaseError`), and Fluent API configurations.
+This skill provides persistent SQLite storage for CampusCanteen, replacing in-memory repositories to support integration tests and durable data access. The generated code must look like the repositories and configurations already in `Infrastructure/`. It must use the same namespaces, 2-space indentation, `CampusCanteenDbContext`, file-scoped namespaces, `Result` / `Error` style, error codes (`<Entity>NotFound`, `<Entity>AlreadyExists`, `DatabaseError`), and Fluent API configurations.
 
 Facts about this repo (verified; re-check them if the repo has changed):
 - Single project `dotnet-campus-canteen.csproj`, `net10.0`, root namespace `dotnet_campus_canteen`, file-scoped namespaces, nullable enabled.
 - `Microsoft.EntityFrameworkCore.Sqlite` (v10.0.14) and `Microsoft.EntityFrameworkCore.Design` (v10.0.14) are already referenced in the project.
 - `Domain/Common/Result.cs`, `Domain/Common/ResultT.cs` and `Domain/Common/Error.cs` (`public record Error(string Code, string Message);`) already exist. Use them; do not create another result type.
-- Repository interfaces live in `Domain/<Resource>s/I<Resource>Repository.cs`. Most are async (`Task<Result>`, `Task<T?>`, `Task<IReadOnlyList<T>>`). `IStockRepository` is currently synchronous and manages `Ingredient` stock quantities and prices.
-- Existing SQLite repositories live in `Infrastructure/Sqlite*Repository.cs` (`SqliteMenuItemRepository`, `SqliteDailyMenuRepository`, `SqliteOrderRepository`, `SqliteStudentRepository`).
-- `Infrastructure/AppDbContext.cs` inherits from `DbContext`, exposes `DbSet<T>` for entities, ignores unmapped types (`modelBuilder.Ignore<OrderLine>()`), and applies configurations automatically via `modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly)`.
+- Repository interfaces live in `Domain/<Resource>s/I<Resource>Repository.cs`. All are async (`Task<Result>`, `Task<T?>`, `Task<IReadOnlyList<T>>`), including `IStockRepository` (`GetAllStocksAsync`, `SetStockAsync`, `AddStockAsync`, `DeductStocksAsync` returning `Task<Result>`, `GetAllPricesAsync`), which manages `Ingredient` stock quantities and prices.
+- Existing SQLite repositories live in `Infrastructure/Sqlite*Repository.cs` (`SqliteMenuItemRepository`, `SqliteDailyMenuRepository`, `SqliteOrderRepository`, `SqliteStudentRepository`, `SqliteStockRepository`).
+- `Infrastructure/CampusCanteenDbContext.cs` inherits from `DbContext`, exposes `DbSet<T>` for entities, ignores unmapped types (`modelBuilder.Ignore<OrderLine>()`), and applies configurations automatically via `modelBuilder.ApplyConfigurationsFromAssembly(typeof(CampusCanteenDbContext).Assembly)`.
 - Entity configurations live in `Infrastructure/Configurations/<Entity>Configuration.cs` implementing `IEntityTypeConfiguration<TEntity>`.
-- DI is registered in `Infrastructure/DatabaseExtensions.cs`. Repositories must be registered as **Scoped** (`services.AddScoped<I<Resource>Repository, Sqlite<Resource>Repository>()`) because `AppDbContext` is registered as Scoped.
-- Database initialization is performed by `app.InitializeDatabase()` which calls `db.Database.EnsureCreated()`.
+- DI is registered in `Infrastructure/DatabaseExtensions.cs`. Repositories must be registered as **Scoped** (`services.AddScoped<I<Resource>Repository, Sqlite<Resource>Repository>()`) because `CampusCanteenDbContext` is registered as Scoped.
+- Database initialization is performed by `await app.InitializeDatabaseAsync(args)` which calls `await db.Database.EnsureCreatedAsync()` (or recreates and seeds the database). There is no synchronous variant; do not add one.
 - Default connection string in `appsettings.json` is `"Data Source=campus_canteen.db"`.
 - **Strict Boundary**: No slice or handler under `Features/**` may change. No domain entity or interface under `Domain/**` may change. The repositories and configurations must adapt to the existing domain and feature contracts, not the other way around.
 
@@ -26,7 +26,7 @@ Use it for:
 - Replacing any remaining in-memory repository (such as `InMemoryStockRepository`) with an EF Core + SQLite implementation (`SqliteStockRepository`).
 - Implementing an existing `Domain/<Resource>s/I<Resource>Repository.cs` interface with EF Core and SQLite.
 - Creating or updating entity configurations in `Infrastructure/Configurations/<Entity>Configuration.cs`.
-- Registering new or updated SQLite repositories in `Infrastructure/DatabaseExtensions.cs` and adding corresponding `DbSet<T>` properties in `Infrastructure/AppDbContext.cs`.
+- Registering new or updated SQLite repositories in `Infrastructure/DatabaseExtensions.cs` and adding corresponding `DbSet<T>` properties in `Infrastructure/CampusCanteenDbContext.cs`.
 - Providing persistent storage so that integration tests run against real database state.
 
 Do not use it for:
@@ -41,7 +41,7 @@ Do not use it for:
 1. A SQLite repository must implement its corresponding domain interface (`I<Resource>Repository`) faithfully:
    - Match every method name, parameter list, and return type exactly.
    - If the interface returns `Task<Result>`, return `Task<Result>`. If it returns `Task<T?>` or `Task<IReadOnlyList<T>>`, return that exact type.
-   - If the interface defines synchronous methods (such as `IStockRepository`), implement those synchronous methods faithfully without altering the interface to be async.
+   - Use only async EF Core calls (`FindAsync`, `ToListAsync`, `ToDictionaryAsync`, `ReloadAsync`, `SaveChangesAsync`). Never call `SaveChanges()`, `Find()` or `.Result` / `.Wait()`.
 2. **Never change Domain files**: Do not add public setters, empty constructors, or navigation properties to Domain entities to make EF Core mapping "easier". EF Core's Fluent API must be configured around the existing domain model (using backing fields, private constructors, or value converters).
 3. **Never change Feature files**: Endpoints, handlers, requests, and responses depend only on the repository interfaces and must never know whether an implementation is in-memory or SQLite.
 
@@ -60,15 +60,15 @@ Do not use it for:
    - `StockItemConfiguration.cs` (or corresponding entity configuration)
 6. Supporting database models/entities that exist purely for persistence (if an aggregate does not have an explicit Domain entity class, such as stock persistence) live in `Infrastructure/` (e.g. `Infrastructure/StockItem.cs`).
 7. Namespaces:
-   - Repositories and `AppDbContext`: `dotnet_campus_canteen.Infrastructure`
+   - Repositories and `CampusCanteenDbContext`: `dotnet_campus_canteen.Infrastructure`
    - Configurations: `dotnet_campus_canteen.Infrastructure.Configurations`
    - File-scoped namespaces, 2-space indentation.
 
 ### 3. Dependency Injection & Lifetime
-8. Constructor injection: Repositories inject `AppDbContext context` into `private readonly AppDbContext _context;`. Do not use C# 12 primary constructors, to maintain consistency with existing repositories.
+8. Constructor injection: Repositories inject `CampusCanteenDbContext context` into `private readonly CampusCanteenDbContext _context;`. Do not use C# 12 primary constructors, to maintain consistency with existing repositories.
 9. Lifetime is **Scoped**:
    - `services.AddScoped<I<Resource>Repository, Sqlite<Resource>Repository>();`
-   - Never register an EF Core repository as `Singleton`. `AppDbContext` is registered with a Scoped lifetime; injecting a scoped `DbContext` into a singleton repository causes lifetime mismatch exceptions (`Cannot consume scoped service ... from singleton ...`).
+   - Never register an EF Core repository as `Singleton`. `CampusCanteenDbContext` is registered with a Scoped lifetime; injecting a scoped `DbContext` into a singleton repository causes lifetime mismatch exceptions (`Cannot consume scoped service ... from singleton ...`).
    - Replace any lingering `services.AddSingleton<I*Repository, InMemory*Repository>()` with `services.AddScoped<I*Repository, Sqlite*Repository>()`.
 
 ### 4. Error Handling & Result Pattern
@@ -118,8 +118,9 @@ Do not use it for:
     - Entity not found: `<Entity>NotFound` (e.g. `MenuItemNotFound`, `DailyMenuNotFound`, `OrderNotFound`, `StudentNotFound`)
     - Entity duplicate: `<Entity>AlreadyExists` (e.g. `MenuItemAlreadyExists`, `DailyMenuAlreadyExists`, `OrderAlreadyExists`, `StudentAlreadyExists`)
     - Unexpected database / persistence error: `DatabaseError`
-16. Synchronous methods (such as in `IStockRepository`):
-    - Must handle errors according to the interface contract and domain conventions (e.g., throwing `ArgumentOutOfRangeException` for negative quantities/prices where expected by existing domain tests, or returning `false` from `TryDeductStock` when stock is insufficient).
+16. Stock methods (`IStockRepository`):
+    - `SetStockAsync` / `AddStockAsync` throw `ArgumentOutOfRangeException` for a negative quantity. `DeductStocksAsync` returns `Result.Failure(new Error("InsufficientStock", ...))` when any ingredient is short and deducts nothing in that case.
+    - Writes are serialized with a static `SemaphoreSlim(1, 1)` (`await WaitAsync()` / `Release()` in `finally`), not `lock`, because a `lock` block cannot contain `await`.
 
 ### 5. Queries & Read Performance
 17. Queries returning lists or projections must use `.AsNoTracking()` to avoid unnecessary change tracking overhead:
@@ -143,13 +144,13 @@ Do not use it for:
 23. Unmapped properties:
     - Computed properties or sub-entities configured separately must be explicitly ignored using `builder.Ignore(x => x.PropertyName);` (e.g., `builder.Ignore(o => o.Total);` or `modelBuilder.Ignore<OrderLine>();`).
 24. Automatic discovery:
-    - `AppDbContext.OnModelCreating` runs `modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);`, which automatically registers all `IEntityTypeConfiguration<TEntity>` classes in `Infrastructure/Configurations/`.
+    - `CampusCanteenDbContext.OnModelCreating` runs `modelBuilder.ApplyConfigurationsFromAssembly(typeof(CampusCanteenDbContext).Assembly);`, which automatically registers all `IEntityTypeConfiguration<TEntity>` classes in `Infrastructure/Configurations/`.
 
 ## Folder Layout
 
 ```
 Infrastructure/
-  AppDbContext.cs                                 ← Registers DbSets, applies configurations
+  CampusCanteenDbContext.cs                                 ← Registers DbSets, applies configurations
   DatabaseExtensions.cs                           ← Registers DbContext and Scoped repositories
   SqliteMenuItemRepository.cs                     ← Implements IMenuItemRepository
   SqliteDailyMenuRepository.cs                    ← Implements IDailyMenuRepository
@@ -244,9 +245,9 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class SqliteMenuItemRepository : IMenuItemRepository
 {
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
 
-  public SqliteMenuItemRepository(AppDbContext context)
+  public SqliteMenuItemRepository(CampusCanteenDbContext context)
   {
     _context = context;
   }
@@ -329,28 +330,26 @@ public class SqliteMenuItemRepository : IMenuItemRepository
 }
 ```
 
-### 3. Handling Synchronous Repositories (e.g. `IStockRepository`)
+### 3. The Stock Repository (`IStockRepository`)
 
-`IStockRepository` in `Domain/Stocks/IStockRepository.cs` defines synchronous methods:
+`IStockRepository` in `Domain/Stocks/IStockRepository.cs` is async like the other repositories:
 ```csharp
 public interface IStockRepository
 {
-  int GetStock(Ingredient ingredient);
-  IReadOnlyDictionary<Ingredient, int> GetAllStocks();
-  void SetStock(Ingredient ingredient, int quantity);
-  void AddStock(Ingredient ingredient, int quantity);
-  bool TryDeductStock(Ingredient ingredient, int quantity);
-  decimal GetPrice(Ingredient ingredient);
-  IReadOnlyDictionary<Ingredient, decimal> GetAllPrices();
-  void SetPrice(Ingredient ingredient, decimal price);
+  Task<IReadOnlyDictionary<Ingredient, int>> GetAllStocksAsync();
+  Task SetStockAsync(Ingredient ingredient, int quantity);
+  Task AddStockAsync(Ingredient ingredient, int quantity);
+  Task<Result> DeductStocksAsync(IReadOnlyDictionary<Ingredient, int> requiredStocks);
+  Task<IReadOnlyDictionary<Ingredient, decimal>> GetAllPricesAsync();
 }
 ```
 
 When implementing `SqliteStockRepository`:
-1. Model the persistence entity (e.g., `StockItem`) with `Ingredient` as primary key, `Quantity`, and `Price`.
-2. Seed or initialize the default quantities and prices for all 12 ingredients matching `InMemoryStockRepository` (Potato, Bread, Ketchup, Mayo, Chicken, Cheese, Lettuce, Tomato, Bun, BeefPatty, Egg, Rice).
-3. Implement the synchronous methods using synchronous EF Core calls (`_context.StockItems.Find(...)`, `_context.SaveChanges()`) or an atomic lock if coordinating state.
-4. Keep the exact domain validation (e.g. `ArgumentOutOfRangeException` on negative quantity/price for `SetStock`/`AddStock`/`SetPrice`).
+1. Model the persistence entity (`StockItem`) with `Ingredient` as primary key, `Quantity`, and `Price`.
+2. Seed the default quantities and prices for all 12 ingredients (Potato, Bread, Ketchup, Mayo, Chicken, Cheese, Lettuce, Tomato, Bun, BeefPatty, Egg, Rice).
+3. Use async EF Core calls only (`FindAsync`, `ReloadAsync`, `ToDictionaryAsync`, `SaveChangesAsync`) inside a static `SemaphoreSlim` (rule 16).
+4. Keep the domain validation (`ArgumentOutOfRangeException` on a negative quantity for `SetStockAsync` / `AddStockAsync`; `InsufficientStock` failure from `DeductStocksAsync`).
+5. Do not add methods that no production handler calls (a single-ingredient read for tests belongs in a test-only extension method).
 
 Example persistence entity:
 ```csharp
@@ -379,11 +378,11 @@ services.AddScoped<IStockRepository, SqliteStockRepository>();
    - If the aggregate is a Domain entity, create `Infrastructure/Configurations/<Entity>Configuration.cs` implementing `IEntityTypeConfiguration<T>`.
    - If the domain interface manages data without a direct domain aggregate entity (like `IStockRepository`), create a dedicated persistence class in `Infrastructure/` (e.g. `StockItem.cs`) and configure its table/keys.
    - Configure keys, required properties, max lengths, string enums, and JSON value conversions with `ValueComparer` for any collections.
-3. **Register `DbSet<T>` in `AppDbContext`**:
-   Add `public DbSet<TEntity> <Entities> => Set<TEntity>();` to `Infrastructure/AppDbContext.cs` if missing.
+3. **Register `DbSet<T>` in `CampusCanteenDbContext`**:
+   Add `public DbSet<TEntity> <Entities> => Set<TEntity>();` to `Infrastructure/CampusCanteenDbContext.cs` if missing.
 4. **Implement `Sqlite<Resource>Repository`**:
    - Create `Infrastructure/Sqlite<Resource>Repository.cs` implementing `I<Resource>Repository`.
-   - Inject `AppDbContext` via constructor into `private readonly AppDbContext _context;`.
+   - Inject `CampusCanteenDbContext` via constructor into `private readonly CampusCanteenDbContext _context;`.
    - Implement read queries with `.AsNoTracking()`.
    - Implement mutations (`Add`, `Update`, `Delete`) with `try / catch (Exception ex)` returning `Result.Failure(new Error("DatabaseError", ex.Message))`.
    - Check entity existence before `Add` (`<Entity>AlreadyExists`) and verify entity presence before `Delete` and `Update` (`<Entity>NotFound`).
@@ -392,7 +391,7 @@ services.AddScoped<IStockRepository, SqliteStockRepository>();
      `services.AddScoped<I<Resource>Repository, Sqlite<Resource>Repository>();`
    - Remove or replace any previous in-memory registration.
 6. **Seed Initial Data if Required**:
-   If the in-memory repository had static or initial seed data required for integration tests, seed it via `modelBuilder.Entity<...>().HasData(...)` in configuration or ensure it is initialized during `InitializeDatabase()`.
+   If the in-memory repository had static or initial seed data required for integration tests, seed it via `modelBuilder.Entity<...>().HasData(...)` in configuration or ensure it is initialized during `InitializeDatabaseAsync()`.
 7. **Delete or Deprecate the Old In-Memory Class**:
    Remove the unused `Infrastructure/InMemory*Repository.cs` once the SQLite implementation is in place and verified.
 8. **Build and Validate**:
@@ -429,4 +428,4 @@ Run from the repo root:
 9. **Collections have ValueComparers:**
    Every JSON-converted collection property in configurations has `.Metadata.SetValueComparer(...)` specified.
 10. **Database initialization is maintained:**
-    `Program.cs` and `DatabaseExtensions.cs` continue to invoke `db.Database.EnsureCreated()` via `app.InitializeDatabase()`.
+    `Program.cs` and `DatabaseExtensions.cs` continue to invoke `await db.Database.EnsureCreatedAsync()` via `await app.InitializeDatabaseAsync(args)`.
