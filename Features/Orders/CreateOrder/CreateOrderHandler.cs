@@ -140,6 +140,21 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
           return Result.Failure<CreateOrderResponse>(lineResult.Error!);
         }
 
+        if (student.Allergies.Count > 0 && !command.AcknowledgeAllergens)
+        {
+          var itemAllergens = menuItem.GetAllergens(line.RemovedIngredients);
+          var conflicts = itemAllergens.Where(student.Allergies.Contains).ToList();
+          if (conflicts.Count > 0)
+          {
+            var conflictError = new Error(
+              "AllergenConflict",
+              $"MenuItem '{menuItem.Name}' contains allergens matching student's allergies: {string.Join(", ", conflicts)}");
+            _logger.LogWarning("Allergen conflict for Student {StudentId} on MenuItem {MenuItemId}: {Message}",
+              command.StudentId, line.MenuItemId, conflictError.Message);
+            return Result.Failure<CreateOrderResponse>(conflictError);
+          }
+        }
+
         orderLines.Add(lineResult.Value);
       }
     }

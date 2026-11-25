@@ -42,7 +42,7 @@ public class UpdateMenuItemHandler : ICommandHandler<UpdateMenuItemCommand, Upda
       ingredients = MenuItem.ExpandIngredientCounts(command.IngredientCounts);
     }
 
-    var updateResult = item.UpdateDetails(command.Name, price, command.Description, command.ImgUrl, ingredients);
+    var updateResult = item.UpdateDetails(command.Name, price, command.Description, command.ImgUrl, ingredients, command.ExplicitAllergens);
     if (updateResult.IsFailure)
     {
       _logger.LogWarning("Failed to update MenuItem with ID {Id} due to validation error: {Message}", command.Id, updateResult.Error!.Message);

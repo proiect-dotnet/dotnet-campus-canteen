@@ -19,6 +19,7 @@ using dotnet_campus_canteen.Features.Students.GetStudents;
 using dotnet_campus_canteen.Features.Students.GetStudentsByLastName;
 using dotnet_campus_canteen.Features.Students.RemoveOrderFromStudent;
 using dotnet_campus_canteen.Features.Students.UpdateStudent;
+using dotnet_campus_canteen.Features.Students.UpdateStudentAllergies;
 using dotnet_campus_canteen.Features.Students.UpdateStudentFirstName;
 using dotnet_campus_canteen.Features.Students.UpdateStudentLastName;
 using dotnet_campus_canteen.Features.Students.UpdateStudentPhoneNumber;
@@ -54,6 +55,7 @@ public static class StudentEndpoints
       UpdateStudentFirstNameEndpoint.Map(accountGroup);
       UpdateStudentLastNameEndpoint.Map(accountGroup);
       UpdateStudentPhoneNumberEndpoint.Map(accountGroup);
+      UpdateStudentAllergiesEndpoint.Map(accountGroup);
       AddOrderToStudentEndpoint.Map(accountGroup);
       RemoveOrderFromStudentEndpoint.Map(accountGroup);
 

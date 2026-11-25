@@ -16,7 +16,7 @@ public class CreateStudentEndpoint
       [FromServices] ICommandHandler<CreateStudentCommand, CreateStudentResponse> handler
       )
   {
-    var result = await handler.HandleAsync(new CreateStudentCommand(request.FirstName, request.LastName, request.PhoneNumber));
+    var result = await handler.HandleAsync(new CreateStudentCommand(request.FirstName, request.LastName, request.PhoneNumber, request.Allergies));
     if (result.IsFailure)
     {
       return result.Error!.ToHttpResult<Created<CreateStudentResponse>>();

@@ -47,6 +47,7 @@ using dotnet_campus_canteen.Features.Students.GetStudents;
 using dotnet_campus_canteen.Features.Students.GetStudentsByLastName;
 using dotnet_campus_canteen.Features.Students.RemoveOrderFromStudent;
 using dotnet_campus_canteen.Features.Students.UpdateStudent;
+using dotnet_campus_canteen.Features.Students.UpdateStudentAllergies;
 using dotnet_campus_canteen.Features.Students.UpdateStudentFirstName;
 using dotnet_campus_canteen.Features.Students.UpdateStudentLastName;
 using dotnet_campus_canteen.Features.Students.UpdateStudentPhoneNumber;
@@ -119,6 +120,7 @@ public static class HandlerExtensions
     services.AddScoped<ICommandHandler<UpdateStudentFirstNameCommand, UpdateStudentFirstNameResponse>, UpdateStudentFirstNameHandler>();
     services.AddScoped<ICommandHandler<UpdateStudentLastNameCommand, UpdateStudentLastNameResponse>, UpdateStudentLastNameHandler>();
     services.AddScoped<ICommandHandler<UpdateStudentPhoneNumberCommand, UpdateStudentPhoneNumberResponse>, UpdateStudentPhoneNumberHandler>();
+    services.AddScoped<ICommandHandler<UpdateStudentAllergiesCommand, UpdateStudentAllergiesResponse>, UpdateStudentAllergiesHandler>();
 
     // Forecasting
     services.AddScoped<IQueryHandler<GetOrderForecastQuery, IReadOnlyList<GetOrderForecastResponse>>, GetOrderForecastHandler>();

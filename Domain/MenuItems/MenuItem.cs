@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.Allergens;
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Ingredients;
 
@@ -17,6 +18,27 @@ public class MenuItem
 
   public IReadOnlyCollection<Ingredient> Ingredients { get; private set; } = [];
 
+  public IReadOnlyCollection<Allergen> ExplicitAllergens { get; private set; } = [];
+
+  public IReadOnlyCollection<Allergen> GetAllergens() =>
+    IngredientAllergens.GetAllergens(Ingredients, ExplicitAllergens);
+
+  public IReadOnlyCollection<Allergen> GetAllergens(IEnumerable<Ingredient>? removedIngredients)
+  {
+    if (removedIngredients is null)
+    {
+      return GetAllergens();
+    }
+
+    var remaining = Ingredients.ToList();
+    foreach (var removed in removedIngredients)
+    {
+      remaining.Remove(removed);
+    }
+
+    return IngredientAllergens.GetAllergens(remaining, ExplicitAllergens);
+  }
+
   public IReadOnlyDictionary<Ingredient, int> IngredientCounts =>
     Ingredients.GroupBy(i => i).ToDictionary(g => g.Key, g => g.Count());
 
@@ -34,7 +56,18 @@ public class MenuItem
     return list;
   }
 
-  private MenuItem(Guid id, Price price, string name, string imgUrl = "", string? description = null, IReadOnlyCollection<Ingredient>? ingredients = null)
+  private MenuItem()
+  {
+  }
+
+  private MenuItem(
+    Guid id,
+    Price price,
+    string name,
+    string imgUrl = "",
+    string? description = null,
+    IReadOnlyCollection<Ingredient>? ingredients = null,
+    IReadOnlyCollection<Allergen>? explicitAllergens = null)
   {
     Id = id;
     Price = price;
@@ -42,9 +75,17 @@ public class MenuItem
     ImgUrl = imgUrl;
     Description = description;
     Ingredients = ingredients ?? [];
+    ExplicitAllergens = explicitAllergens?.Distinct().ToList().AsReadOnly() ?? [];
   }
 
-  public static Result<MenuItem> Create(Guid id, Price price, string name, string imgUrl = "", string? description = null, IReadOnlyCollection<Ingredient>? ingredients = null)
+  public static Result<MenuItem> Create(
+    Guid id,
+    Price price,
+    string name,
+    string imgUrl = "",
+    string? description = null,
+    IReadOnlyCollection<Ingredient>? ingredients = null,
+    IReadOnlyCollection<Allergen>? explicitAllergens = null)
   {
     var priceValidation = ValidatePrice(price);
     if (priceValidation.IsFailure)
@@ -67,7 +108,16 @@ public class MenuItem
       }
     }
 
-    return Result.Success(new MenuItem(id, price, name, imgUrl, description, ingredients));
+    if (explicitAllergens is not null)
+    {
+      var allergenValidation = ValidateAllergens(explicitAllergens);
+      if (allergenValidation.IsFailure)
+      {
+        return Result.Failure<MenuItem>(allergenValidation.Error!);
+      }
+    }
+
+    return Result.Success(new MenuItem(id, price, name, imgUrl, description, ingredients, explicitAllergens));
   }
 
   public Result SetPrice(Price price)
@@ -106,7 +156,13 @@ public class MenuItem
     return Result.Success();
   }
 
-  public Result Update(string name, Price price, string? description = null, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null)
+  public Result Update(
+    string name,
+    Price price,
+    string? description = null,
+    string? imgUrl = null,
+    IReadOnlyCollection<Ingredient>? ingredients = null,
+    IReadOnlyCollection<Allergen>? explicitAllergens = null)
   {
     var nameValidation = ValidateName(name);
     if (nameValidation.IsFailure)
@@ -129,6 +185,15 @@ public class MenuItem
       }
     }
 
+    if (explicitAllergens is not null)
+    {
+      var allergenValidation = ValidateAllergens(explicitAllergens);
+      if (allergenValidation.IsFailure)
+      {
+        return allergenValidation;
+      }
+    }
+
     Name = name;
     Price = price;
     if (description is not null)
@@ -143,13 +208,53 @@ public class MenuItem
     {
       Ingredients = ingredients;
     }
+    if (explicitAllergens is not null)
+    {
+      ExplicitAllergens = explicitAllergens.Distinct().ToList().AsReadOnly();
+    }
 
     return Result.Success();
   }
 
-  public Result UpdateDetails(string name, Price price, string? description = null, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null)
+  public Result UpdateDetails(
+    string name,
+    Price price,
+    string? description = null,
+    string? imgUrl = null,
+    IReadOnlyCollection<Ingredient>? ingredients = null,
+    IReadOnlyCollection<Allergen>? explicitAllergens = null)
   {
-    return Update(name, price, description, imgUrl, ingredients);
+    return Update(name, price, description, imgUrl, ingredients, explicitAllergens);
+  }
+
+  public Result SetExplicitAllergens(IReadOnlyCollection<Allergen> explicitAllergens)
+  {
+    var validation = ValidateAllergens(explicitAllergens);
+    if (validation.IsFailure)
+    {
+      return validation;
+    }
+
+    ExplicitAllergens = explicitAllergens.Distinct().ToList().AsReadOnly();
+    return Result.Success();
+  }
+
+  public static Result ValidateAllergens(IEnumerable<Allergen>? allergens)
+  {
+    if (allergens is null)
+    {
+      return Result.Failure(new Error("InvalidMenuItemAllergens", "Allergens collection cannot be null."));
+    }
+
+    foreach (var allergen in allergens)
+    {
+      if (!Enum.IsDefined(allergen))
+      {
+        return Result.Failure(new Error("InvalidAllergen", $"Invalid allergen value: {allergen}"));
+      }
+    }
+
+    return Result.Success();
   }
 
   public static Result ValidatePrice(Price price)
