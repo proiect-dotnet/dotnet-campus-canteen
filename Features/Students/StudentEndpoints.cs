@@ -22,6 +22,7 @@ using dotnet_campus_canteen.Features.Students.UpdateStudent;
 using dotnet_campus_canteen.Features.Students.UpdateStudentFirstName;
 using dotnet_campus_canteen.Features.Students.UpdateStudentLastName;
 using dotnet_campus_canteen.Features.Students.UpdateStudentPhoneNumber;
+using dotnet_campus_canteen.Infrastructure.Authentication;
 
 namespace dotnet_campus_canteen.Features.Students;
 
@@ -29,27 +30,39 @@ public static class StudentEndpoints
 {
   public static void MapStudentEndpoints(this IEndpointRouteBuilder app)
   {
-    foreach (var prefix in new[] { "/student", "/api/v1/student" })
+    const string v2StudentPrefix = "/api/v2/student";
+
+    foreach (var prefix in new[] { "/student", "/api/v1/student", v2StudentPrefix })
     {
+      // Authorization is applied to the v2 surface only. v1 ("/student",
+      // "/api/v1/student") stays fully anonymous. The shared *Endpoint.Map
+      // methods must never carry RequireAuthorization themselves; we apply it
+      // on the v2 groups below so the v1 iterations are byte-for-byte anonymous.
+      var isV2 = prefix == v2StudentPrefix;
+
       var root = app.MapGroup(prefix);
 
-      // Student Account & Profile Management
-      CreateStudentEndpoint.Map(root);
-      GetStudentsEndpoint.Map(root);
-      GetStudentByIdEndpoint.Map(root);
-      GetStudentPenaltyStatusEndpoint.Map(root);
-      GetStudentsByLastNameEndpoint.Map(root);
-      GetStudentByPhoneNumberEndpoint.Map(root);
-      UpdateStudentEndpoint.Map(root);
-      DeleteStudentEndpoint.Map(root);
-      UpdateStudentFirstNameEndpoint.Map(root);
-      UpdateStudentLastNameEndpoint.Map(root);
-      UpdateStudentPhoneNumberEndpoint.Map(root);
-      AddOrderToStudentEndpoint.Map(root);
-      RemoveOrderFromStudentEndpoint.Map(root);
+      // Student Account & Profile Management — v2 requires the StudentOnly policy.
+      var accountGroup = isV2 ? root.MapGroup("").RequireAuthorization(AuthorizationPolicies.StudentOnly) : root;
+      CreateStudentEndpoint.Map(accountGroup);
+      GetStudentsEndpoint.Map(accountGroup);
+      GetStudentByIdEndpoint.Map(accountGroup);
+      GetStudentsByLastNameEndpoint.Map(accountGroup);
+      GetStudentByPhoneNumberEndpoint.Map(accountGroup);
+      UpdateStudentEndpoint.Map(accountGroup);
+      DeleteStudentEndpoint.Map(accountGroup);
+      UpdateStudentFirstNameEndpoint.Map(accountGroup);
+      UpdateStudentLastNameEndpoint.Map(accountGroup);
+      UpdateStudentPhoneNumberEndpoint.Map(accountGroup);
+      AddOrderToStudentEndpoint.Map(accountGroup);
+      RemoveOrderFromStudentEndpoint.Map(accountGroup);
 
-      // Student Orders (placing and viewing orders)
+      // Student Orders (placing and viewing orders) — v2 requires StudentOnly.
       var orderGroup = root.MapGroup("/orders");
+      if (isV2)
+      {
+        orderGroup.RequireAuthorization(AuthorizationPolicies.StudentOnly);
+      }
       CreateOrderEndpoint.Map(orderGroup);
       GetOrdersEndpoint.Map(orderGroup);
       GetOrderByIdEndpoint.Map(orderGroup);
@@ -57,12 +70,21 @@ public static class StudentEndpoints
       RemoveIngredientFromOrderEndpoint.Map(orderGroup);
       GetOrderReadyTimeEndpoint.Map(orderGroup);
 
-      // Student Menu & Daily Menus (browsing available food)
+      // Student Menu & Daily Menus (browsing available food) — read-only browse.
+      // Per the design decision these require only the Authenticated policy on v2.
       var menuGroup = root.MapGroup("/menuitem");
+      if (isV2)
+      {
+        menuGroup.RequireAuthorization(AuthorizationPolicies.Authenticated);
+      }
       GetMenuItemsEndpoint.Map(menuGroup);
       GetMenuItemByIdEndpoint.Map(menuGroup);
 
       var dailyGroup = root.MapGroup("/dailymenus");
+      if (isV2)
+      {
+        dailyGroup.RequireAuthorization(AuthorizationPolicies.Authenticated);
+      }
       GetDailyMenusEndpoint.Map(dailyGroup);
       GetDailyMenuByIdEndpoint.Map(dailyGroup);
       GetDailyMenuByDateEndpoint.Map(dailyGroup);
@@ -72,4 +94,3 @@ public static class StudentEndpoints
     GetStudentPenaltyStatusEndpoint.Map(studentsGroup);
   }
 }
-

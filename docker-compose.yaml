@@ -1,0 +1,87 @@
+# =============================================================================
+# LOCAL DEVELOPMENT ONLY — DO NOT DEPLOY THIS FILE.
+# -----------------------------------------------------------------------------
+# This compose file stands up Keycloak + its own Postgres database purely for
+# local development / experimentation. It is intentionally NOT wired to the
+# ASP.NET Core app (the app keeps using its own SQLite database) and must NOT
+# be used in any deployed/Render environment.
+#
+# The credentials below are throwaway dev-only values. They are safe to commit
+# precisely BECAUSE this stack is never exposed anywhere beyond localhost.
+# Never reuse these values, or this topology, for a real deployment.
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # Postgres — dedicated database for Keycloak ONLY (not the app's data store).
+  # ---------------------------------------------------------------------------
+  keycloak-db:
+    image: postgres:16 # pinned major tag; 16 is a current, well-supported release
+    container_name: keycloak-db
+    # No restart policy (default "no"): this is a throwaway local stack, started
+    # on demand with `docker compose up` — it must not auto-resurrect on reboot.
+    environment:
+      # Dev-only credentials — see banner above. Do not reuse in production.
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: keycloak
+    volumes:
+      # Named volume so Keycloak's schema/data survives container restarts.
+      - keycloak-db-data:/var/lib/postgresql/data
+    healthcheck:
+      # Keycloak waits for this to pass (see depends_on below) before starting.
+      # -h localhost pins the probe to the final server over the local socket,
+      # so it won't pass against the temporary init server on a cold volume.
+      test: ["CMD-SHELL", "pg_isready -h localhost -U keycloak -d keycloak -q"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - keycloak-net
+
+  # ---------------------------------------------------------------------------
+  # Keycloak — identity provider, running in DEV mode (start-dev).
+  # start-dev disables HTTPS requirements and clustering; it is NOT for prod.
+  # ---------------------------------------------------------------------------
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3 # pinned stable 26.x tag (verified on quay.io)
+    container_name: keycloak
+    # No restart policy (default "no"): throwaway local stack, see Postgres note.
+    # --import-realm imports every realm JSON found under /opt/keycloak/data/import
+    # on startup (idempotent: skips a realm that already exists in the DB).
+    command: start-dev --import-realm
+    environment:
+      # --- Database wiring: point Keycloak at the Postgres service above ---
+      KC_DB: postgres
+      # Host is the compose service name "keycloak-db", resolved over keycloak-net.
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      # --- Bootstrap admin (Keycloak 26+). Dev-only; change for any real use. ---
+      # Production MUST source these from a secret store, never from this file.
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports:
+      # Admin console / endpoints exposed on http://localhost:8080 (local only).
+      - "8080:8080"
+    volumes:
+      # Declarative realm import: the campus-canteen realm (roles, API client,
+      # seed users) is read from here on startup because of --import-realm above.
+      # Read-only mount — Keycloak only needs to read the import file.
+      - ./keycloak/import:/opt/keycloak/data/import:ro
+    depends_on:
+      keycloak-db:
+        # Don't start Keycloak until Postgres reports healthy (pg_isready passes).
+        condition: service_healthy
+    networks:
+      - keycloak-net
+
+# Dedicated bridge network so Keycloak can reach Postgres by service name.
+networks:
+  keycloak-net:
+    driver: bridge
+
+# Named volume keeping Keycloak's Postgres data across restarts (local only).
+volumes:
+  keycloak-db-data:

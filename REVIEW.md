@@ -445,417 +445,331 @@
 
 ---
 
-## Code Review: 2026-11-11 21:26:30 - Entire Project
+## Code Review: 2026-11-25 18:51:22 - Task 0 v2 API wiring
 
-- **Scope:** `Entire Project` (`Domain/`, `Features/`, `Infrastructure/`, `Program.cs`)
-- **Total Issues Found:** 11 (3 High, 6 Medium, 2 Low)
+- **Scope:** `Features/Students/StudentEndpoints.cs`, `Features/Kitchen/KitchenEndpoints.cs`, `Features/EndpointExtensions.cs`
+- **Total Issues Found:** 2 (0 High, 1 Medium, 1 Low)
 
 ### Index & Summary Table
 
 | Index | File:Line | Severity | Category | Problem | Proposed Fix |
 |---|---|---|---|---|---|
-| [Issue 1](#issue-1-global-cutoff-blocks-future-orders) | `Features/Orders/CreateOrder/CreateOrderHandler.cs:51` | High | Validation & Invariants | Global 10:00 cutoff blocks future orders | Check cutoff only for today's orders |
-| [Issue 2](#issue-2-multi-entity-writes-without-transaction-boundary) | `Features/Orders/CreateOrder/CreateOrderHandler.cs:158` | High | Data & Persistence | Multi-entity writes without transaction boundary | Validate before mutating or use transaction |
-| [Issue 3](#issue-3-stale-phonenumberhash-on-student-update) | `Infrastructure/AppDbContext.cs:35` | High | Data & Persistence | Stale PhoneNumberHash on student update | Recompute hash when PhoneNumber is modified |
-| [Issue 4](#issue-4-direct-appdbcontext-injection-in-query-handler) | `Features/Reports/GetDailyReport/GetDailyReportHandler.cs:12` | Medium | Architecture & CQRS | Handler directly injects EF AppDbContext | Depend on repository interfaces instead |
-| [Issue 5](#issue-5-unconverted-slices-bypassing-cqrs-architecture) | `Features/Students/StudentEndpoints.cs:36` | Medium | Architecture & CQRS | Endpoints bypass CQRS handler architecture | Convert slices to CQRS handlers |
-| [Issue 6](#issue-6-unbounded-full-table-reads-on-order-confirmation) | `Features/Orders/ConfirmOrder/ConfirmOrderHandler.cs:42` | Medium | Performance & Async | Unbounded table reads on confirmation | Filter active orders in repository |
-| [Issue 7](#issue-7-redundant-n-plus-1-queries-in-batch-loops) | `Features/Orders/MarkAlmostReadyOrders/MarkAlmostReadyOrdersHandler.cs:43` | Medium | Performance & Async | Redundant N+1 queries in loop | Reuse in-memory entities without re-fetching |
-| [Issue 8](#issue-8-almostready-status-missing-in-noshow-transition) | `Domain/Orders/Order.cs:170` | Medium | Validation & Invariants | AlmostReady status cannot transition NoShow | Allow AlmostReady transition in MarkNoShow |
-| [Issue 9](#issue-9-updateorder-omits-almostready-transition) | `Features/Orders/UpdateOrder/UpdateOrderHandler.cs:39` | Medium | Error Handling & Results | UpdateOrder rejects AlmostReady status transition | Add AlmostReady to switch statement |
-| [Issue 10](#issue-10-fragile-reflection-on-ef-core-internal-apis) | `Infrastructure/Configurations/OrderConfiguration.cs:63` | Low | Data & Persistence | Reflection binds internal EF Core constructors | Use parameterless constructor for EF |
-| [Issue 11](#issue-11-missing-structured-parameters-in-warning-logs) | `Features/DailyMenus/GetDailyMenuSuggestion/GetDailyMenuSuggestionHandler.cs:61` | Low | Code Style & Logging | Missing structured parameter in warning logs | Add structured Message placeholder to logs |
+| [Issue 1](#issue-1-magic-string-gate-for-v2-forecast) | `Features/Kitchen/KitchenEndpoints.cs:83` | Medium | Code Style & Logging | Magic-string gate couples forecast to prefix text | Extract shared prefix constant |
+| [Issue 2](#issue-2-duplicated-version-prefix-literals) | `Features/Students/StudentEndpoints.cs:33` | Low | Code Style & Logging | Version prefixes duplicated as inline literals | Centralize route-prefix constants |
 
 ### Detailed Findings
 
-#### Issue 1: Global cutoff blocks future orders
-<a id="issue-1-global-cutoff-blocks-future-orders"></a>
-- **File:Line:** `Features/Orders/CreateOrder/CreateOrderHandler.cs:51`
-- **Severity:** High
-- **Category:** Validation & Invariants
-- **Short Problem:** Global 10:00 cutoff blocks future orders
-- **Short Fix:** Check cutoff only for today's orders
-- **Context & Impact:** Line 51 evaluates `TimeOnly.FromTimeSpan(now.TimeOfDay) >= OrderCutoff` before inspecting the pickup window date. Although the comment states `// Orders close at 10:00 on the same day`, the check is evaluated unconditionally across all requests. As a result, no order can be placed after 10:00 AM even when the order is scheduled for tomorrow or future days. This defect also causes integration tests (such as `ProcessExpiredOrdersTests`) executed after 10:00 AM UTC to fail with a `JsonException` deserializing an unexpected 400 Bad Request error.
+#### Issue 1: Magic-String Gate for v2 Forecast
+<a id="issue-1-magic-string-gate-for-v2-forecast"></a>
+- **File:Line:** `Features/Kitchen/KitchenEndpoints.cs:83`
+- **Severity:** Medium
+- **Category:** Code Style & Logging
+- **Short Problem:** Forecast branch gated on a repeated string literal
+- **Short Fix:** Extract the v2 kitchen prefix into a named constant
+- **Context & Impact:** The forecast sub-group is wired only when `prefix == "/api/v2/kitchen"`, but that literal also appears in the loop's prefix array. The two literals must stay byte-identical; editing the array entry without updating the guard silently drops `/api/v2/kitchen/forecast/*` with no compile error. A single named constant removes the drift risk.
 - **Current Code:**
   ```csharp
-  // Orders close at 10:00 on the same day
-  var now = _timeProvider.GetLocalNow();
-  if (TimeOnly.FromTimeSpan(now.TimeOfDay) >= OrderCutoff)
+  foreach (var prefix in new[] { "/kitchen", "/api/v1/kitchen", "/api/v2/kitchen" })
   {
-    var error = new Error(
-      "OrdersClosedForToday",
-      $"Orders close at {OrderCutoff} each day. Current time: {now:HH:mm}");
-    _logger.LogWarning("Cannot place order after {Cutoff}: {Message}", OrderCutoff, error.Message);
-    return Result.Failure<CreateOrderResponse>(error);
-  }
-  ```
-- **Proposed Fix:**
-  ```csharp
-  var now = _timeProvider.GetLocalNow();
-  var start = command.PickupWindow?.Start ?? command.Start ?? default;
-  if (DateOnly.FromDateTime(start.Date) == DateOnly.FromDateTime(now.Date) && TimeOnly.FromTimeSpan(now.TimeOfDay) >= OrderCutoff)
-  {
-    var error = new Error(
-      "OrdersClosedForToday",
-      $"Orders for today close at {OrderCutoff}. Current time: {now:HH:mm}");
-    _logger.LogWarning("Cannot place order for today after {Cutoff}: {Message}", OrderCutoff, error.Message);
-    return Result.Failure<CreateOrderResponse>(error);
-  }
-  ```
-
-#### Issue 2: Multi-entity writes without transaction boundary
-<a id="issue-2-multi-entity-writes-without-transaction-boundary"></a>
-- **File:Line:** `Features/Orders/CreateOrder/CreateOrderHandler.cs:158`
-- **Severity:** High
-- **Category:** Data & Persistence
-- **Short Problem:** Multi-entity writes without transaction boundary
-- **Short Fix:** Validate before mutating or use transaction
-- **Context & Impact:** In `CreateOrderHandler`, `_stockRepo.DeductStocksAsync(requiredStocks)` executes database updates and commits them immediately. Only after stock deduction does the handler call `Order.Create(newId, command.StudentId, pickupWindow, orderLines)` and `_orderRepo.AddAsync(order)`. If order creation fails or an unhandled crash occurs before `_orderRepo.AddAsync` completes, the stock deductions remain committed unless manual compensation loops succeed. Similarly, `CancelOrderHandler` credits stock sequentially via `AddStockAsync` before updating the order status in `_orderRepo.UpdateAsync(order)`.
-- **Current Code:**
-  ```csharp
-  // Deduct stock atomically
-  var deductResult = await _stockRepo.DeductStocksAsync(requiredStocks);
-  if (deductResult.IsFailure)
-  {
-    _logger.LogWarning("Insufficient stock for Order creation: {Message}", deductResult.Error!.Message);
-    return Result.Failure<CreateOrderResponse>(deductResult.Error!);
-  }
-
-  var newId = Guid.NewGuid();
-  var orderResult = Order.Create(newId, command.StudentId, pickupWindow, orderLines);
-  if (orderResult.IsFailure)
-  {
-    // Rollback deducted stock
-    foreach (var (ing, needed) in requiredStocks)
+    // ...
+    if (prefix == "/api/v2/kitchen")
     {
-      await _stockRepo.AddStockAsync(ing, needed);
-    }
-  ```
-- **Proposed Fix:**
-  ```csharp
-  // Validate order invariants prior to any stock mutations
-  var newId = Guid.NewGuid();
-  var orderResult = Order.Create(newId, command.StudentId, pickupWindow, orderLines);
-  if (orderResult.IsFailure)
-  {
-    _logger.LogWarning("Failed to create Order: {Message}", orderResult.Error!.Message);
-    return Result.Failure<CreateOrderResponse>(orderResult.Error!);
-  }
-
-  var deductResult = await _stockRepo.DeductStocksAsync(requiredStocks);
-  if (deductResult.IsFailure)
-  {
-    _logger.LogWarning("Insufficient stock for Order creation: {Message}", deductResult.Error!.Message);
-    return Result.Failure<CreateOrderResponse>(deductResult.Error!);
-  }
-  ```
-
-#### Issue 3: Stale PhoneNumberHash on student update
-<a id="issue-3-stale-phonenumberhash-on-student-update"></a>
-- **File:Line:** `Infrastructure/AppDbContext.cs:35`
-- **Severity:** High
-- **Category:** Data & Persistence
-- **Short Problem:** Stale PhoneNumberHash on student update
-- **Short Fix:** Recompute hash when PhoneNumber is modified
-- **Context & Impact:** In `AppDbContext.PopulatePhoneNumberHashes()`, shadow property `PhoneNumberHash` is populated only `if (string.IsNullOrEmpty(hashProperty.CurrentValue) && !string.IsNullOrEmpty(entry.Entity.PhoneNumber))`. When an existing student's phone number is modified, `hashProperty.CurrentValue` already holds the previous hash (non-empty). As a result, the hash index is never refreshed on `SaveChangesAsync` for tracked modifications, permanently corrupting blind index lookups in `GetByPhoneNumberAsync`.
-- **Current Code:**
-  ```csharp
-  private void PopulatePhoneNumberHashes()
-  {
-    foreach (var entry in ChangeTracker.Entries<Student>())
-    {
-      if (entry.State is EntityState.Added or EntityState.Modified)
-      {
-        var hashProperty = entry.Property<string>("PhoneNumberHash");
-        if (string.IsNullOrEmpty(hashProperty.CurrentValue) && !string.IsNullOrEmpty(entry.Entity.PhoneNumber))
-        {
-          hashProperty.CurrentValue = AesEncryptionService.Instance.ComputePhoneHash(entry.Entity.PhoneNumber);
-        }
-      }
+      var forecastGroup = root.MapGroup("/forecast");
+      GetOrderForecastEndpoint.Map(forecastGroup);
+      GetMenuItemForecastEndpoint.Map(forecastGroup);
+      GetStockNeedsEndpoint.Map(forecastGroup);
     }
   }
   ```
 - **Proposed Fix:**
   ```csharp
-  private void PopulatePhoneNumberHashes()
+  const string V2KitchenPrefix = "/api/v2/kitchen";
+  foreach (var prefix in new[] { "/kitchen", "/api/v1/kitchen", V2KitchenPrefix })
   {
-    foreach (var entry in ChangeTracker.Entries<Student>())
+    // ...
+    if (prefix == V2KitchenPrefix)
     {
-      if (entry.State is EntityState.Added or EntityState.Modified)
-      {
-        var phoneProperty = entry.Property(s => s.PhoneNumber);
-        var hashProperty = entry.Property<string>("PhoneNumberHash");
-        if ((entry.State == EntityState.Added || phoneProperty.IsModified || string.IsNullOrEmpty(hashProperty.CurrentValue)) && !string.IsNullOrEmpty(phoneProperty.CurrentValue))
-        {
-          hashProperty.CurrentValue = AesEncryptionService.Instance.ComputePhoneHash(phoneProperty.CurrentValue);
-        }
-      }
+      var forecastGroup = root.MapGroup("/forecast");
+      GetOrderForecastEndpoint.Map(forecastGroup);
+      GetMenuItemForecastEndpoint.Map(forecastGroup);
+      GetStockNeedsEndpoint.Map(forecastGroup);
     }
   }
   ```
 
-#### Issue 4: Direct AppDbContext injection in query handler
-<a id="issue-4-direct-appdbcontext-injection-in-query-handler"></a>
-- **File:Line:** `Features/Reports/GetDailyReport/GetDailyReportHandler.cs:12`
-- **Severity:** Medium
-- **Category:** Architecture & CQRS
-- **Short Problem:** Handler directly injects EF AppDbContext
-- **Short Fix:** Depend on repository interfaces instead
-- **Context & Impact:** `GetDailyReportHandler` directly references `Microsoft.EntityFrameworkCore` and injects `AppDbContext _db`, violating CQRS Rule 10 ("A handler depends only on Domain repository interfaces and ILogger; it never references AppDbContext, EF Core types, HttpContext, or TypedResults"). It bypasses repository abstractions, leaking database persistence details into the feature slice.
-- **Current Code:**
-  ```csharp
-  public class GetDailyReportHandler : IQueryHandler<GetDailyReportQuery, GetDailyReportResponse>
-  {
-    private readonly AppDbContext _db;
-    private readonly TimeProvider _timeProvider;
-    private readonly ILogger<GetDailyReportHandler> _logger;
-
-    public GetDailyReportHandler(
-        AppDbContext db,
-        TimeProvider timeProvider,
-        ILogger<GetDailyReportHandler> logger)
-  ```
-- **Proposed Fix:**
-  ```csharp
-  public class GetDailyReportHandler : IQueryHandler<GetDailyReportQuery, GetDailyReportResponse>
-  {
-    private readonly IOrderRepository _orderRepo;
-    private readonly IMenuItemRepository _menuItemRepo;
-    private readonly TimeProvider _timeProvider;
-    private readonly ILogger<GetDailyReportHandler> _logger;
-
-    public GetDailyReportHandler(
-        IOrderRepository orderRepo,
-        IMenuItemRepository menuItemRepo,
-        TimeProvider timeProvider,
-        ILogger<GetDailyReportHandler> logger)
-  ```
-
-#### Issue 5: Unconverted slices bypassing CQRS architecture
-<a id="issue-5-unconverted-slices-bypassing-cqrs-architecture"></a>
-- **File:Line:** `Features/Students/StudentEndpoints.cs:36`
-- **Severity:** Medium
-- **Category:** Architecture & CQRS
-- **Short Problem:** Endpoints bypass CQRS handler architecture
-- **Short Fix:** Convert slices to CQRS handlers
-- **Context & Impact:** 16 endpoints in the codebase remain unconverted legacy endpoints coordinating business logic and repositories directly: 11 in `Features/Students/` (`CreateStudent`, `GetStudents`, `GetStudentById`, `GetStudentsByLastName`, `GetStudentByPhoneNumber`, `UpdateStudent`, `UpdateStudentFirstName`, `UpdateStudentLastName`, `UpdateStudentPhoneNumber`, `AddOrderToStudent`, `RemoveOrderFromStudent`), 3 in `Features/DailyMenus/` (`AddMenuItemToDailyMenu`, `GetDailyMenuByDate`, `RemoveMenuItemFromDailyMenu`), and 2 in `Features/Orders/` (`DeleteOrder`, `GetOrders`). These slices do not implement `ICommandHandler` or `IQueryHandler` and do not utilize `ErrorExtensions.ToHttpResult`.
-- **Current Code:**
-  ```csharp
-  // Features/Students/CreateStudent/CreateStudentEndpoint.cs
-  private static async Task<Results<Created<CreateStudentResponse>, BadRequest<string>>> Handle(
-      CreateStudentRequest request,
-      IStudentRepository repo,
-      ILogger<CreateStudentEndpoint> logger)
-  {
-    var newId = Guid.NewGuid();
-    var result = Student.Create(newId, request.FirstName, request.LastName, request.PhoneNumber);
-    ...
-  ```
-- **Proposed Fix:**
-  ```csharp
-  // Convert to CreateStudentCommand, CreateStudentHandler : ICommandHandler<CreateStudentCommand, CreateStudentResponse>, and thin endpoint
-  private static async Task<Results<Created<CreateStudentResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
-      CreateStudentRequest request,
-      ICommandHandler<CreateStudentCommand, CreateStudentResponse> handler)
-  {
-    var command = new CreateStudentCommand(request.FirstName, request.LastName, request.PhoneNumber);
-    var result = await handler.HandleAsync(command);
-    if (result.IsFailure) return result.Error!.ToHttpResult<Created<CreateStudentResponse>>();
-    return TypedResults.Created($"/api/v1/student/{result.Value.Id}", result.Value);
-  }
-  ```
-
-#### Issue 6: Unbounded full table reads on order confirmation
-<a id="issue-6-unbounded-full-table-reads-on-order-confirmation"></a>
-- **File:Line:** `Features/Orders/ConfirmOrder/ConfirmOrderHandler.cs:42`
-- **Severity:** Medium
-- **Category:** Performance & Async
-- **Short Problem:** Unbounded table reads on confirmation
-- **Short Fix:** Filter active orders in repository
-- **Context & Impact:** `ConfirmOrderHandler` calls `await _orderRepo.GetAllAsync()` and `await _menuItemRepo.GetAllAsync()` during every single order confirmation. Because `GetAllAsync()` reads all records from SQLite without pagination or filtering, this query degrades significantly as historical order volume accumulates, allocating large lists of completed and cancelled orders into memory merely to evaluate queue length.
-- **Current Code:**
-  ```csharp
-  var allOrders = await _orderRepo.GetAllAsync();
-  var ordersInQueue = allOrders.Count(o => o.Id != order.Id && (o.Status == OrderStatus.Cooking || o.Status == OrderStatus.AlmostReady));
-
-  var menuItems = await _menuItemRepo.GetAllAsync();
-  var menuItemsMap = menuItems.ToDictionary(m => m.Id);
-  ```
-- **Proposed Fix:**
-  ```csharp
-  // Query active cooking orders count directly or add GetActiveOrdersAsync to IOrderRepository
-  var activeOrders = await _orderRepo.GetByStatusAsync([OrderStatus.Cooking, OrderStatus.AlmostReady]);
-  var ordersInQueue = activeOrders.Count(o => o.Id != order.Id);
-  ```
-
-#### Issue 7: Redundant N+1 queries in batch loops
-<a id="issue-7-redundant-n-plus-1-queries-in-batch-loops"></a>
-- **File:Line:** `Features/Orders/MarkAlmostReadyOrders/MarkAlmostReadyOrdersHandler.cs:43`
-- **Severity:** Medium
-- **Category:** Performance & Async
-- **Short Problem:** Redundant N+1 queries in loop
-- **Short Fix:** Reuse in-memory entities without re-fetching
-- **Context & Impact:** In `MarkAlmostReadyOrdersHandler` (and similarly in `ProcessExpiredOrdersHandler:38`), the handler executes `var orders = await _repo.GetAllAsync()` to inspect due orders, but then loops over the resulting IDs and executes `await _repo.GetByIdAsync(id)` on each element. This issues N+1 redundant database queries for entities that were already retrieved in memory.
-- **Current Code:**
-  ```csharp
-  var orders = await _repo.GetAllAsync();
-  var dueIds = orders.Where(o => o.IsDueForAlmostReady(now, _threshold)).Select(o => o.Id).ToList();
-
-  var marked = new List<Guid>();
-  foreach (var id in dueIds)
-  {
-    var order = await _repo.GetByIdAsync(id);
-    if (order is null) continue;
-  ```
-- **Proposed Fix:**
-  ```csharp
-  var orders = await _repo.GetAllAsync();
-  var dueOrders = orders.Where(o => o.IsDueForAlmostReady(now, _threshold)).ToList();
-
-  var marked = new List<Guid>();
-  foreach (var order in dueOrders)
-  {
-    var transitionResult = order.MarkAlmostReady();
-    if (transitionResult.IsFailure) continue;
-    var updateResult = await _repo.UpdateAsync(order);
-  ```
-
-#### Issue 8: AlmostReady status missing in NoShow transition
-<a id="issue-8-almostready-status-missing-in-noshow-transition"></a>
-- **File:Line:** `Domain/Orders/Order.cs:170`
-- **Severity:** Medium
-- **Category:** Validation & Invariants
-- **Short Problem:** AlmostReady status cannot transition NoShow
-- **Short Fix:** Allow AlmostReady transition in MarkNoShow
-- **Context & Impact:** `Order.MarkNoShow()` and `Order.IsDueForNoShow(now)` only permit transitions from `Placed`, `Cooking`, and `Ready`. Orders in the intermediate `OrderStatus.AlmostReady` state are excluded. If an order advances to `AlmostReady` and the customer fails to pick it up before pickup window expiry, `IsDueForNoShow` ignores it and `MarkNoShow` rejects the transition with `InvalidOrderStatusTransition`, leaving the order indefinitely uncollected.
-- **Current Code:**
-  ```csharp
-  public Result MarkNoShow()
-  {
-    if (Status != OrderStatus.Placed && Status != OrderStatus.Cooking && Status != OrderStatus.Ready)
-    {
-      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as NoShow when status is {Status} | Transition is only allowed from {OrderStatus.Placed}, {OrderStatus.Cooking}, or {OrderStatus.Ready}"));
-    }
-
-    Status = OrderStatus.NoShow;
-    return Result.Success();
-  }
-
-  public bool IsDueForNoShow(DateTimeOffset now)
-  {
-    return (Status == OrderStatus.Placed || Status == OrderStatus.Cooking || Status == OrderStatus.Ready)
-           && now.UtcDateTime >= PickupWindow.End;
-  }
-  ```
-- **Proposed Fix:**
-  ```csharp
-  public Result MarkNoShow()
-  {
-    if (Status != OrderStatus.Placed && Status != OrderStatus.Cooking && Status != OrderStatus.AlmostReady && Status != OrderStatus.Ready)
-    {
-      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't mark Order as NoShow when status is {Status} | Transition is only allowed from {OrderStatus.Placed}, {OrderStatus.Cooking}, {OrderStatus.AlmostReady}, or {OrderStatus.Ready}"));
-    }
-
-    Status = OrderStatus.NoShow;
-    return Result.Success();
-  }
-
-  public bool IsDueForNoShow(DateTimeOffset now)
-  {
-    return (Status == OrderStatus.Placed || Status == OrderStatus.Cooking || Status == OrderStatus.AlmostReady || Status == OrderStatus.Ready)
-           && now.UtcDateTime >= PickupWindow.End;
-  }
-  ```
-
-#### Issue 9: UpdateOrder omits AlmostReady transition
-<a id="issue-9-updateorder-omits-almostready-transition"></a>
-- **File:Line:** `Features/Orders/UpdateOrder/UpdateOrderHandler.cs:39`
-- **Severity:** Medium
-- **Category:** Error Handling & Results
-- **Short Problem:** UpdateOrder rejects AlmostReady status transition
-- **Short Fix:** Add AlmostReady to switch statement
-- **Context & Impact:** In `UpdateOrderHandler.HandleAsync`, the switch expression handling `command.Status` contains arms for `Cooking`, `Ready`, `Cancelled`, `PickedUp`, and `NoShow`, but lacks an arm for `OrderStatus.AlmostReady`. Updating an order status to `AlmostReady` via `UpdateOrderEndpoint` fails with `InvalidOrderStatusTransition` (400 Bad Request).
-- **Current Code:**
-  ```csharp
-  Result transitionResult = command.Status switch
-  {
-    OrderStatus.Cooking => order.MarkCooking(),
-    OrderStatus.Ready => order.MarkReady(),
-    OrderStatus.Cancelled => order.Cancel(),
-    OrderStatus.PickedUp => order.MarkPickedUp(),
-    OrderStatus.NoShow => order.MarkNoShow(),
-    _ => Result.Failure(new Error("InvalidOrderStatusTransition", $"Invalid order status transition to {command.Status}"))
-  };
-  ```
-- **Proposed Fix:**
-  ```csharp
-  Result transitionResult = command.Status switch
-  {
-    OrderStatus.Cooking => order.MarkCooking(),
-    OrderStatus.AlmostReady => order.MarkAlmostReady(),
-    OrderStatus.Ready => order.MarkReady(),
-    OrderStatus.Cancelled => order.Cancel(),
-    OrderStatus.PickedUp => order.MarkPickedUp(),
-    OrderStatus.NoShow => order.MarkNoShow(),
-    _ => Result.Failure(new Error("InvalidOrderStatusTransition", $"Invalid order status transition to {command.Status}"))
-  };
-  ```
-
-#### Issue 10: Fragile reflection on EF Core internal APIs
-<a id="issue-10-fragile-reflection-on-ef-core-internal-apis"></a>
-- **File:Line:** `Infrastructure/Configurations/OrderConfiguration.cs:63`
-- **Severity:** Low
-- **Category:** Data & Persistence
-- **Short Problem:** Reflection binds internal EF Core constructors
-- **Short Fix:** Use parameterless constructor for EF
-- **Context & Impact:** `OrderConfiguration` uses reflection to access non-public EF Core metadata classes (`Microsoft.EntityFrameworkCore.Metadata.ConstructorBinding`, `PropertyParameterBinding`, and `SetConstructorBinding`) to instantiate `Order` via its private parameterized constructor. These internal APIs are subject to change without notice in minor EF Core updates.
-- **Current Code:**
-  ```csharp
-  var asm = builder.Metadata.GetType().Assembly;
-  var constructorBindingType = asm.GetType("Microsoft.EntityFrameworkCore.Metadata.ConstructorBinding")!;
-  var propertyParameterBindingType = asm.GetType("Microsoft.EntityFrameworkCore.Metadata.PropertyParameterBinding")!;
-  var parameterBindingType = asm.GetType("Microsoft.EntityFrameworkCore.Metadata.ParameterBinding")!;
-
-  var ctor = typeof(Order).GetConstructors(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)[0];
-  ...
-  var setBindingMethod = builder.Metadata.GetType().GetMethod("SetConstructorBinding", new[] { asm.GetType("Microsoft.EntityFrameworkCore.Metadata.InstantiationBinding")!, configSourceType });
-  setBindingMethod!.Invoke(builder.Metadata, new object[] { binding, explicitValue });
-  ```
-- **Proposed Fix:**
-  ```csharp
-  // In Order.cs: add private parameterless constructor for EF Core
-  private Order() {}
-
-  // In OrderConfiguration.cs: rely on EF Core conventional constructor binding
-  builder.Navigation(o => o.PickupWindow);
-  ```
-
-#### Issue 11: Missing structured parameters in warning logs
-<a id="issue-11-missing-structured-parameters-in-warning-logs"></a>
-- **File:Line:** `Features/DailyMenus/GetDailyMenuSuggestion/GetDailyMenuSuggestionHandler.cs:61`
+#### Issue 2: Duplicated Version Prefix Literals
+<a id="issue-2-duplicated-version-prefix-literals"></a>
+- **File:Line:** `Features/Students/StudentEndpoints.cs:33`
 - **Severity:** Low
 - **Category:** Code Style & Logging
-- **Short Problem:** Missing structured parameter in warning logs
-- **Short Fix:** Add structured Message placeholder to logs
-- **Context & Impact:** `GetDailyMenuSuggestionHandler:61` and `GetStockNeedsHandler:43` log warnings for missing menu items without adhering to the codebase convention of passing structured `{Message}` error placeholders.
+- **Short Problem:** `/api/v2/...` prefixes repeated as inline literals across feature files
+- **Short Fix:** Note the convention; defer centralization to the auth task that formalizes v2
+- **Context & Impact:** Both `StudentEndpoints` and `KitchenEndpoints` embed their version prefixes as inline string arrays. This is consistent with the existing v1 pattern, so it is intentional and low-risk for now, but it spreads the `/api/v2` contract across files. A future shared `ApiRoutes` constants holder would keep versions in one place. Deferred because Task 0 must keep v1 byte-for-byte identical and avoid broad refactors (YAGNI).
 - **Current Code:**
   ```csharp
-  _logger.LogWarning("No MenuItems found: there is nothing to suggest for {Date}", date);
+  foreach (var prefix in new[] { "/student", "/api/v1/student", "/api/v2/student" })
   ```
 - **Proposed Fix:**
   ```csharp
-  var error = new Error("NoMenuItemsFound", "No menu items exist to suggest a daily menu from");
-  _logger.LogWarning("No MenuItems found for {Date}: {Message}", date, error.Message);
-  return Result.Failure<GetDailyMenuSuggestionResponse>(error);
+  // Future (out of scope for Task 0): centralize in a shared ApiRoutes class
+  // foreach (var prefix in ApiRoutes.StudentPrefixes) { ... }
   ```
 
 ---
 
-## Code Review: 2026-11-11 22:27:00 - Entire Project
+## Code Review: 2026-11-25 19:23:32 - docker-compose.yaml + HOWTORUN.md (Keycloak local-dev stack)
 
-- **Scope:** `Entire Project` (`Domain/`, `Features/`, `Infrastructure/`, `Program.cs`)
+- **Scope:** `docker-compose.yaml`, `HOWTORUN.md` (Task 1 — local-dev Keycloak + Postgres). No `.cs` code is in scope, so `dotnet build` is not meaningful for these files; the application build is unaffected because no app code, csproj, Dockerfile, or Render config was touched.
+- **Total Issues Found:** 4 (0 High, 2 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-postgres-healthcheck-passes-during-first-boot-restart) | `docker-compose.yaml:33` | Medium | Infrastructure & Config | pg_isready may pass during init restart | Scope healthcheck to local socket (`-h`/`-q`) |
+| [Issue 2](#issue-2-restart-unless-stopped-on-a-throwaway-dev-stack) | `docker-compose.yaml:22` | Medium | Infrastructure & Config | Dev stack auto-resurrects on reboot | Drop `restart` or use `no` |
+| [Issue 3](#issue-3-howtorun-omits-docker-prereq-and-port-conflict) | `HOWTORUN.md:42` | Low | Documentation | No Docker prereq / 8080 conflict note | Add prerequisite + troubleshooting line |
+| [Issue 4](#issue-4-bootstrap-admin-password-visible-in-plain-env) | `docker-compose.yaml:59` | Low | Security & Config | Admin creds in plain env (dev-only) | Keep, but comment the prod expectation |
+
+### Detailed Findings
+
+#### Issue 1: Postgres healthcheck passes during first-boot restart
+<a id="issue-1-postgres-healthcheck-passes-during-first-boot-restart"></a>
+- **File:Line:** `docker-compose.yaml:33`
+- **Severity:** Medium
+- **Category:** Infrastructure & Config
+- **Short Problem:** `pg_isready` may pass during init restart
+- **Short Fix:** Scope the check to the local socket and run it quietly
+- **Context & Impact:** The official `postgres` image starts a temporary server during first-boot initialization (running init scripts), briefly accepting connections, then restarts. A bare `pg_isready -U keycloak -d keycloak` can report ready against that transient server, so `depends_on: service_healthy` could release Keycloak a moment early on a cold volume. Pinning the probe to the local unix socket (`-h localhost`) and quieting it (`-q`) makes the gate match the server Keycloak will actually use. In this run the `start_period: 30s` masked the race, but the probe should still be precise.
+- **Current Code:**
+  ```yaml
+  test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+  ```
+- **Proposed Fix:**
+  ```yaml
+  test: ["CMD-SHELL", "pg_isready -h localhost -U keycloak -d keycloak -q"]
+  ```
+
+#### Issue 2: `restart: unless-stopped` on a throwaway dev stack
+<a id="issue-2-restart-unless-stopped-on-a-throwaway-dev-stack"></a>
+- **File:Line:** `docker-compose.yaml:22`
+- **Severity:** Medium
+- **Category:** Infrastructure & Config
+- **Short Problem:** Dev stack auto-resurrects on machine reboot
+- **Short Fix:** Remove `restart` (default `no`) for a local-only stack
+- **Context & Impact:** `restart: unless-stopped` tells Docker to bring these containers back automatically on daemon/Docker Desktop start. For a stack whose banner declares it is local-dev-only and throwaway, that is surprising: Keycloak and a Postgres server would silently reclaim port 8080 and run in the background after every reboot until explicitly `docker compose down`-ed. Omitting the policy (default `no`) keeps the stack strictly opt-in via `docker compose up`.
+- **Current Code:**
+  ```yaml
+  keycloak-db:
+    image: postgres:16
+    container_name: keycloak-db
+    restart: unless-stopped
+  ```
+- **Proposed Fix:**
+  ```yaml
+  keycloak-db:
+    image: postgres:16
+    container_name: keycloak-db
+    # No restart policy: this is a throwaway local stack, start it on demand.
+  ```
+
+#### Issue 3: HOWTORUN omits Docker prereq and port conflict
+<a id="issue-3-howtorun-omits-docker-prereq-and-port-conflict"></a>
+- **File:Line:** `HOWTORUN.md:42`
+- **Severity:** Low
+- **Category:** Documentation
+- **Short Problem:** No Docker prerequisite / 8080 conflict note
+- **Short Fix:** Add a one-line prerequisite + troubleshooting note
+- **Context & Impact:** The new section assumes a running Docker daemon and a free port 8080. A reader whose Docker Desktop is stopped, or who already runs something on 8080, gets a cryptic failure. A single prerequisite/troubleshooting line removes the most common friction.
+- **Current Code:**
+  ```markdown
+  1. Start Keycloak + its Postgres database:
+     ```bash
+     docker compose up -d
+     ```
+  ```
+- **Proposed Fix:**
+  ```markdown
+  > Prerequisite: Docker Desktop (or a Docker daemon) must be running, and port 8080 must be free.
+
+  1. Start Keycloak + its Postgres database:
+     ```bash
+     docker compose up -d
+     ```
+  ```
+
+#### Issue 4: Bootstrap admin password visible in plain env (dev-only)
+<a id="issue-4-bootstrap-admin-password-visible-in-plain-env"></a>
+- **File:Line:** `docker-compose.yaml:59`
+- **Severity:** Low
+- **Category:** Security & Config
+- **Short Problem:** Admin creds in plain env (acceptable for dev)
+- **Short Fix:** Keep as-is; the banner already scopes this to local dev
+- **Context & Impact:** `KC_BOOTSTRAP_ADMIN_PASSWORD: admin` sits in plain text and is printed in container logs. This is acceptable and intended for a local-dev throwaway stack, and the file banner already says never to reuse these values. No change required beyond the existing warning — recorded for completeness and to document that production must source these from a secret store, not this file.
+- **Current Code:**
+  ```yaml
+  KC_BOOTSTRAP_ADMIN_USERNAME: admin
+  KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+  ```
+- **Proposed Fix:**
+  ```yaml
+  # Dev-only; production MUST source these from a secret store, never this file.
+  KC_BOOTSTRAP_ADMIN_USERNAME: admin
+  KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+  ```
+
+
+---
+
+## Code Review: 2026-11-25 19:39:59 - Keycloak realm import (Task 2)
+
+- **Scope:** `keycloak/import/campus-canteen-realm.json`, `docker-compose.yaml`, `HOWTORUN.md`
+- **Total Issues Found:** 3 (0 High, 1 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-non-standard-comment-key-in-realm-json) | `keycloak/import/campus-canteen-realm.json:4` | Medium | Infrastructure & Config | Non-standard `comment` key in realm | Move note to JSON-safe field / drop it |
+| [Issue 2](#issue-2-redundant-weborigins-wildcard-plus-plus) | `keycloak/import/campus-canteen-realm.json:48` | Low | Security & Config | `webOrigins` mixes `*` wildcard and `+` | Keep `+` plus explicit localhost only |
+| [Issue 3](#issue-3-dev-only-plaintext-passwords-in-realm-json) | `keycloak/import/campus-canteen-realm.json:72` | Low | Security & Config | Seed passwords in plaintext (acceptable dev) | Keep; banner scopes to local dev |
+
+### Detailed Findings
+
+#### Issue 1: Non-standard comment key in realm JSON
+<a id="issue-1-non-standard-comment-key-in-realm-json"></a>
+- **File:Line:** `keycloak/import/campus-canteen-realm.json:4`
+- **Severity:** Medium
+- **Category:** Infrastructure & Config
+- **Short Problem:** Non-standard `comment` key in realm
+- **Short Fix:** Drop the key; keep the note in the file header instead
+- **Context & Impact:** The Keycloak `RealmRepresentation` has no top-level `comment` property. Keycloak's importer tolerates unknown fields today (JSON ignores unknown properties), but relying on that is fragile across versions and can emit warnings. Keeping the import a strict, valid realm representation avoids surprises. The local-dev warning is still conveyed via the README and compose banner.
+- **Current Code:**
+  ```json
+  "enabled": true,
+  "comment": "LOCAL DEVELOPMENT ONLY. Imported on Keycloak startup via --import-realm. ...",
+  "sslRequired": "none",
+  ```
+- **Proposed Fix:**
+  ```json
+  "enabled": true,
+  "sslRequired": "none",
+  ```
+
+#### Issue 2: Redundant webOrigins wildcard plus "+"
+<a id="issue-2-redundant-weborigins-wildcard-plus-plus"></a>
+- **File:Line:** `keycloak/import/campus-canteen-realm.json:48`
+- **Severity:** Low
+- **Category:** Security & Config
+- **Short Problem:** `webOrigins` mixes `*`-wildcard and `+`
+- **Short Fix:** Keep `+` (derive from redirect URIs) plus explicit localhost
+- **Context & Impact:** `webOrigins` listed `http://localhost:*`, `http://127.0.0.1:*` and `+`. The `+` token already tells Keycloak to allow CORS origins derived from the client's valid redirect URIs, so pairing it with explicit `*`-port wildcards is noisy and mildly over-permissive. For a local-dev Swagger client, keeping `+` alongside the two explicit localhost origins is clearer. Still local-dev only.
+- **Current Code:**
+  ```json
+  "webOrigins": [
+    "http://localhost:*",
+    "http://127.0.0.1:*",
+    "+"
+  ],
+  ```
+- **Proposed Fix:**
+  ```json
+  "webOrigins": [
+    "http://localhost:8080",
+    "http://localhost:10000",
+    "+"
+  ],
+  ```
+
+#### Issue 3: Dev-only plaintext passwords in realm JSON
+<a id="issue-3-dev-only-plaintext-passwords-in-realm-json"></a>
+- **File:Line:** `keycloak/import/campus-canteen-realm.json:72`
+- **Severity:** Low
+- **Category:** Security & Config
+- **Short Problem:** Seed passwords stored in plaintext (acceptable for dev)
+- **Short Fix:** Keep as-is; local-dev throwaway identities only
+- **Context & Impact:** The seed users carry non-temporary plaintext passwords (`student1` / `kitchen1`). This is intentional and required so the users can log in immediately for local testing; the realm file header, compose banner, and HOWTORUN all scope this to local dev only. No production path consumes this file. Recorded for completeness — production must provision users/secrets out-of-band, never from a committed import.
+- **Current Code:**
+  ```json
+  "credentials": [
+    { "type": "password", "value": "student1", "temporary": false }
+  ],
+  ```
+- **Proposed Fix:**
+  ```json
+  "credentials": [
+    { "type": "password", "value": "student1", "temporary": false }
+  ]
+  ```
+
+---
+
+## Code Review: 2026-11-25 19:46:59 - Task 3: JWT Bearer Authentication Plumbing
+
+- **Scope:** `Program.cs`, `Infrastructure/Authentication/AuthenticationExtensions.cs`, `Infrastructure/Authentication/KeycloakOptions.cs`, `dotnet-campus-canteen.csproj`, `appsettings.json`, `appsettings.Development.json`
+- **Total Issues Found:** 2 (0 High, 0 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-middleware-after-mapget) | `Program.cs:42` | Low | Architecture & CQRS | Auth middleware after a mapped route | Acceptable; order is still valid |
+| [Issue 2](#issue-2-empty-prod-authority) | `appsettings.json:14` | Low | Validation & Invariants | Empty Authority in base config | Document per-env override requirement |
+
+### Detailed Findings
+
+#### Issue 1: Authentication Middleware Placement After MapGet
+<a id="issue-1-middleware-after-mapget"></a>
+- **File:Line:** `Program.cs:42`
+- **Severity:** Low
+- **Category:** Architecture & CQRS
+- **Short Problem:** `UseAuthentication`/`UseAuthorization` registered after `app.MapGet("/")`
+- **Short Fix:** Leave as-is; middleware order is independent of endpoint mapping order
+- **Context & Impact:** In ASP.NET Core minimal APIs, `MapGet`/`MapEndpoints` register endpoints into the routing system; the actual terminal middleware runs last regardless of where `Map*` appears in source. `UseAuthentication()` and `UseAuthorization()` are placed before `MapEndpoints()` and in the correct relative order (authentication before authorization), so `HttpContext.User` is populated before endpoint execution. No behavior change for anonymous callers since nothing calls `RequireAuthorization()`. Verified by the integration-test stack trace showing `AuthenticationMiddleware` → `AuthorizationMiddleware` wrapping endpoint execution.
+- **Current Code:**
+  ```csharp
+  app.MapGet("/", () => Results.Redirect("/swagger"));
+
+  app.UseAuthentication();
+  app.UseAuthorization();
+
+  app.MapEndpoints();
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change required. Order is correct: authentication before authorization,
+  // both before endpoint execution. MapGet registration position is irrelevant.
+  ```
+
+#### Issue 2: Empty Authority in Base appsettings.json
+<a id="issue-2-empty-prod-authority"></a>
+- **File:Line:** `appsettings.json:14`
+- **Severity:** Low
+- **Category:** Validation & Invariants
+- **Short Problem:** `Keycloak:Authority` is empty in the base (production) config
+- **Short Fix:** Keep empty with `RequireHttpsMetadata: true`; expect per-environment override
+- **Context & Impact:** The base config intentionally ships an empty `Authority` and `RequireHttpsMetadata: true`, deferring the real production authority to environment variables / per-env config. Because Task 3 enforces no authorization, an empty authority does not break anonymous requests: the JWT handler only contacts the authority when a bearer token is actually presented and validated. Development config is complete for local Keycloak runs. A future task that enforces auth should supply the production authority via environment config.
+- **Current Code:**
+  ```json
+  "Keycloak": {
+    "Authority": "",
+    "Audience": "campus-canteen-api",
+    "_comment_RequireHttpsMetadata": "Must remain true in production; local development overrides this in appsettings.Development.json.",
+    "RequireHttpsMetadata": true
+  }
+  ```
+- **Proposed Fix:**
+  ```json
+  // No change for Task 3. Provide Keycloak:Authority via production environment
+  // configuration (e.g. Keycloak__Authority) before enabling enforcement.
+  ```
+
+---
+
+## Code Review: 2026-11-25 20:03:28 - Task 4 (Keycloak role mapping + authorization policies)
+
+- **Scope:** `Infrastructure/Authentication/` (new claims transformation, policy constants, DI wiring) + new unit tests in `dotnet-campus-canteen.UnitTests/Infrastructure/Authentication/`
 - **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
-- **Status:** **All previously reported code issues verified as resolved**
 
 ### Index & Summary Table
 
@@ -863,13 +777,102 @@
 |---|---|---|---|---|---|
 | None | - | Clean | No issues identified in scope | No action required |
 
-### Verification
+### Detailed Findings
 
-- `dotnet build .\dotnet-campus-canteen.slnx --no-restore`: passed with 0 errors and 0 warnings.
-- 316 unit tests and 4 general tests passed.
-- All 50 handlers have matching scoped registrations.
-- No forbidden infrastructure dependencies, synchronous waits, throws, or repository access were found in handlers.
-- Converted endpoints contain no orchestration, loops, repository dependencies, or logger dependencies.
-- `ConfirmOrderHandler` uses filtered order and menu-item repository queries.
-- Order creation and cancellation use the registered SQLite unit-of-work transaction boundary.
-- Integration tests could not be executed on this device because Windows Application Control blocks the integration-test assembly (`0x800711C7`); this is an environment limitation, not a source-code finding.
+No defects found. The following checks were performed and passed:
+
+- **realm_access JSON parsing** (`KeycloakRolesClaimsTransformation.cs`): the claim arrives as a JSON string; parsing uses `JsonDocument`, clones the root element before disposal, validates `ValueKind` for object/array/string, and swallows `JsonException` so a malformed claim yields no roles rather than breaking authentication.
+- **Duplicate-claim guarding**: `identity.HasClaim(ClaimTypes.Role, role)` is checked before every `AddClaim`, so repeated `IClaimsTransformation` invocations (which happen per request) never produce duplicate role claims. Covered by a dedicated guard test.
+- **No global enforcement**: `AddAuthorization(ConfigureAuthorizationPolicies)` sets only named policies (`KitchenStaff`, `StudentOnly`, `Authenticated`); no `FallbackPolicy` or `DefaultPolicy` override is set, and no endpoint calls `RequireAuthorization`. Confirmed at runtime: anonymous GETs to `/api/v1/kitchen/menuitem`, `/api/v2/kitchen/menuitem`, and `/api/v1/orders` all returned 200.
+- **Policy correctness**: role policies combine `RequireAuthenticatedUser()` with `RequireRole(...)` using the exact Keycloak role strings (`student`, `kitchen-staff`). Cross-checked by tests asserting a kitchen-staff principal satisfies `KitchenStaff` but not `StudentOnly`, and vice versa, and a no-role principal satisfies neither.
+- **Lifetime**: `IClaimsTransformation` is registered as a singleton; this is safe because the transformation is stateless (it only reads the incoming principal and mutates that principal's identity), holding no cross-request state.
+- **Test quality/conventions**: xUnit + FluentAssertions 7.x, Given_When_Then naming, Arrange-Act-Assert, hand-constructed `ClaimsPrincipal`, no live Keycloak/HTTP. Policies are evaluated against a real `IAuthorizationService` built from a `ServiceCollection` that reuses the production `ConfigureAuthorizationPolicies`, so the tests exercise the exact shipped policy definitions.
+
+---
+
+## Code Review: 2026-02-14 00:00:00 - Task 5 v2 Authorization Enforcement
+
+- **Scope:** `Features/Students/StudentEndpoints.cs`, `Features/Kitchen/KitchenEndpoints.cs`, `dotnet-campus-canteen.IntegrationTests/Infrastructure/*`, `dotnet-campus-canteen.IntegrationTests/Features/Authorization/V2AuthorizationTests.cs`
+- **Total Issues Found:** 1 (0 High, 0 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-hardcoded-role-strings-in-test-factory) | `dotnet-campus-canteen.IntegrationTests/Infrastructure/CanteenWebApplicationFactory.cs:80` | Low | Code Style & Logging | Hardcoded role strings vs constants | Use `KeycloakRealmRoles` constants |
+
+### Detailed Findings
+
+#### Issue 1: Hardcoded Role Strings in Test Factory
+<a id="issue-1-hardcoded-role-strings-in-test-factory"></a>
+- **File:Line:** `dotnet-campus-canteen.IntegrationTests/Infrastructure/CanteenWebApplicationFactory.cs:80`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Role client factories used magic strings `"student"` / `"kitchen-staff"`.
+- **Short Fix:** Reference `KeycloakRealmRoles.Student` / `KeycloakRealmRoles.KitchenStaff`.
+- **Context & Impact:** The role client helpers duplicated the realm-role string values that already exist as `KeycloakRealmRoles` constants in the production assembly (referenced by the test project). Duplicating them risks drift if a role name ever changes. No functional impact.
+- **Current Code:**
+  ```csharp
+  public HttpClient CreateStudentClient() => CreateClientForRole("student");
+  public HttpClient CreateKitchenClient() => CreateClientForRole("kitchen-staff");
+  ```
+- **Proposed Fix:**
+  ```csharp
+  public HttpClient CreateStudentClient() => CreateClientForRole(KeycloakRealmRoles.Student);
+  public HttpClient CreateKitchenClient() => CreateClientForRole(KeycloakRealmRoles.KitchenStaff);
+  ```
+- **Status:** FIXED and re-verified (build 0/0, 10/10 enforcement tests pass).
+
+### Review notes (no issues)
+
+- **No policy inside shared `*Endpoint.Map` methods.** `RequireAuthorization` is applied only on the v2 `MapGroup` sub-groups in the two endpoint files, guarded by `isV2`. The shared `Map` methods are untouched, so v1 iterations stay anonymous.
+- **No v1 leakage.** Both endpoint files loop `{ "/<legacy>", "/api/v1/<area>", "/api/v2/<area>" }`; only the `isV2` branch calls `RequireAuthorization`. A representative v1 route (`GET /api/v1/student`) returns 200 without a token (asserted by a test).
+- **Read-only browse exception.** Kitchen menu/daily sub-groups are split into a write group (`KitchenStaff`) and a sibling browse group (`Authenticated`) under the same path; GET browse routes never collide with POST/PUT/DELETE writes. A student token hitting `GET /api/v2/kitchen/menuitem` returns 200.
+- **Test auth handler is Testing-only and does not weaken prod.** `TestAuthHandler` is registered via `ConfigureTestServices` in the test `WebApplicationFactory`, which only runs in the integration-test host. `Program.cs` and `AuthenticationExtensions` are unchanged; production/dev keep the real Keycloak JWT bearer. The authorization policies themselves are left intact, so the real `KitchenStaff`/`StudentOnly`/`Authenticated` policies evaluate against the identity the handler builds.
+- **401 vs 403 correctness.** No header / `anonymous` => `AuthenticateResult.NoResult()` (no identity) => 401 on any protected route; a role header builds an authenticated principal so role mismatch yields 403.
+
+
+---
+
+## Code Review: 2026-11-25 20:44:00 - Task 6 (Swagger OAuth2 + docs)
+
+- **Scope:** `Program.cs` (Swagger OAuth2/OIDC wiring + `UseSwaggerUI`), `README.md`, `HOWTORUN.md`
+- **Total Issues Found:** 1 (0 High, 0 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-swagger-client-id-hardcoded) | `Program.cs:17` | Low | Code Style & Logging | Swagger OAuth client id hardcoded as const | Acceptable — documented; audience-derived or dedicated key optional |
+
+### Detailed Findings
+
+#### Issue 1: Swagger Client Id Hardcoded
+<a id="issue-1-swagger-client-id-hardcoded"></a>
+- **File:Line:** `Program.cs:17`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Swagger OAuth client id is a hardcoded `const`
+- **Short Fix:** Acceptable as-is; optionally reuse `KeycloakOptions.Audience`
+- **Context & Impact:** The Swagger login client id is declared as `const string swaggerOAuthClientId = "campus-canteen-api"`. The realm's authorization/token URLs ARE config-driven (derived from `KeycloakOptions.Authority`), but the client id is a literal. For this realm the public client id equals the token audience (`KeycloakOptions.Audience`), so it could be sourced from config. It is left as an explicit const on purpose: the Swagger login client is conceptually a separate concern from the token-validation audience (they only coincide here), and hardcoding keeps the intent obvious and avoids coupling the UI login client to the audience validation setting. No runtime or security impact — the client is public (no secret) and the value is correct. Verified against `keycloak/import/campus-canteen-realm.json` (`clientId: campus-canteen-api`).
+- **Current Code:**
+  ```csharp
+  const string swaggerOAuthClientId = "campus-canteen-api";
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // Optional, only if UI-login client and token audience should always track together:
+  var swaggerOAuthClientId = string.IsNullOrWhiteSpace(keycloakOptions.Audience)
+    ? "campus-canteen-api"
+    : keycloakOptions.Audience;
+  ```
+
+### Review checklist outcome (Task 6 scope)
+
+- **Security definition correctness.** `AddSecurityDefinition("keycloak", ...)` with `Type = OAuth2`, `AuthorizationCode` flow, `AuthorizationUrl`/`TokenUrl` derived from `KeycloakOptions.Authority` (`.../protocol/openid-connect/auth` and `.../token`), plus `openid`/`profile` scopes. Verified the generated `swagger.json` contains these exact URLs under `components.securitySchemes.keycloak`.
+- **Security requirement wired.** `AddSecurityRequirement(document => new OpenApiSecurityRequirement { { new OpenApiSecuritySchemeReference("keycloak", document, null), [...] } })`. The `document` host argument is required in Microsoft.OpenApi v2 for the reference to serialize — without it the requirement serialized as `[{}]` (known OpenAPI.NET #2801). Verified final `swagger.json` top-level `security` = `[{"keycloak":["openid","profile"]}]`.
+- **PKCE + public client (no secret) in UI.** `UseSwaggerUI` sets `OAuthClientId("campus-canteen-api")`, `OAuthAppName(...)`, `OAuthUsePkce()`, `OAuthScopes("openid","profile")`. No `OAuthClientSecret` is set (public client).
+- **No change to endpoint authorization or the auth handler.** `AuthenticationExtensions.cs`, `KeycloakOptions.cs`, `StudentEndpoints.cs`, `KitchenEndpoints.cs` are untouched. Only `Program.cs` Swagger wiring and docs changed. The auth middleware order (`UseAuthentication` → `UseAuthorization`) is unchanged.
+- **URLs derived/configured sanely.** URLs come from `KeycloakOptions.Authority` (config-driven). The whole OAuth block is guarded by `if (string.IsNullOrWhiteSpace(keycloakOptions.Authority)) return;`, so environments with no Keycloak authority (e.g. prod `appsettings.json` default empty Authority) emit no OAuth scheme and the doc is unchanged there — matching the existing JWT setup that also keys off the same section.
+- **Docs accuracy.** README "Authentication" table and HOWTORUN sections match the actual policies read from `StudentEndpoints.cs`/`KitchenEndpoints.cs` (v2 student→`student`, v2 student browse→authenticated, v2 kitchen writes/orders/stocks/forecast→`kitchen-staff`, v2 kitchen browse→authenticated, v1 anonymous). The re-import gotcha (`down -v`), the two token-fetch methods, the frontend bearer-header note, and the local redirect-URI note are all present.
+- **Redirect-URI port caveat.** The realm client allows wildcard `http://localhost:*`, so `http://localhost:5119/swagger/oauth2-redirect.html` (dev port) is covered without any realm edit. Documented in HOWTORUN. The realm JSON was NOT edited (out of scope).
