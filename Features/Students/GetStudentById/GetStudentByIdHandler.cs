@@ -26,6 +26,6 @@ public class GetStudentByIdHandler : IQueryHandler<GetStudentByIdQuery, GetStude
       return Result.Failure<GetStudentByIdResponse>(error);
     }
 
-    return Result.Success(new GetStudentByIdResponse(student.Id, student.FirstName, student.LastName, student.PhoneNumber, student.OrderHistory.ToList()));
+    return Result.Success(new GetStudentByIdResponse(student.Id, student.FirstName, student.LastName, student.PhoneNumber, student.OrderHistory.ToList(), student.Allergies));
   }
 }

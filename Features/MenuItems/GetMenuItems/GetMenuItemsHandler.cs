@@ -28,12 +28,18 @@ public class GetMenuItemsHandler : IQueryHandler<GetMenuItemsQuery, IReadOnlyLis
       items = items.Where(item => item.IngredientCounts.All(pair => stocks.TryGetValue(pair.Key, out var q) && q >= pair.Value)).ToList();
     }
 
+    if (query.ExcludeAllergens is { Count: > 0 })
+    {
+      var excluded = query.ExcludeAllergens.ToHashSet();
+      items = items.Where(item => !item.GetAllergens().Any(excluded.Contains)).ToList();
+    }
+
     IReadOnlyList<GetMenuItemsResponse> response = items.Select(MapToResponse).ToList();
     return Result.Success(response);
   }
 
   private static GetMenuItemsResponse MapToResponse(MenuItem item)
   {
-    return new GetMenuItemsResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl, item.Description, item.Ingredients, item.IngredientCounts);
+    return new GetMenuItemsResponse(item.Id, item.Price.Value, item.Price.Currency, item.Name, item.ImgUrl, item.Description, item.Ingredients, item.IngredientCounts, item.GetAllergens());
   }
 }

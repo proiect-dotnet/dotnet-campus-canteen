@@ -20,7 +20,7 @@ public class GetStudentsHandler : IQueryHandler<GetStudentsQuery, IReadOnlyList<
     _logger.LogInformation("Fetching all Students");
     var students = await _repo.GetAllAsync();
     IReadOnlyList<GetStudentsResponse> response = students
-      .Select(s => new GetStudentsResponse(s.Id, s.FirstName, s.LastName, s.PhoneNumber, s.OrderHistory.ToList()))
+      .Select(s => new GetStudentsResponse(s.Id, s.FirstName, s.LastName, s.PhoneNumber, s.OrderHistory.ToList(), s.Allergies))
       .ToList();
     return Result.Success(response);
   }

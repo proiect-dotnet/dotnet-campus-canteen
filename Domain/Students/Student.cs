@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.Allergens;
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 
@@ -17,15 +18,32 @@ public class Student
 
   public IReadOnlyList<Guid> OrderHistory => _orderHistory.AsReadOnly();
 
-  private Student(Guid id, string firstName, string lastName, string phoneNumber)
+  private readonly List<Allergen> _allergies = [];
+
+  public IReadOnlyCollection<Allergen> Allergies => _allergies.AsReadOnly();
+
+  private Student()
+  {
+  }
+
+  private Student(Guid id, string firstName, string lastName, string phoneNumber, IEnumerable<Allergen>? allergies = null)
   {
     Id = id;
     FirstName = firstName;
     LastName = lastName;
     PhoneNumber = phoneNumber;
+    if (allergies is not null)
+    {
+      _allergies.AddRange(allergies.Distinct());
+    }
   }
 
-  public static Result<Student> Create(Guid id, string firstName, string lastName, string phoneNumber)
+  public static Result<Student> Create(
+    Guid id,
+    string firstName,
+    string lastName,
+    string phoneNumber,
+    IReadOnlyCollection<Allergen>? allergies = null)
   {
     var fnValidation = ValidateFirstName(firstName);
     if (fnValidation.IsFailure)
@@ -45,7 +63,16 @@ public class Student
       return Result.Failure<Student>(pnValidation.Error!);
     }
 
-    return Result.Success(new Student(id, firstName, lastName, phoneNumber));
+    if (allergies is not null)
+    {
+      var allergyValidation = ValidateAllergies(allergies);
+      if (allergyValidation.IsFailure)
+      {
+        return Result.Failure<Student>(allergyValidation.Error!);
+      }
+    }
+
+    return Result.Success(new Student(id, firstName, lastName, phoneNumber, allergies));
   }
 
   public Result SetFirstName(string firstName)
@@ -81,6 +108,57 @@ public class Student
     }
 
     PhoneNumber = phoneNumber;
+    return Result.Success();
+  }
+
+  public Result SetAllergies(IEnumerable<Allergen> allergies)
+  {
+    var validation = ValidateAllergies(allergies);
+    if (validation.IsFailure)
+    {
+      return validation;
+    }
+
+    _allergies.Clear();
+    _allergies.AddRange(allergies.Distinct());
+    return Result.Success();
+  }
+
+  public Result AddAllergy(Allergen allergy)
+  {
+    if (!Enum.IsDefined(allergy))
+    {
+      return Result.Failure(new Error("InvalidAllergen", $"Invalid allergen value: {allergy}"));
+    }
+
+    if (!_allergies.Contains(allergy))
+    {
+      _allergies.Add(allergy);
+    }
+
+    return Result.Success();
+  }
+
+  public bool RemoveAllergy(Allergen allergy)
+  {
+    return _allergies.Remove(allergy);
+  }
+
+  public static Result ValidateAllergies(IEnumerable<Allergen>? allergies)
+  {
+    if (allergies is null)
+    {
+      return Result.Failure(new Error("InvalidStudentAllergies", "Allergies collection cannot be null."));
+    }
+
+    foreach (var allergy in allergies)
+    {
+      if (!Enum.IsDefined(allergy))
+      {
+        return Result.Failure(new Error("InvalidAllergen", $"Invalid allergen value: {allergy}"));
+      }
+    }
+
     return Result.Success();
   }
 

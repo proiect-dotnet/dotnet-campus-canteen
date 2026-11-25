@@ -17,7 +17,7 @@ public class UpdateMenuItemEndpoint
       [FromServices] ICommandHandler<UpdateMenuItemCommand, UpdateMenuItemResponse> handler
       )
   {
-    var command = new UpdateMenuItemCommand(id, request.Name, request.Description, request.Price, request.Currency, request.ImgUrl, request.Ingredients, request.IngredientCounts);
+    var command = new UpdateMenuItemCommand(id, request.Name, request.Description, request.Price, request.Currency, request.ImgUrl, request.Ingredients, request.IngredientCounts, request.ExplicitAllergens);
     var result = await handler.HandleAsync(command);
     if (result.IsFailure)
     {

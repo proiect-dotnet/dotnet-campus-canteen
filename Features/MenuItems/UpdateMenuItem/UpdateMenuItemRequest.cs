@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using dotnet_campus_canteen.Domain.Allergens;
 using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 
@@ -13,13 +14,14 @@ public record class UpdateMenuItemRequest
   public string? ImgUrl { get; init; }
   public IReadOnlyCollection<Ingredient>? Ingredients { get; init; }
   public IReadOnlyDictionary<Ingredient, int>? IngredientCounts { get; init; }
+  public IReadOnlyCollection<Allergen>? ExplicitAllergens { get; init; }
 
   public UpdateMenuItemRequest()
   {
   }
 
   [JsonConstructor]
-  public UpdateMenuItemRequest(string name, decimal price, string? description = null, Currency? currency = null, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null, IReadOnlyDictionary<Ingredient, int>? ingredientCounts = null)
+  public UpdateMenuItemRequest(string name, decimal price, string? description = null, Currency? currency = null, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null, IReadOnlyDictionary<Ingredient, int>? ingredientCounts = null, IReadOnlyCollection<Allergen>? explicitAllergens = null)
   {
     Name = name;
     Price = price;
@@ -28,9 +30,10 @@ public record class UpdateMenuItemRequest
     ImgUrl = imgUrl;
     Ingredients = ingredients;
     IngredientCounts = ingredientCounts;
+    ExplicitAllergens = explicitAllergens;
   }
 
-  public UpdateMenuItemRequest(decimal price, Currency currency, string name, string? imgUrl = null, string? description = null, IReadOnlyCollection<Ingredient>? ingredients = null, IReadOnlyDictionary<Ingredient, int>? ingredientCounts = null)
+  public UpdateMenuItemRequest(decimal price, Currency currency, string name, string? imgUrl = null, string? description = null, IReadOnlyCollection<Ingredient>? ingredients = null, IReadOnlyDictionary<Ingredient, int>? ingredientCounts = null, IReadOnlyCollection<Allergen>? explicitAllergens = null)
   {
     Price = price;
     Currency = currency;
@@ -39,5 +42,6 @@ public record class UpdateMenuItemRequest
     Description = description;
     Ingredients = ingredients;
     IngredientCounts = ingredientCounts;
+    ExplicitAllergens = explicitAllergens;
   }
 }
