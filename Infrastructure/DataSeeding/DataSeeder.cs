@@ -9,6 +9,50 @@ namespace dotnet_campus_canteen.Infrastructure.DataSeeding;
 
 public class DataSeeder : IDataSeeder
 {
+    // Seed stock quantity range per ingredient (inclusive lower, exclusive upper).
+    private const int MinSeedStockQuantity = 250;
+    private const int MaxSeedStockQuantityExclusive = 600;
+
+    // Seed ingredient price: random in [PriceBase, PriceBase + PriceSpan) dollars, rounded to PriceDecimals.
+    private const double SeedPriceBase = 1.0;
+    private const double SeedPriceSpan = 5.0;
+    private const int SeedPriceDecimals = 2;
+
+    // Items per daily menu: random in [MinMenuItemsPerDay, MaxMenuItemsPerDayExclusive) => 4-8 inclusive.
+    private const int MinMenuItemsPerDay = 4;
+    private const int MaxMenuItemsPerDayExclusive = 9;
+
+    // Number of distinct days for which pickup slots are generated.
+    private const int MaxSeedSlotDays = 3;
+
+    // Per-slot crowding cap in seed data (keeps generated orders below the slot limit).
+    private const int MaxOrdersPerSeedSlot = 8;
+
+    // Lines per order: random in [MinOrderLines, MaxOrderLinesExclusive) => 1-3 inclusive.
+    private const int MinOrderLines = 1;
+    private const int MaxOrderLinesExclusive = 4;
+
+    // Quantity per order line: random in [MinLineQuantity, MaxLineQuantityExclusive) => 1-2 inclusive.
+    private const int MinLineQuantity = 1;
+    private const int MaxLineQuantityExclusive = 3;
+
+    // Chance that a line removes a random ingredient: IngredientRemovalChancePercent out of PercentageDenominator.
+    private const int PercentageDenominator = 100;
+    private const int IngredientRemovalChancePercent = 15;
+
+    // Cumulative status thresholds over a roll in [0, PercentageDenominator):
+    // roll < PickedUpThreshold => PickedUp (0-19, 20%);
+    // PickedUpThreshold..CancelledThreshold => Cancelled (20-24, 5%);
+    // CancelledThreshold..NoShowThreshold => NoShow (25-29, 5%); otherwise left as placed.
+    private const int PickedUpThreshold = 20;
+    private const int CancelledThreshold = 25;
+    private const int NoShowStatusThreshold = 30;
+
+    // Default canteen service hours used when DataSeederOptions does not override them.
+    private static readonly int[] DefaultLunchHours = [11, 12, 13];
+    private static readonly int[] DefaultDinnerHours = [17, 18];
+    private static readonly int[] DefaultSlotMinutes = [0, 15, 30, 45];
+
     private static readonly (string Name, string Description, decimal Price, Ingredient[] Ingredients, string Slug)[] CatalogTemplates =
     [
         ("Classic Cheeseburger", "Juicy beef patty with melted cheese, lettuce, tomato, and ketchup on a soft bun.", 7.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Ketchup], "cheeseburger"),
@@ -54,15 +98,15 @@ public class DataSeeder : IDataSeeder
         {
             if (existingMap.TryGetValue(ing, out var stock))
             {
-                stock.Quantity = Math.Max(stock.Quantity, random.Next(250, 600));
+                stock.Quantity = Math.Max(stock.Quantity, random.Next(MinSeedStockQuantity, MaxSeedStockQuantityExclusive));
             }
             else
             {
                 db.Stocks.Add(new StockItem
                 {
                     Ingredient = ing,
-                    Quantity = random.Next(250, 600),
-                    Price = Math.Round((decimal)(random.NextDouble() * 5.0 + 1.0), 2)
+                    Quantity = random.Next(MinSeedStockQuantity, MaxSeedStockQuantityExclusive),
+                    Price = Math.Round((decimal)(random.NextDouble() * SeedPriceSpan + SeedPriceBase), SeedPriceDecimals)
                 });
             }
         }
@@ -104,7 +148,7 @@ public class DataSeeder : IDataSeeder
 
             var dailyMenu = dailyMenuResult.Value;
             // Pick a randomized subset of menu items (between 4 and 8, or all if fewer)
-            int itemsToPick = Math.Min(menuItems.Count, Math.Max(1, random.Next(4, 9)));
+            int itemsToPick = Math.Min(menuItems.Count, Math.Max(1, random.Next(MinMenuItemsPerDay, MaxMenuItemsPerDayExclusive)));
             var shuffledItems = menuItems.OrderBy(_ => random.Next()).Take(itemsToPick).ToList();
 
             foreach (var item in shuffledItems)
@@ -138,20 +182,20 @@ public class DataSeeder : IDataSeeder
         {
             // Available 15-minute pickup slots across the daily menu dates
             var slots = new List<PickupWindow>();
-            for (int d = 0; d < Math.Max(1, Math.Min(3, options.DailyMenuCount)); d++)
+            // Service hours come from configuration via DataSeederOptions; fall back to the canteen defaults.
+            int[] lunchHours = options.LunchHours ?? DefaultLunchHours;
+            int[] dinnerHours = options.DinnerHours ?? DefaultDinnerHours;
+            int[] minutes = options.SlotMinutes ?? DefaultSlotMinutes;
+            for (int d = 0; d < Math.Max(1, Math.Min(MaxSeedSlotDays, options.DailyMenuCount)); d++)
             {
                 var targetDate = today.AddDays(d);
-                // Canteen lunch (11:00 - 14:00) and dinner (17:00 - 19:00)
-                int[] lunchHours = [11, 12, 13];
-                int[] dinnerHours = [17, 18];
-                int[] minutes = [0, 15, 30, 45];
 
                 foreach (var h in lunchHours.Concat(dinnerHours))
                 {
                     foreach (var m in minutes)
                     {
                         var start = targetDate.ToDateTime(new TimeOnly(h, m), DateTimeKind.Utc);
-                        var windowResult = PickupWindow.Create(start, start.AddMinutes(15));
+                        var windowResult = PickupWindow.Create(start, start.AddMinutes(PickupWindowAvailabilityService.WindowDurationMinutes));
                         if (windowResult.IsSuccess)
                         {
                             slots.Add(windowResult.Value);
@@ -167,7 +211,7 @@ public class DataSeeder : IDataSeeder
                 var student = students[random.Next(students.Count)];
 
                 // Pick an available slot that is not too crowded (max 8 per slot in seed data)
-                var availableSlots = slots.Where(s => !slotUsage.TryGetValue(s, out int count) || count < 8).ToList();
+                var availableSlots = slots.Where(s => !slotUsage.TryGetValue(s, out int count) || count < MaxOrdersPerSeedSlot).ToList();
                 if (availableSlots.Count == 0)
                 {
                     availableSlots = slots;
@@ -176,15 +220,15 @@ public class DataSeeder : IDataSeeder
                 slotUsage[selectedSlot] = slotUsage.GetValueOrDefault(selectedSlot, 0) + 1;
 
                 // Pick 1 to 3 distinct menu items
-                int lineCount = Math.Min(menuItems.Count, random.Next(1, 4));
+                int lineCount = Math.Min(menuItems.Count, random.Next(MinOrderLines, MaxOrderLinesExclusive));
                 var selectedItems = menuItems.OrderBy(_ => random.Next()).Take(lineCount).ToList();
 
                 var orderLines = new List<OrderLine>();
                 foreach (var item in selectedItems)
                 {
-                    int quantity = random.Next(1, 3);
+                    int quantity = random.Next(MinLineQuantity, MaxLineQuantityExclusive);
                     List<Ingredient>? removed = null;
-                    if (item.Ingredients.Count > 0 && random.Next(100) < 15)
+                    if (item.Ingredients.Count > 0 && random.Next(PercentageDenominator) < IngredientRemovalChancePercent)
                     {
                         var ingList = item.Ingredients.ToList();
                         removed = [ingList[random.Next(ingList.Count)]];
@@ -205,17 +249,17 @@ public class DataSeeder : IDataSeeder
                 var order = orderResult.Value;
                 student.AddOrder(order.Id);
 
-                // Distribute status
-                int roll = random.Next(100);
-                if (roll < 20)
+                // Distribute status using a single roll in [0, PercentageDenominator) with cumulative thresholds.
+                int roll = random.Next(PercentageDenominator);
+                if (roll < PickedUpThreshold)
                 {
                     order.MarkPickedUp();
                 }
-                else if (roll < 25)
+                else if (roll < CancelledThreshold)
                 {
                     order.Cancel();
                 }
-                else if (roll < 30)
+                else if (roll < NoShowStatusThreshold)
                 {
                     order.MarkNoShow();
                 }

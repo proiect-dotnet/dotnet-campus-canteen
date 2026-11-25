@@ -12,6 +12,7 @@ public static class SyntheticPreparationTimeGenerator
   private const double RushHourMinutes = 3.0;
   private const double NoiseStdDev = 1.5;
 
+  // Lunch rush is modeled as the noon and 1pm hours; rush hours add RushHourMinutes to prep time.
   public static bool IsRushHour(int hourOfDay) => hourOfDay is 12 or 13;
 
   public static IReadOnlyList<PreparationTimeSample> Generate(int count = DefaultCount, int seed = DefaultSeed)
@@ -25,6 +26,8 @@ public static class SyntheticPreparationTimeGenerator
     var samples = new List<PreparationTimeSample>(count);
     for (int i = 0; i < count; i++)
     {
+      // Synthetic order shape: 1-6 items, each with 1-4 ingredients, a 0-15 order queue,
+      // and a serving hour from 10:00 to 15:00 (upper bounds exclusive in Random.Next).
       int items = random.Next(1, 7);
       int ingredients = 0;
       for (int item = 0; item < items; item++)

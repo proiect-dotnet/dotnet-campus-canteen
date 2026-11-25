@@ -8,9 +8,13 @@ namespace dotnet_campus_canteen.Domain.Students;
 /// </summary>
 public static class NoShowPenaltyPolicy
 {
-  public const int NoShowThreshold = 3;
-  public static readonly TimeSpan LookbackWindow = TimeSpan.FromDays(30);
-  public static readonly TimeSpan PenaltyDuration = TimeSpan.FromDays(7);
+  public const int DefaultNoShowThreshold = 3;
+  public const int DefaultLookbackWindowDays = 30;
+  public const int DefaultPenaltyDurationDays = 7;
+
+  public const int NoShowThreshold = DefaultNoShowThreshold;
+  public static readonly TimeSpan LookbackWindow = TimeSpan.FromDays(DefaultLookbackWindowDays);
+  public static readonly TimeSpan PenaltyDuration = TimeSpan.FromDays(DefaultPenaltyDurationDays);
 
   public static StudentPenaltyStatus Evaluate(
     IEnumerable<DateTimeOffset> noShowTimestamps,

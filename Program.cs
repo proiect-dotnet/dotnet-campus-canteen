@@ -1,6 +1,8 @@
 using dotnet_campus_canteen.Features;
 using dotnet_campus_canteen.Features.Orders;
+using dotnet_campus_canteen.Features.Students;
 using dotnet_campus_canteen.Infrastructure;
+using dotnet_campus_canteen.Infrastructure.DataSeeding;
 using dotnet_campus_canteen.Infrastructure.Authentication;
 using dotnet_campus_canteen.Infrastructure.Forecasting;
 using dotnet_campus_canteen.Infrastructure.MenuSuggestions;
@@ -76,6 +78,9 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.InitDatabaseConnections(builder.Configuration);
 builder.Services.AddKeycloakAuthentication(builder.Configuration);
 builder.Services.Configure<PickupWindowOptions>(builder.Configuration.GetSection(PickupWindowOptions.SectionName));
+builder.Services.Configure<OrdersOptions>(builder.Configuration.GetSection(OrdersOptions.SectionName));
+builder.Services.Configure<NoShowPenaltyOptions>(builder.Configuration.GetSection(NoShowPenaltyOptions.SectionName));
+builder.Services.Configure<DataSeedingOptions>(builder.Configuration.GetSection(DataSeedingOptions.SectionName));
 builder.Services.AddFeatureHandlers();
 builder.Services.AddForecasting();
 builder.Services.Configure<ReadyTimeOptions>(builder.Configuration.GetSection(ReadyTimeOptions.SectionName));

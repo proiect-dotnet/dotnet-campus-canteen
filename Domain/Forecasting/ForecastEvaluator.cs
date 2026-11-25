@@ -6,6 +6,7 @@ public static class ForecastEvaluator
   
   public static ForecastEvaluation Evaluate(IDemandForecaster forecaster, IReadOnlyList<int> history, int holdoutDays = DefaultHoldoutDays)
   {
+    // Require the holdout period plus at least one extra full week (7 days) of training data.
     if (holdoutDays <= 0 || history.Count <= holdoutDays + 7)
     {
       throw new ArgumentOutOfRangeException(nameof(holdoutDays), "History must be longer than the holdout period plus one week.");
@@ -22,6 +23,7 @@ public static class ForecastEvaluator
   
   public static bool CanEvaluate(IDemandForecaster forecaster, int historyDays, int holdoutDays = DefaultHoldoutDays)
   {
+    // Same rule as Evaluate: need the holdout plus a full extra week, and enough training days for the forecaster.
     return historyDays > holdoutDays + 7 && historyDays - holdoutDays >= forecaster.MinHistoryDays;
   }
 
@@ -41,6 +43,7 @@ public static class ForecastEvaluator
 
   public static IReadOnlyList<int> SameWeekdayLastWeek(IReadOnlyList<int> history, int horizon)
   {
+    // Repeats the most recent 7-day week (one full weekly cycle) across the forecast horizon.
     if (history.Count < 7)
     {
       throw new ArgumentException("History must contain at least one full week.", nameof(history));

@@ -153,6 +153,8 @@ public static class DailyMenuSelector
   // Thirds of the whole menu ranked by predicted portions: top third high, middle third moderate, the rest low.
   private static string DemandLevel(int rank, int count)
   {
+    // (count + 2) / 3 is a ceiling division (ceil(count/3)); (2 * count + 2) / 3 is ceil(2*count/3),
+    // so the boundaries split the ranked list into roughly equal thirds.
     if (rank < (count + 2) / 3)
     {
       return HighDemand;

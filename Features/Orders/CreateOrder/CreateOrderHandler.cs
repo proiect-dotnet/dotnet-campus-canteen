@@ -19,6 +19,11 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
   private readonly int _maxOrdersPerWindow;
   private readonly TimeProvider _timeProvider;
   private readonly IUnitOfWork? _unitOfWork;
+  private readonly TimeOnly _orderCutoff;
+
+  // Configured per-window limits outside this inclusive range are ignored and fall back to the default.
+  private const int MinConfigurableOrdersPerWindow = 15;
+  private const int MaxConfigurableOrdersPerWindow = 25;
 
   public static readonly TimeOnly OrderCutoff = new(10, 0);
 
@@ -30,7 +35,8 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       ILogger<CreateOrderHandler> logger,
       TimeProvider timeProvider,
       IOptions<PickupWindowOptions>? options = null,
-      IUnitOfWork? unitOfWork = null)
+      IUnitOfWork? unitOfWork = null,
+      IOptions<OrdersOptions>? ordersOptions = null)
   {
     _orderRepo = orderRepo;
     _studentRepo = studentRepo;
@@ -40,9 +46,17 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     _timeProvider = timeProvider;
     _unitOfWork = unitOfWork;
     var configuredLimit = options?.Value?.MaxOrdersPerWindow;
-    _maxOrdersPerWindow = configuredLimit is >= 15 and <= 25
+    _maxOrdersPerWindow = configuredLimit is >= MinConfigurableOrdersPerWindow and <= MaxConfigurableOrdersPerWindow
         ? configuredLimit.Value
         : PickupWindowAvailabilityService.DefaultMaxOrdersPerWindow;
+
+    // Use the configured cutoff when present and valid; otherwise fall back to the static default
+    // so the two sibling handlers that reference CreateOrderHandler.OrderCutoff stay consistent.
+    var cutoffHour = ordersOptions?.Value?.OrderCutoffHour;
+    var cutoffMinute = ordersOptions?.Value?.OrderCutoffMinute;
+    _orderCutoff = cutoffHour is >= 0 and <= 23 && cutoffMinute is >= 0 and <= 59
+        ? new TimeOnly(cutoffHour.Value, cutoffMinute.Value)
+        : OrderCutoff;
   }
 
   public async Task<Result<CreateOrderResponse>> HandleAsync(CreateOrderCommand command)
@@ -80,12 +94,12 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     var now = _timeProvider.GetLocalNow();
     var pickupDate = DateOnly.FromDateTime(pickupWindow.Start.Date);
     var currentDate = DateOnly.FromDateTime(now.Date);
-    if (pickupDate == currentDate && TimeOnly.FromTimeSpan(now.TimeOfDay) >= OrderCutoff)
+    if (pickupDate == currentDate && TimeOnly.FromTimeSpan(now.TimeOfDay) >= _orderCutoff)
     {
       var error = new Error(
         "OrdersClosedForToday",
-        $"Orders close at {OrderCutoff} each day. Current time: {now:HH:mm}");
-      _logger.LogWarning("Cannot place order after {Cutoff}: {Message}", OrderCutoff, error.Message);
+        $"Orders close at {_orderCutoff} each day. Current time: {now:HH:mm}");
+      _logger.LogWarning("Cannot place order after {Cutoff}: {Message}", _orderCutoff, error.Message);
       return Result.Failure<CreateOrderResponse>(error);
     }
 
