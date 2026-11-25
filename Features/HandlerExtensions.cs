@@ -42,6 +42,7 @@ using dotnet_campus_canteen.Features.Students.CreateStudent;
 using dotnet_campus_canteen.Features.Students.DeleteStudent;
 using dotnet_campus_canteen.Features.Students.GetStudentById;
 using dotnet_campus_canteen.Features.Students.GetStudentByPhoneNumber;
+using dotnet_campus_canteen.Features.Students.GetStudentPenaltyStatus;
 using dotnet_campus_canteen.Features.Students.GetStudents;
 using dotnet_campus_canteen.Features.Students.GetStudentsByLastName;
 using dotnet_campus_canteen.Features.Students.RemoveOrderFromStudent;
@@ -109,6 +110,7 @@ public static class HandlerExtensions
     services.AddScoped<ICommandHandler<AddOrderToStudentCommand, AddOrderToStudentResponse>, AddOrderToStudentHandler>();
     services.AddScoped<ICommandHandler<DeleteStudentCommand>, DeleteStudentHandler>();
     services.AddScoped<IQueryHandler<GetStudentByIdQuery, GetStudentByIdResponse>, GetStudentByIdHandler>();
+    services.AddScoped<IQueryHandler<GetStudentPenaltyStatusQuery, GetStudentPenaltyStatusResponse>, GetStudentPenaltyStatusHandler>();
     services.AddScoped<IQueryHandler<GetStudentByPhoneNumberQuery, GetStudentByPhoneNumberResponse>, GetStudentByPhoneNumberHandler>();
     services.AddScoped<IQueryHandler<GetStudentsQuery, IReadOnlyList<GetStudentsResponse>>, GetStudentsHandler>();
     services.AddScoped<IQueryHandler<GetStudentsByLastNameQuery, IReadOnlyList<GetStudentsByLastNameResponse>>, GetStudentsByLastNameHandler>();

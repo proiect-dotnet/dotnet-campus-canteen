@@ -21,6 +21,8 @@ public class Order
 
   public DateTimeOffset? EstimatedReadyTo { get; private set; }
 
+  public DateTimeOffset? NoShowAt { get; private set; }
+
   private readonly List<OrderLine> _lines = [];
 
   public IReadOnlyList<OrderLine> Lines => _lines.AsReadOnly();
@@ -168,7 +170,7 @@ public class Order
     return Result.Success();
   }
 
-  public Result MarkNoShow()
+  public Result MarkNoShow(DateTimeOffset? noShowAt = null)
   {
     if (Status != OrderStatus.Placed && Status != OrderStatus.Cooking && Status != OrderStatus.AlmostReady && Status != OrderStatus.Ready)
     {
@@ -176,6 +178,7 @@ public class Order
     }
 
     Status = OrderStatus.NoShow;
+    NoShowAt = noShowAt;
     return Result.Success();
   }
 
@@ -198,8 +201,11 @@ public class Order
       return Result.Failure(new Error("PickupWindowNotExpired", $"Cannot mark Order as NoShow before its pickup window has expired | PickupWindow End: {PickupWindow.End:s}, Current Time: {now:s}"));
     }
 
-    return MarkNoShow();
+    return MarkNoShow(now);
   }
+
+  public DateTimeOffset GetNoShowTimestamp() =>
+    NoShowAt ?? new DateTimeOffset(DateTime.SpecifyKind(PickupWindow.End, DateTimeKind.Utc));
 
   public Result RemoveIngredientFromLine(Guid lineOrMenuItemId, Ingredient ingredient, MenuItem menuItem)
   {

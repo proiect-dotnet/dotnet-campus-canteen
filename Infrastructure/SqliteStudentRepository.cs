@@ -62,6 +62,11 @@ public class SqliteStudentRepository : IStudentRepository
     }
   }
 
+  public async Task<bool> ExistsAsync(Guid id)
+  {
+    return await _context.Students.AsNoTracking().AnyAsync(s => s.Id == id);
+  }
+
   public async Task<IReadOnlyList<Student>> GetAllAsync()
   {
     var students = await _context.Students.AsNoTracking().ToListAsync();

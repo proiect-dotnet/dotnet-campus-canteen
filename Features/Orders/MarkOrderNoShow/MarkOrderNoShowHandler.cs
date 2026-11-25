@@ -8,11 +8,16 @@ public class MarkOrderNoShowHandler : ICommandHandler<MarkOrderNoShowCommand, Ma
 {
   private readonly IOrderRepository _repo;
   private readonly ILogger<MarkOrderNoShowHandler> _logger;
+  private readonly TimeProvider _timeProvider;
 
-  public MarkOrderNoShowHandler(IOrderRepository repo, ILogger<MarkOrderNoShowHandler> logger)
+  public MarkOrderNoShowHandler(
+      IOrderRepository repo,
+      ILogger<MarkOrderNoShowHandler> logger,
+      TimeProvider? timeProvider = null)
   {
     _repo = repo;
     _logger = logger;
+    _timeProvider = timeProvider ?? TimeProvider.System;
   }
 
   public async Task<Result<MarkOrderNoShowResponse>> HandleAsync(MarkOrderNoShowCommand command)
@@ -26,7 +31,7 @@ public class MarkOrderNoShowHandler : ICommandHandler<MarkOrderNoShowCommand, Ma
       return Result.Failure<MarkOrderNoShowResponse>(error);
     }
 
-    var transitionResult = order.MarkNoShow();
+    var transitionResult = order.MarkNoShow(_timeProvider.GetUtcNow());
     if (transitionResult.IsFailure)
     {
       _logger.LogWarning("Invalid order status transition for Order {Id}: {Message}", command.Id, transitionResult.Error!.Message);

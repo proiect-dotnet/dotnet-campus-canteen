@@ -1,4 +1,5 @@
 using dotnet_campus_canteen.Domain.Common;
+using dotnet_campus_canteen.Domain.Orders;
 
 namespace dotnet_campus_canteen.Domain.Students;
 
@@ -135,5 +136,21 @@ public class Student
     _orderHistory.Remove(orderId);
 
     return true;
+  }
+
+  public StudentPenaltyStatus GetPenaltyStatus(IEnumerable<Order> orders, TimeProvider timeProvider)
+  {
+    ArgumentNullException.ThrowIfNull(orders);
+    return NoShowPenaltyPolicy.Evaluate(orders.Where(o => o.StudentId == Id), timeProvider);
+  }
+
+  public Result EnsureEligibleForOrder(IEnumerable<Order> orders, TimeProvider timeProvider)
+  {
+    if (orders is null)
+    {
+      return Result.Failure(new Error("InvalidNoShowHistory", "Order history cannot be null"));
+    }
+
+    return NoShowPenaltyPolicy.EnsureStudentCanPlaceOrder(orders.Where(o => o.StudentId == Id), timeProvider);
   }
 }

@@ -57,6 +57,14 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       return Result.Failure<CreateOrderResponse>(error);
     }
 
+    var studentOrders = await _orderRepo.GetByStudentIdAsync(command.StudentId);
+    var eligibilityResult = student.EnsureEligibleForOrder(studentOrders, _timeProvider);
+    if (eligibilityResult.IsFailure)
+    {
+      _logger.LogWarning("Student {StudentId} is restricted from placing orders: {Message}", command.StudentId, eligibilityResult.Error!.Message);
+      return Result.Failure<CreateOrderResponse>(eligibilityResult.Error!);
+    }
+
     var start = command.PickupWindow?.Start ?? command.Start ?? default;
     var end = command.PickupWindow?.End ?? command.End ?? default;
     var pickupWindowResult = PickupWindow.Create(start, end);

@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using dotnet_campus_canteen.Tests.Infrastructure;
 using dotnet_campus_canteen.Features.Students.CreateStudent;
 using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
@@ -256,5 +257,126 @@ public class CreateOrderTests : IntegrationTestBase
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    private HttpClient CreateClientWithClock(FakeTimeProvider clock) =>
+        Factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
+        {
+            var descriptors = s.Where(d => d.ServiceType == typeof(TimeProvider)).ToList();
+            foreach (var d in descriptors)
+            {
+                s.Remove(d);
+            }
+
+            s.AddSingleton<TimeProvider>(clock);
+        })).CreateClient();
+
+    [Fact]
+    public async Task Given_StudentWith3RecentNoShows_When_CreateOrder_Then_Returns400AndDoesNotDeductStockOrPersistOrder()
+    {
+        // Arrange
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 10, 9, 0, 0, TimeSpan.Zero));
+        var client = CreateClientWithClock(clock);
+
+        var studentResponse = await client.PostAsJsonAsync("/api/v1/student",
+            new { FirstName = "Penalty", LastName = "Student", PhoneNumber = "0700000099" });
+        var student = await studentResponse.Content.ReadFromJsonAsync<CreateStudentResponse>();
+
+        var itemResponse = await client.PostAsJsonAsync("/api/v1/menuitem",
+            new { Name = "Penalty Fries", Price = 5.00m, Currency = Currency.EUR, Ingredients = new[] { Ingredient.Potato } });
+        var item = await itemResponse.Content.ReadFromJsonAsync<CreateMenuItemResponse>();
+
+        var stockResponse = await client.PutAsJsonAsync("/api/v1/stocks/Potato", new { Quantity = 5 });
+        stockResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var pickupStart = clock.GetUtcNow().UtcDateTime.AddHours(2);
+        for (int i = 0; i < 3; i++)
+        {
+            var seedOrderResponse = await client.PostAsJsonAsync("/api/v1/orders", new
+            {
+                StudentId = student!.Id,
+                PickupWindow = new { Start = pickupStart, End = pickupStart.AddMinutes(15) },
+                Lines = new[] { new { MenuItemId = item!.Id, Quantity = 1 } }
+            });
+            seedOrderResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+            var created = await seedOrderResponse.Content.ReadFromJsonAsync<CreateOrderResponse>();
+
+            clock.Advance(TimeSpan.FromMinutes(1));
+            var noShowResponse = await client.PostAsync($"/api/v1/kitchen/orders/{created!.Id}/no-show", null);
+            noShowResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var expectedRestrictedUntil = clock.GetUtcNow().AddDays(7);
+
+        // Act
+        var blockedOrderResponse = await client.PostAsJsonAsync("/api/v1/orders", new
+        {
+            StudentId = student!.Id,
+            PickupWindow = new { Start = pickupStart, End = pickupStart.AddMinutes(15) },
+            Lines = new[] { new { MenuItemId = item!.Id, Quantity = 1 } }
+        });
+
+        // Assert
+        blockedOrderResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var errorBody = await blockedOrderResponse.Content.ReadAsStringAsync();
+        errorBody.Should().Contain("temporarily suspended");
+        errorBody.Should().Contain("3 no-show");
+        errorBody.Should().Contain(expectedRestrictedUntil.ToString("O"));
+
+        using var dbScope = CreateDbScope();
+        var db = dbScope.Db;
+        db.Orders.Count(o => o.StudentId == student.Id).Should().Be(3);
+        var remainingStock = await db.Stocks.FindAsync(Ingredient.Potato);
+        remainingStock!.Quantity.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Given_StudentWith3NoShowsAnd8DaysElapsed_When_CreateOrder_Then_Returns201AndPersistsOrder()
+    {
+        // Arrange
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 10, 9, 0, 0, TimeSpan.Zero));
+        var client = CreateClientWithClock(clock);
+
+        var studentResponse = await client.PostAsJsonAsync("/api/v1/student",
+            new { FirstName = "Recovered", LastName = "Student", PhoneNumber = "0700000098" });
+        var student = await studentResponse.Content.ReadFromJsonAsync<CreateStudentResponse>();
+
+        var itemResponse = await client.PostAsJsonAsync("/api/v1/menuitem",
+            new { Name = "Recovered Fries", Price = 5.00m, Currency = Currency.EUR });
+        var item = await itemResponse.Content.ReadFromJsonAsync<CreateMenuItemResponse>();
+
+        var initialPickupStart = clock.GetUtcNow().UtcDateTime.AddHours(2);
+        for (int i = 0; i < 3; i++)
+        {
+            var seedOrderResponse = await client.PostAsJsonAsync("/api/v1/orders", new
+            {
+                StudentId = student!.Id,
+                PickupWindow = new { Start = initialPickupStart, End = initialPickupStart.AddMinutes(15) },
+                Lines = new[] { new { MenuItemId = item!.Id, Quantity = 1 } }
+            });
+            seedOrderResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+            var created = await seedOrderResponse.Content.ReadFromJsonAsync<CreateOrderResponse>();
+
+            var noShowResponse = await client.PostAsync($"/api/v1/kitchen/orders/{created!.Id}/no-show", null);
+            noShowResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        clock.Advance(TimeSpan.FromDays(8));
+        var newPickupStart = clock.GetUtcNow().UtcDateTime.AddHours(2);
+
+        // Act
+        var response = await client.PostAsJsonAsync("/api/v1/orders", new
+        {
+            StudentId = student!.Id,
+            PickupWindow = new { Start = newPickupStart, End = newPickupStart.AddMinutes(15) },
+            Lines = new[] { new { MenuItemId = item!.Id, Quantity = 1 } }
+        });
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        using var dbScope = CreateDbScope();
+        var db = dbScope.Db;
+        db.Orders.Count(o => o.StudentId == student.Id).Should().Be(4);
     }
 }

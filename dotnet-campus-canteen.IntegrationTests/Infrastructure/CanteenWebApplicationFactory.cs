@@ -44,7 +44,7 @@ public class CanteenWebApplicationFactory : WebApplicationFactory<Program>, IAsy
             // Point CampusCanteenDbContext at the same named in-memory SQLite database.
             // Cache=Shared lets EF Core open new connections to the same DB.
             services.AddDbContext<CampusCanteenDbContext>(options =>
-                options.UseSqlite(_keepAliveConnection));
+                options.UseSqlite(_keepAliveConnection.ConnectionString));
 
             // Replace TimeProvider with our test provider
             var timeProviderDescriptors = services

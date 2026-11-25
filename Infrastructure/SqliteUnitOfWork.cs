@@ -5,6 +5,8 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public sealed class SqliteUnitOfWork : IUnitOfWork
 {
+  // Serialize write transactions across scoped DbContexts to avoid SQLite lock contention.
+  private static readonly SemaphoreSlim _transactionLock = new(1, 1);
   private readonly CampusCanteenDbContext _context;
 
   public SqliteUnitOfWork(CampusCanteenDbContext context)
@@ -19,23 +21,31 @@ public sealed class SqliteUnitOfWork : IUnitOfWork
       return await operation();
     }
 
-    await using var transaction = await _context.Database.BeginTransactionAsync();
+    await _transactionLock.WaitAsync();
     try
     {
-      var result = await operation();
-      if (result.IsFailure)
+      await using var transaction = await _context.Database.BeginTransactionAsync();
+      try
       {
-        await transaction.RollbackAsync();
+        var result = await operation();
+        if (result.IsFailure)
+        {
+          await transaction.RollbackAsync();
+          return result;
+        }
+
+        await transaction.CommitAsync();
         return result;
       }
-
-      await transaction.CommitAsync();
-      return result;
+      catch (Exception ex)
+      {
+        await transaction.RollbackAsync();
+        return Result<T>.Failure(new Error("DatabaseError", ex.Message));
+      }
     }
-    catch (Exception ex)
+    finally
     {
-      await transaction.RollbackAsync();
-      return Result<T>.Failure(new Error("DatabaseError", ex.Message));
+      _transactionLock.Release();
     }
   }
 }
