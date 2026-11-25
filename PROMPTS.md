@@ -1274,3 +1274,135 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 | `HOWTORUN.md` | Modified | Added instructions for running locally with Docker and deploying to Render |
 
 - **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). `dotnet publish` succeeded. Integration tests passed (174/174 non-MKL tests).
+
+### Prompt Log: 2026-11-25 18:51:22 - Add v2 API surface (student/kitchen) reusing existing endpoints
+
+- **User Prompt:**
+  > Task 0: Add a new v2 API surface with routes shaped `/api/v2/<role>/...`, reusing the EXISTING endpoint `Map` methods and CQRS handlers. NO auth. v1 and all its routes must remain byte-for-byte identical. Student group mirrors `StudentEndpoints.cs` under `/api/v2/student`; kitchen group mirrors `KitchenEndpoints.cs` under `/api/v2/kitchen`; forecasting exposed under `/api/v2/kitchen/forecast/...`; read-only browsing appears under both groups as today. Then run the code-review skill loop (build, review, append to REVIEW.md, log to PROMPTS.md, fix), and verify build + full test suite stay green.
+
+- **Summary:** Added `/api/v2/student` and `/api/v2/kitchen` to the existing prefix loops in the two role endpoint files so every current `*Endpoint.Map` call is reused against new v2 groups without duplicating route logic, and wired the three forecast endpoints under `/api/v2/kitchen/forecast` only (v1 keeps its flat `/api/v1/forecast`). v1 wiring left byte-for-byte identical.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Students/StudentEndpoints.cs` | Modified | Added `/api/v2/student` to the prefix array reusing all student Map calls |
+| `Features/Kitchen/KitchenEndpoints.cs` | Modified | Added `/api/v2/kitchen` prefix and v2-only `/forecast` sub-group wiring |
+| `REVIEW.md` | Modified | Appended Task 0 code-review session (1 Medium, 1 Low) |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Full suite via `dotnet test dotnet-campus-canteen.slnx`: 414 passed / 28 failed — all 28 failures are pre-existing `Infrastructure.Forecasting` ML.NET FFT (`Microsoft.ML.Transforms.TimeSeries.FftUtils`) failures that reproduce identically on clean HEAD (verified via `git stash`), unrelated to routing. A temporary `EndpointDataSource` dump test confirmed all v2 routes register (e.g. `/api/v2/student/orders/{id:guid}/cancel`, `/api/v2/kitchen/orders/{id:guid}/ready`, `/api/v2/kitchen/forecast/orders`), v1 is preserved, and `/api/v2/forecast/*` is absent; the temp test was then removed.
+
+### Prompt Log: 2026-11-25 19:24:55 - Local-dev Keycloak + Postgres compose stack (Task 1)
+
+- **User Prompt:**
+  > Task 1: Create a `docker-compose.yaml` at the repo root that stands up ONLY two services for local development — a Postgres database dedicated to Keycloak (own named volume, own DB name/user/password, `pg_isready` healthcheck) and Keycloak (`quay.io/keycloak/keycloak`, pinned recent stable 26.x, `start-dev`, `KC_DB=postgres`, JDBC URL to the Postgres service, bootstrap admin creds, `8080:8080`, `depends_on` Postgres `service_healthy`). Local-dev only: no app wiring, no realm import (Task 2), no Dockerfile/Render/app changes, SQLite stays the app store. Add a "Run Keycloak locally" section to `HOWTORUN.md`. Then run the code-review skill loop (review, append to `REVIEW.md`, log to `PROMPTS.md`, then read the review and fix per its recommendations). Validate with `docker compose config`; if Docker runs, bring the stack up, confirm Postgres healthy + Keycloak console on :8080 + Keycloak schema in Postgres, then down (keep volume). Produce a completion report.
+
+- **Summary:** Added a local-dev-only compose stack running Keycloak 26.3 backed by a dedicated Postgres 16 (named volume, `pg_isready` healthcheck, `depends_on: service_healthy`), documented it in `HOWTORUN.md`, and ran the code-review loop which surfaced 4 issues (2 Medium, 2 Low) — all applied. Verified end-to-end with Docker: config valid, Postgres healthy, Keycloak console returns 302 on :8080, 88 Keycloak tables created in Postgres, then torn down with the volume retained.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `docker-compose.yaml` | Created | Keycloak 26.3 + Postgres 16 local-dev stack, networked, healthcheck-gated |
+| `HOWTORUN.md` | Modified | Added "Run Keycloak locally" section with prereq, admin creds, local-dev warning |
+| `REVIEW.md` | Modified | Appended review session (0 High, 2 Medium, 2 Low) for the compose stack + docs |
+
+- **Verification:** `docker compose config` renders with no errors (exit 0). Full Docker run (post-fix): `docker compose up -d` → Postgres `healthy` via `pg_isready -h localhost`, Keycloak admin console on `http://localhost:8080` returned HTTP 302, Keycloak created 88 tables (incl. `realm`, `client`, `user_entity`, `keycloak_role`) in the Postgres `keycloak` DB; `docker compose down` left zero containers and retained the `keycloak-db-data` volume. No app code / csproj / Dockerfile / Render config touched, so the application build is unaffected (`dotnet build` not meaningful for YAML/Markdown).
+
+### Prompt Log: 2026-11-25 19:41:30 - Declarative Keycloak realm import (Task 2)
+
+- **User Prompt:**
+  > Task 2: Provision Keycloak declaratively via a realm import so the identity setup is reproducible with no manual admin-console clicking. Create a realm JSON (realm `campus-canteen`; realm roles `kitchen-staff` and `student`; a public API client with Standard Flow + PKCE and Direct Access Grants, permissive localhost redirect/web origins, an audience mapper so `aud` includes the client and roles land in `realm_access.roles`; two seed users `student1`/`kitchen1` with non-temporary dev passwords and the right roles) and mount it into the Keycloak container with `start-dev --import-realm`, keeping Task 1's bootstrap admin + Postgres intact. Then run the code-review skill loop (review the realm JSON + compose edit + HOWTORUN, append to REVIEW.md, log to PROMPTS.md, then read and fix). Verify end to end with Docker: `docker compose config`, up, logs show realm imported, fetch + decode tokens for BOTH users confirming `realm_access.roles` + usable `aud`/`iss`, then down keeping the volume. Local dev only; do not touch app code.
+
+- **Summary:** Added a declarative Keycloak realm import (`keycloak/import/campus-canteen-realm.json`) defining realm `campus-canteen`, roles `student` + `kitchen-staff`, a public OIDC client `campus-canteen-api` (Standard Flow + PKCE for Swagger, Direct Access Grants for curl, an audience mapper adding the client to `aud`), and two role-assigned seed users; wired it into compose via a read-only mount at `/opt/keycloak/data/import` plus `start-dev --import-realm`, and documented it in HOWTORUN. Code review found 3 issues (1 Medium, 2 Low); fixed the Medium (dropped a non-standard `comment` key) and a Low (tidied `webOrigins`).
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `keycloak/import/campus-canteen-realm.json` | Created | Realm, roles, public API client + audience mapper, two seed users |
+| `docker-compose.yaml` | Modified | Added `--import-realm` and read-only realm import bind mount |
+| `HOWTORUN.md` | Modified | Documented imported realm, client flows, seed creds, token-fetch curl |
+| `REVIEW.md` | Modified | Appended Task 2 review session (0 High, 1 Medium, 2 Low) |
+
+- **Verification:** `docker compose config` renders clean (exit 0). `docker compose down -v` then `up -d` on a fresh volume; Keycloak logs show `Realm 'campus-canteen' imported` and `Import finished successfully`. Password-grant tokens fetched for both users via the token endpoint and base64-decoded: `student1` → `realm_access.roles ['student']`; `kitchen1` → `realm_access.roles ['kitchen-staff']`; both with `aud=campus-canteen-api` and `iss=http://localhost:8080/realms/campus-canteen`. `docker compose down` left zero containers running and retained the `keycloak-db-data` volume. No app code / csproj / Dockerfile / Render config touched.
+
+### Prompt Log: 2026-11-25 19:46:59 - Add JWT Bearer Authentication Plumbing (Keycloak)
+
+- **User Prompt:**
+  > Task 3: Add JWT bearer authentication to the API, validating tokens issued by the Keycloak realm. Do NOT enforce auth on any endpoint yet (no RequireAuthorization, no policies). Only set up authentication plumbing so a valid Keycloak token populates HttpContext.User and everything otherwise behaves exactly as before. Add the JwtBearer package, a Keycloak config section (Authority/Audience/RequireHttpsMetadata), a small AddKeycloakAuthentication extension method, and UseAuthentication/UseAuthorization in the correct pipeline position. Then run the code-review loop (build, review changed files, append to REVIEW.md, log to PROMPTS.md, fix, rebuild) and run the test suite separating the known forecasting MKL failures from everything else.
+
+- **Summary:** Added JWT bearer authentication plumbing for the Keycloak `campus-canteen` realm via a new `AddKeycloakAuthentication` extension and `KeycloakOptions`, wired into `Program.cs` with `UseAuthentication`/`UseAuthorization` before endpoint execution. No endpoint enforces authorization; v1 and v2 routes remain fully anonymous and behavior-identical.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `dotnet-campus-canteen.csproj` | Modified | Added `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.14 package reference |
+| `Infrastructure/Authentication/KeycloakOptions.cs` | Created | Options class binding `Keycloak` section (Authority, Audience, RequireHttpsMetadata) |
+| `Infrastructure/Authentication/AuthenticationExtensions.cs` | Created | `AddKeycloakAuthentication` registering JwtBearer with issuer/audience/lifetime validation |
+| `Program.cs` | Modified | Called `AddKeycloakAuthentication`; added `UseAuthentication`/`UseAuthorization` before `MapEndpoints` |
+| `appsettings.Development.json` | Modified | Added local `Keycloak` section (localhost authority, RequireHttpsMetadata false) |
+| `appsettings.json` | Modified | Added base `Keycloak` section with safe prod defaults (empty authority, RequireHttpsMetadata true) |
+| `REVIEW.md` | Modified | Appended Task 3 review session (0 High, 0 Medium, 2 Low) |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Non-forecasting integration tests 175/175 passed; non-forecasting unit tests 147/147 passed. The only failures are the known Apple-Silicon ML.NET `MklImports`/`FftUtils` forecasting limitation (7 integration + 21 unit, all in Forecasting classes), plus one flaky `ConcurrentOrderTests` under parallel load that passes in isolation — none related to the auth change. Integration-test stack trace confirms `AuthenticationMiddleware` → `AuthorizationMiddleware` are in the pipeline and anonymous requests still succeed. No `RequireAuthorization`/policies added; Dockerfile/Render/compose/realm JSON untouched.
+
+### Prompt Log: 2026-11-25 20:03:28 - Task 4: Keycloak role mapping + authorization policies
+
+- **User Prompt:**
+  > Task 4: Make Keycloak realm roles usable by ASP.NET authorization and define authorization policies (`KitchenStaff`, `StudentOnly`, `Authenticated`) WITHOUT applying them to any endpoint. Implement role-claim mapping from `realm_access.roles` to `ClaimTypes.Role` (duplicate-guarded), centralize policy-name constants, add unit tests, run the code-review loop, and confirm endpoints stay anonymous.
+
+- **Summary:** Added a `KeycloakRolesClaimsTransformation` (`IClaimsTransformation`) that flattens the nested Keycloak `realm_access.roles` JSON claim into `ClaimTypes.Role` claims with duplicate guarding, defined named authorization policies via the existing `AddKeycloakAuthentication` registration, centralized the policy names and realm-role strings as constants, and added self-contained unit tests covering the mapping and policy evaluation. No policy is applied to any endpoint and no global fallback is set, so all v1/v2 routes remain anonymous.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/Authentication/KeycloakRolesClaimsTransformation.cs` | Created | Parses `realm_access` JSON, adds `ClaimTypes.Role` per role, guards duplicates |
+| `Infrastructure/Authentication/AuthorizationPolicies.cs` | Created | Policy-name constants (`KitchenStaff`/`StudentOnly`/`Authenticated`) and realm-role strings |
+| `Infrastructure/Authentication/AuthenticationExtensions.cs` | Modified | Registered claims transformation and named policies; no `FallbackPolicy` set |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/Authentication/KeycloakRolesClaimsTransformationTests.cs` | Created | 7 tests for role mapping + policy evaluation via `IAuthorizationService` |
+| `REVIEW.md` | Modified | Appended Task 4 review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). The 7 new auth unit tests pass. Full unit suite: 235 passed / 21 failed — all 21 failures are the known Apple-Silicon ML.NET `FftUtils` limitation in `Infrastructure.Forecasting`. Integration suite: 182 passed / 7 failed — all 7 are the same Forecasting limitation (one `ConcurrentOrderTests` flickered under parallel load but passes in isolation). No new failures. Runtime probe confirmed anonymous GETs to `/api/v1/kitchen/menuitem`, `/api/v2/kitchen/menuitem`, and `/api/v1/orders` all return 200 (not 401); no app process left running. Dockerfile/Render/compose/realm JSON untouched.
+
+### Prompt Log: 2026-02-14 00:00:00 - Task 5: Enforce auth on all v2 endpoints (v1 untouched)
+
+- **User Prompt:**
+  > Task 5: enforce authorization on ALL v2 endpoints with role policies while leaving v1 byte-for-byte anonymous. Every /api/v2/... route requires a valid token (401 without). Kitchen order-status + write routes require KitchenStaff (student 403, kitchen 2xx); student routes require StudentOnly; read-only menu/daily browse routes require only Authenticated even inside the kitchen group (student browsing kitchen menu -> 200). Add a Testing-env-only test auth handler so integration tests can act as a role without live Keycloak, update the test base/factory with role clients, add new v2 enforcement integration tests, keep existing v1 tests green, then run the code-review loop (build, review, append REVIEW.md, log PROMPTS.md, fix, rerun) and verify with known forecasting MKL failures separated.
+
+- **Summary:** Applied authorization to the v2 route groups only by branching the shared prefix loops on an `isV2` flag so `RequireAuthorization` is attached exclusively to the v2 `MapGroup` sub-groups (never inside the shared `*Endpoint.Map` methods), keeping v1 fully anonymous. Kitchen orders/stocks/forecast and menu/daily WRITE routes get `KitchenStaff`; read-only menu/daily BROWSE routes get `Authenticated` via sibling browse sub-groups; student account/order routes get `StudentOnly` and student browse routes get `Authenticated`. Added a Testing-env-only `TestAuthHandler` wired through the factory's `ConfigureTestServices`, role-scoped client helpers, and 10 new v2 enforcement integration tests.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Students/StudentEndpoints.cs` | Modified | Branch prefix loop on `isV2`; apply `StudentOnly` to account/order groups and `Authenticated` to menu/daily browse |
+| `Features/Kitchen/KitchenEndpoints.cs` | Modified | Branch on `isV2`; `KitchenStaff` on orders/stocks/forecast/writes, split browse sub-groups to `Authenticated` |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/TestAuthHandler.cs` | Created | Testing-only auth handler reading `X-Test-Role`; builds `ClaimTypes.Role` principal, no header => 401 |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/CanteenWebApplicationFactory.cs` | Modified | Register test scheme via `ConfigureTestServices`; add `CreateStudentClient`/`CreateKitchenClient` using `KeycloakRealmRoles` constants |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/IntegrationTestBase.cs` | Modified | Add lazy `StudentClient`/`KitchenClient` helpers and dispose them |
+| `dotnet-campus-canteen.IntegrationTests/Features/Authorization/V2AuthorizationTests.cs` | Created | 10 tests: 401 no-token, 403 student on kitchen order/write, 2xx kitchen, 2xx student order, 200 student browse, v1 anonymous sanity |
+| `REVIEW.md` | Modified | Appended Task 5 review session (0 High, 0 Medium, 1 Low, fixed) |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). New suite: 10/10 v2 enforcement tests pass. Full integration suite: 192 passed; the only failures are the known Apple-Silicon ML.NET `FftUtils`/MKL forecasting limitation (7 `Forecasting` tests) plus one `ConcurrentOrderTests` flicker under parallel load that was re-run and PASSES in isolation. Unit suite (`UnitTests`): 235 passed / 21 failed — all 21 are the same Forecasting MKL limitation; `tests/` project 4/4 pass. v1-anonymous sanity: `GET /api/v1/student` returns 200 without a token. v2-enforced sanity: `GET /api/v2/student` and `GET /api/v2/kitchen/orders` return 401 without a token; `GET /api/v2/kitchen/menuitem` returns 200 for a student (Authenticated browse exception) and 401 anonymously. Production `Program.cs`/`AuthenticationExtensions` untouched (test scheme is Testing-env only). Dockerfile/Render/compose/realm JSON untouched; no containers left running.
+
+
+### Prompt Log: 2026-11-25 20:46:00 - Task 6: Swagger OAuth2 login + auth docs
+
+- **User Prompt:**
+  > Task 6 (final): Make Swagger UI able to authenticate against Keycloak (an "Authorize" button) so a developer can log in as a seed user and call the protected v2 endpoints from the browser, and fully document the local auth flow. Part A — add an OAuth2 AuthorizationCode (PKCE) security definition + security requirement to AddSwaggerGen pointing at the Keycloak realm auth/token endpoints, and configure UseSwaggerUI (OAuthClientId campus-canteen-api, OAuthUsePkce, app name, no secret). Drive URLs/clientId from the Keycloak config where reasonable; Swagger-only, do not change endpoint authorization or the auth handler. Part B — document running Keycloak locally, the --import-realm re-import gotcha (down -v), the v2 auth model, two ways to get a token (Swagger Authorize + curl password grant), a frontend bearer-header note, and the redirect-port caveat. Then run the code-review loop (build, review, append REVIEW.md, log PROMPTS.md, fix), verify swagger.json advertises the scheme + /swagger loads, and run the test suites separating the known arm64 ML.NET forecasting failures.
+
+- **Summary:** Added a Keycloak OAuth2 (Authorization Code + PKCE) security definition and a global security requirement to `AddSwaggerGen`, with auth/token URLs derived from `KeycloakOptions.Authority` and the whole block guarded so environments without a configured authority emit no OAuth scheme; configured `UseSwaggerUI` with the public client id, PKCE, app name, and scopes (no secret). Documented the full local auth model and flow in README.md (new "Authentication" section) and HOWTORUN.md (re-import gotcha, Swagger "Authorize" steps, two token-fetch methods, frontend bearer note, redirect-port caveat). Endpoint authorization and the JWT auth handler were left untouched.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Program.cs` | Modified | Added OAuth2 AuthorizationCode(PKCE) security definition + requirement in AddSwaggerGen (URLs from Authority), configured UseSwaggerUI with client id, PKCE, scopes, no secret |
+| `README.md` | Modified | Added "Authentication" section: identity provider, v2 role/policy table, two login methods, frontend bearer-header guidance |
+| `HOWTORUN.md` | Modified | Added realm re-import gotcha (down -v), Swagger "Authorize" login steps, two token-fetch methods, seed users, redirect-port caveat |
+| `REVIEW.md` | Modified | Appended Task 6 code-review session (0 High, 0 Medium, 1 Low) with full checklist outcome |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Ran the app in Development on `http://localhost:5119`: `swagger.json` `components.securitySchemes.keycloak` is `oauth2`/`authorizationCode` with the realm auth+token URLs and `openid`/`profile` scopes, and top-level `security` serializes as `[{"keycloak":["openid","profile"]}]`; `/swagger/index.html` and `/swagger/oauth2-redirect.html` both return HTTP 200; app stopped afterward (no containers/apps left running). Tests: integration 192 passed / 7 failed (all 7 the known arm64 ML.NET `FftUtils`/MKL Forecasting limitation; no `ConcurrentOrderTests` flake observed); unit 235 passed / 21 failed (all 21 the same Forecasting MKL limitation — `SsaDemandForecasterTests`/`MenuItemDemandForecasterTests`). No new non-forecasting failures. Endpoint authorization, auth handler, realm JSON, Dockerfile/Render/compose untouched.

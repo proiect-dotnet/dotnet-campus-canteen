@@ -14,6 +14,20 @@ public abstract class IntegrationTestBase : IAsyncLifetime
     protected CanteenWebApplicationFactory Factory { get; private set; } = null!;
     protected HttpClient Client { get; private set; } = null!;
 
+    /// <summary>
+    /// A client that authenticates as a Keycloak "student" (X-Test-Role: student).
+    /// Lazily created so tests that never need auth do not pay for it.
+    /// </summary>
+    protected HttpClient StudentClient => _studentClient ??= Factory.CreateStudentClient();
+
+    /// <summary>
+    /// A client that authenticates as a Keycloak "kitchen-staff" (X-Test-Role: kitchen-staff).
+    /// </summary>
+    protected HttpClient KitchenClient => _kitchenClient ??= Factory.CreateKitchenClient();
+
+    private HttpClient? _studentClient;
+    private HttpClient? _kitchenClient;
+
     public async Task InitializeAsync()
     {
         Factory = new CanteenWebApplicationFactory();
@@ -28,6 +42,8 @@ public abstract class IntegrationTestBase : IAsyncLifetime
     public async Task DisposeAsync()
     {
         Client.Dispose();
+        _studentClient?.Dispose();
+        _kitchenClient?.Dispose();
         await Factory.DisposeAsync();
     }
 

@@ -442,3 +442,437 @@
   ```
 
 
+
+---
+
+## Code Review: 2026-11-25 18:51:22 - Task 0 v2 API wiring
+
+- **Scope:** `Features/Students/StudentEndpoints.cs`, `Features/Kitchen/KitchenEndpoints.cs`, `Features/EndpointExtensions.cs`
+- **Total Issues Found:** 2 (0 High, 1 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-magic-string-gate-for-v2-forecast) | `Features/Kitchen/KitchenEndpoints.cs:83` | Medium | Code Style & Logging | Magic-string gate couples forecast to prefix text | Extract shared prefix constant |
+| [Issue 2](#issue-2-duplicated-version-prefix-literals) | `Features/Students/StudentEndpoints.cs:33` | Low | Code Style & Logging | Version prefixes duplicated as inline literals | Centralize route-prefix constants |
+
+### Detailed Findings
+
+#### Issue 1: Magic-String Gate for v2 Forecast
+<a id="issue-1-magic-string-gate-for-v2-forecast"></a>
+- **File:Line:** `Features/Kitchen/KitchenEndpoints.cs:83`
+- **Severity:** Medium
+- **Category:** Code Style & Logging
+- **Short Problem:** Forecast branch gated on a repeated string literal
+- **Short Fix:** Extract the v2 kitchen prefix into a named constant
+- **Context & Impact:** The forecast sub-group is wired only when `prefix == "/api/v2/kitchen"`, but that literal also appears in the loop's prefix array. The two literals must stay byte-identical; editing the array entry without updating the guard silently drops `/api/v2/kitchen/forecast/*` with no compile error. A single named constant removes the drift risk.
+- **Current Code:**
+  ```csharp
+  foreach (var prefix in new[] { "/kitchen", "/api/v1/kitchen", "/api/v2/kitchen" })
+  {
+    // ...
+    if (prefix == "/api/v2/kitchen")
+    {
+      var forecastGroup = root.MapGroup("/forecast");
+      GetOrderForecastEndpoint.Map(forecastGroup);
+      GetMenuItemForecastEndpoint.Map(forecastGroup);
+      GetStockNeedsEndpoint.Map(forecastGroup);
+    }
+  }
+  ```
+- **Proposed Fix:**
+  ```csharp
+  const string V2KitchenPrefix = "/api/v2/kitchen";
+  foreach (var prefix in new[] { "/kitchen", "/api/v1/kitchen", V2KitchenPrefix })
+  {
+    // ...
+    if (prefix == V2KitchenPrefix)
+    {
+      var forecastGroup = root.MapGroup("/forecast");
+      GetOrderForecastEndpoint.Map(forecastGroup);
+      GetMenuItemForecastEndpoint.Map(forecastGroup);
+      GetStockNeedsEndpoint.Map(forecastGroup);
+    }
+  }
+  ```
+
+#### Issue 2: Duplicated Version Prefix Literals
+<a id="issue-2-duplicated-version-prefix-literals"></a>
+- **File:Line:** `Features/Students/StudentEndpoints.cs:33`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** `/api/v2/...` prefixes repeated as inline literals across feature files
+- **Short Fix:** Note the convention; defer centralization to the auth task that formalizes v2
+- **Context & Impact:** Both `StudentEndpoints` and `KitchenEndpoints` embed their version prefixes as inline string arrays. This is consistent with the existing v1 pattern, so it is intentional and low-risk for now, but it spreads the `/api/v2` contract across files. A future shared `ApiRoutes` constants holder would keep versions in one place. Deferred because Task 0 must keep v1 byte-for-byte identical and avoid broad refactors (YAGNI).
+- **Current Code:**
+  ```csharp
+  foreach (var prefix in new[] { "/student", "/api/v1/student", "/api/v2/student" })
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // Future (out of scope for Task 0): centralize in a shared ApiRoutes class
+  // foreach (var prefix in ApiRoutes.StudentPrefixes) { ... }
+  ```
+
+---
+
+## Code Review: 2026-11-25 19:23:32 - docker-compose.yaml + HOWTORUN.md (Keycloak local-dev stack)
+
+- **Scope:** `docker-compose.yaml`, `HOWTORUN.md` (Task 1 — local-dev Keycloak + Postgres). No `.cs` code is in scope, so `dotnet build` is not meaningful for these files; the application build is unaffected because no app code, csproj, Dockerfile, or Render config was touched.
+- **Total Issues Found:** 4 (0 High, 2 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-postgres-healthcheck-passes-during-first-boot-restart) | `docker-compose.yaml:33` | Medium | Infrastructure & Config | pg_isready may pass during init restart | Scope healthcheck to local socket (`-h`/`-q`) |
+| [Issue 2](#issue-2-restart-unless-stopped-on-a-throwaway-dev-stack) | `docker-compose.yaml:22` | Medium | Infrastructure & Config | Dev stack auto-resurrects on reboot | Drop `restart` or use `no` |
+| [Issue 3](#issue-3-howtorun-omits-docker-prereq-and-port-conflict) | `HOWTORUN.md:42` | Low | Documentation | No Docker prereq / 8080 conflict note | Add prerequisite + troubleshooting line |
+| [Issue 4](#issue-4-bootstrap-admin-password-visible-in-plain-env) | `docker-compose.yaml:59` | Low | Security & Config | Admin creds in plain env (dev-only) | Keep, but comment the prod expectation |
+
+### Detailed Findings
+
+#### Issue 1: Postgres healthcheck passes during first-boot restart
+<a id="issue-1-postgres-healthcheck-passes-during-first-boot-restart"></a>
+- **File:Line:** `docker-compose.yaml:33`
+- **Severity:** Medium
+- **Category:** Infrastructure & Config
+- **Short Problem:** `pg_isready` may pass during init restart
+- **Short Fix:** Scope the check to the local socket and run it quietly
+- **Context & Impact:** The official `postgres` image starts a temporary server during first-boot initialization (running init scripts), briefly accepting connections, then restarts. A bare `pg_isready -U keycloak -d keycloak` can report ready against that transient server, so `depends_on: service_healthy` could release Keycloak a moment early on a cold volume. Pinning the probe to the local unix socket (`-h localhost`) and quieting it (`-q`) makes the gate match the server Keycloak will actually use. In this run the `start_period: 30s` masked the race, but the probe should still be precise.
+- **Current Code:**
+  ```yaml
+  test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+  ```
+- **Proposed Fix:**
+  ```yaml
+  test: ["CMD-SHELL", "pg_isready -h localhost -U keycloak -d keycloak -q"]
+  ```
+
+#### Issue 2: `restart: unless-stopped` on a throwaway dev stack
+<a id="issue-2-restart-unless-stopped-on-a-throwaway-dev-stack"></a>
+- **File:Line:** `docker-compose.yaml:22`
+- **Severity:** Medium
+- **Category:** Infrastructure & Config
+- **Short Problem:** Dev stack auto-resurrects on machine reboot
+- **Short Fix:** Remove `restart` (default `no`) for a local-only stack
+- **Context & Impact:** `restart: unless-stopped` tells Docker to bring these containers back automatically on daemon/Docker Desktop start. For a stack whose banner declares it is local-dev-only and throwaway, that is surprising: Keycloak and a Postgres server would silently reclaim port 8080 and run in the background after every reboot until explicitly `docker compose down`-ed. Omitting the policy (default `no`) keeps the stack strictly opt-in via `docker compose up`.
+- **Current Code:**
+  ```yaml
+  keycloak-db:
+    image: postgres:16
+    container_name: keycloak-db
+    restart: unless-stopped
+  ```
+- **Proposed Fix:**
+  ```yaml
+  keycloak-db:
+    image: postgres:16
+    container_name: keycloak-db
+    # No restart policy: this is a throwaway local stack, start it on demand.
+  ```
+
+#### Issue 3: HOWTORUN omits Docker prereq and port conflict
+<a id="issue-3-howtorun-omits-docker-prereq-and-port-conflict"></a>
+- **File:Line:** `HOWTORUN.md:42`
+- **Severity:** Low
+- **Category:** Documentation
+- **Short Problem:** No Docker prerequisite / 8080 conflict note
+- **Short Fix:** Add a one-line prerequisite + troubleshooting note
+- **Context & Impact:** The new section assumes a running Docker daemon and a free port 8080. A reader whose Docker Desktop is stopped, or who already runs something on 8080, gets a cryptic failure. A single prerequisite/troubleshooting line removes the most common friction.
+- **Current Code:**
+  ```markdown
+  1. Start Keycloak + its Postgres database:
+     ```bash
+     docker compose up -d
+     ```
+  ```
+- **Proposed Fix:**
+  ```markdown
+  > Prerequisite: Docker Desktop (or a Docker daemon) must be running, and port 8080 must be free.
+
+  1. Start Keycloak + its Postgres database:
+     ```bash
+     docker compose up -d
+     ```
+  ```
+
+#### Issue 4: Bootstrap admin password visible in plain env (dev-only)
+<a id="issue-4-bootstrap-admin-password-visible-in-plain-env"></a>
+- **File:Line:** `docker-compose.yaml:59`
+- **Severity:** Low
+- **Category:** Security & Config
+- **Short Problem:** Admin creds in plain env (acceptable for dev)
+- **Short Fix:** Keep as-is; the banner already scopes this to local dev
+- **Context & Impact:** `KC_BOOTSTRAP_ADMIN_PASSWORD: admin` sits in plain text and is printed in container logs. This is acceptable and intended for a local-dev throwaway stack, and the file banner already says never to reuse these values. No change required beyond the existing warning — recorded for completeness and to document that production must source these from a secret store, not this file.
+- **Current Code:**
+  ```yaml
+  KC_BOOTSTRAP_ADMIN_USERNAME: admin
+  KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+  ```
+- **Proposed Fix:**
+  ```yaml
+  # Dev-only; production MUST source these from a secret store, never this file.
+  KC_BOOTSTRAP_ADMIN_USERNAME: admin
+  KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+  ```
+
+
+---
+
+## Code Review: 2026-11-25 19:39:59 - Keycloak realm import (Task 2)
+
+- **Scope:** `keycloak/import/campus-canteen-realm.json`, `docker-compose.yaml`, `HOWTORUN.md`
+- **Total Issues Found:** 3 (0 High, 1 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-non-standard-comment-key-in-realm-json) | `keycloak/import/campus-canteen-realm.json:4` | Medium | Infrastructure & Config | Non-standard `comment` key in realm | Move note to JSON-safe field / drop it |
+| [Issue 2](#issue-2-redundant-weborigins-wildcard-plus-plus) | `keycloak/import/campus-canteen-realm.json:48` | Low | Security & Config | `webOrigins` mixes `*` wildcard and `+` | Keep `+` plus explicit localhost only |
+| [Issue 3](#issue-3-dev-only-plaintext-passwords-in-realm-json) | `keycloak/import/campus-canteen-realm.json:72` | Low | Security & Config | Seed passwords in plaintext (acceptable dev) | Keep; banner scopes to local dev |
+
+### Detailed Findings
+
+#### Issue 1: Non-standard comment key in realm JSON
+<a id="issue-1-non-standard-comment-key-in-realm-json"></a>
+- **File:Line:** `keycloak/import/campus-canteen-realm.json:4`
+- **Severity:** Medium
+- **Category:** Infrastructure & Config
+- **Short Problem:** Non-standard `comment` key in realm
+- **Short Fix:** Drop the key; keep the note in the file header instead
+- **Context & Impact:** The Keycloak `RealmRepresentation` has no top-level `comment` property. Keycloak's importer tolerates unknown fields today (JSON ignores unknown properties), but relying on that is fragile across versions and can emit warnings. Keeping the import a strict, valid realm representation avoids surprises. The local-dev warning is still conveyed via the README and compose banner.
+- **Current Code:**
+  ```json
+  "enabled": true,
+  "comment": "LOCAL DEVELOPMENT ONLY. Imported on Keycloak startup via --import-realm. ...",
+  "sslRequired": "none",
+  ```
+- **Proposed Fix:**
+  ```json
+  "enabled": true,
+  "sslRequired": "none",
+  ```
+
+#### Issue 2: Redundant webOrigins wildcard plus "+"
+<a id="issue-2-redundant-weborigins-wildcard-plus-plus"></a>
+- **File:Line:** `keycloak/import/campus-canteen-realm.json:48`
+- **Severity:** Low
+- **Category:** Security & Config
+- **Short Problem:** `webOrigins` mixes `*`-wildcard and `+`
+- **Short Fix:** Keep `+` (derive from redirect URIs) plus explicit localhost
+- **Context & Impact:** `webOrigins` listed `http://localhost:*`, `http://127.0.0.1:*` and `+`. The `+` token already tells Keycloak to allow CORS origins derived from the client's valid redirect URIs, so pairing it with explicit `*`-port wildcards is noisy and mildly over-permissive. For a local-dev Swagger client, keeping `+` alongside the two explicit localhost origins is clearer. Still local-dev only.
+- **Current Code:**
+  ```json
+  "webOrigins": [
+    "http://localhost:*",
+    "http://127.0.0.1:*",
+    "+"
+  ],
+  ```
+- **Proposed Fix:**
+  ```json
+  "webOrigins": [
+    "http://localhost:8080",
+    "http://localhost:10000",
+    "+"
+  ],
+  ```
+
+#### Issue 3: Dev-only plaintext passwords in realm JSON
+<a id="issue-3-dev-only-plaintext-passwords-in-realm-json"></a>
+- **File:Line:** `keycloak/import/campus-canteen-realm.json:72`
+- **Severity:** Low
+- **Category:** Security & Config
+- **Short Problem:** Seed passwords stored in plaintext (acceptable for dev)
+- **Short Fix:** Keep as-is; local-dev throwaway identities only
+- **Context & Impact:** The seed users carry non-temporary plaintext passwords (`student1` / `kitchen1`). This is intentional and required so the users can log in immediately for local testing; the realm file header, compose banner, and HOWTORUN all scope this to local dev only. No production path consumes this file. Recorded for completeness — production must provision users/secrets out-of-band, never from a committed import.
+- **Current Code:**
+  ```json
+  "credentials": [
+    { "type": "password", "value": "student1", "temporary": false }
+  ],
+  ```
+- **Proposed Fix:**
+  ```json
+  "credentials": [
+    { "type": "password", "value": "student1", "temporary": false }
+  ]
+  ```
+
+---
+
+## Code Review: 2026-11-25 19:46:59 - Task 3: JWT Bearer Authentication Plumbing
+
+- **Scope:** `Program.cs`, `Infrastructure/Authentication/AuthenticationExtensions.cs`, `Infrastructure/Authentication/KeycloakOptions.cs`, `dotnet-campus-canteen.csproj`, `appsettings.json`, `appsettings.Development.json`
+- **Total Issues Found:** 2 (0 High, 0 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-middleware-after-mapget) | `Program.cs:42` | Low | Architecture & CQRS | Auth middleware after a mapped route | Acceptable; order is still valid |
+| [Issue 2](#issue-2-empty-prod-authority) | `appsettings.json:14` | Low | Validation & Invariants | Empty Authority in base config | Document per-env override requirement |
+
+### Detailed Findings
+
+#### Issue 1: Authentication Middleware Placement After MapGet
+<a id="issue-1-middleware-after-mapget"></a>
+- **File:Line:** `Program.cs:42`
+- **Severity:** Low
+- **Category:** Architecture & CQRS
+- **Short Problem:** `UseAuthentication`/`UseAuthorization` registered after `app.MapGet("/")`
+- **Short Fix:** Leave as-is; middleware order is independent of endpoint mapping order
+- **Context & Impact:** In ASP.NET Core minimal APIs, `MapGet`/`MapEndpoints` register endpoints into the routing system; the actual terminal middleware runs last regardless of where `Map*` appears in source. `UseAuthentication()` and `UseAuthorization()` are placed before `MapEndpoints()` and in the correct relative order (authentication before authorization), so `HttpContext.User` is populated before endpoint execution. No behavior change for anonymous callers since nothing calls `RequireAuthorization()`. Verified by the integration-test stack trace showing `AuthenticationMiddleware` → `AuthorizationMiddleware` wrapping endpoint execution.
+- **Current Code:**
+  ```csharp
+  app.MapGet("/", () => Results.Redirect("/swagger"));
+
+  app.UseAuthentication();
+  app.UseAuthorization();
+
+  app.MapEndpoints();
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change required. Order is correct: authentication before authorization,
+  // both before endpoint execution. MapGet registration position is irrelevant.
+  ```
+
+#### Issue 2: Empty Authority in Base appsettings.json
+<a id="issue-2-empty-prod-authority"></a>
+- **File:Line:** `appsettings.json:14`
+- **Severity:** Low
+- **Category:** Validation & Invariants
+- **Short Problem:** `Keycloak:Authority` is empty in the base (production) config
+- **Short Fix:** Keep empty with `RequireHttpsMetadata: true`; expect per-environment override
+- **Context & Impact:** The base config intentionally ships an empty `Authority` and `RequireHttpsMetadata: true`, deferring the real production authority to environment variables / per-env config. Because Task 3 enforces no authorization, an empty authority does not break anonymous requests: the JWT handler only contacts the authority when a bearer token is actually presented and validated. Development config is complete for local Keycloak runs. A future task that enforces auth should supply the production authority via environment config.
+- **Current Code:**
+  ```json
+  "Keycloak": {
+    "Authority": "",
+    "Audience": "campus-canteen-api",
+    "_comment_RequireHttpsMetadata": "Must remain true in production; local development overrides this in appsettings.Development.json.",
+    "RequireHttpsMetadata": true
+  }
+  ```
+- **Proposed Fix:**
+  ```json
+  // No change for Task 3. Provide Keycloak:Authority via production environment
+  // configuration (e.g. Keycloak__Authority) before enabling enforcement.
+  ```
+
+---
+
+## Code Review: 2026-11-25 20:03:28 - Task 4 (Keycloak role mapping + authorization policies)
+
+- **Scope:** `Infrastructure/Authentication/` (new claims transformation, policy constants, DI wiring) + new unit tests in `dotnet-campus-canteen.UnitTests/Infrastructure/Authentication/`
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+No defects found. The following checks were performed and passed:
+
+- **realm_access JSON parsing** (`KeycloakRolesClaimsTransformation.cs`): the claim arrives as a JSON string; parsing uses `JsonDocument`, clones the root element before disposal, validates `ValueKind` for object/array/string, and swallows `JsonException` so a malformed claim yields no roles rather than breaking authentication.
+- **Duplicate-claim guarding**: `identity.HasClaim(ClaimTypes.Role, role)` is checked before every `AddClaim`, so repeated `IClaimsTransformation` invocations (which happen per request) never produce duplicate role claims. Covered by a dedicated guard test.
+- **No global enforcement**: `AddAuthorization(ConfigureAuthorizationPolicies)` sets only named policies (`KitchenStaff`, `StudentOnly`, `Authenticated`); no `FallbackPolicy` or `DefaultPolicy` override is set, and no endpoint calls `RequireAuthorization`. Confirmed at runtime: anonymous GETs to `/api/v1/kitchen/menuitem`, `/api/v2/kitchen/menuitem`, and `/api/v1/orders` all returned 200.
+- **Policy correctness**: role policies combine `RequireAuthenticatedUser()` with `RequireRole(...)` using the exact Keycloak role strings (`student`, `kitchen-staff`). Cross-checked by tests asserting a kitchen-staff principal satisfies `KitchenStaff` but not `StudentOnly`, and vice versa, and a no-role principal satisfies neither.
+- **Lifetime**: `IClaimsTransformation` is registered as a singleton; this is safe because the transformation is stateless (it only reads the incoming principal and mutates that principal's identity), holding no cross-request state.
+- **Test quality/conventions**: xUnit + FluentAssertions 7.x, Given_When_Then naming, Arrange-Act-Assert, hand-constructed `ClaimsPrincipal`, no live Keycloak/HTTP. Policies are evaluated against a real `IAuthorizationService` built from a `ServiceCollection` that reuses the production `ConfigureAuthorizationPolicies`, so the tests exercise the exact shipped policy definitions.
+
+---
+
+## Code Review: 2026-02-14 00:00:00 - Task 5 v2 Authorization Enforcement
+
+- **Scope:** `Features/Students/StudentEndpoints.cs`, `Features/Kitchen/KitchenEndpoints.cs`, `dotnet-campus-canteen.IntegrationTests/Infrastructure/*`, `dotnet-campus-canteen.IntegrationTests/Features/Authorization/V2AuthorizationTests.cs`
+- **Total Issues Found:** 1 (0 High, 0 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-hardcoded-role-strings-in-test-factory) | `dotnet-campus-canteen.IntegrationTests/Infrastructure/CanteenWebApplicationFactory.cs:80` | Low | Code Style & Logging | Hardcoded role strings vs constants | Use `KeycloakRealmRoles` constants |
+
+### Detailed Findings
+
+#### Issue 1: Hardcoded Role Strings in Test Factory
+<a id="issue-1-hardcoded-role-strings-in-test-factory"></a>
+- **File:Line:** `dotnet-campus-canteen.IntegrationTests/Infrastructure/CanteenWebApplicationFactory.cs:80`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Role client factories used magic strings `"student"` / `"kitchen-staff"`.
+- **Short Fix:** Reference `KeycloakRealmRoles.Student` / `KeycloakRealmRoles.KitchenStaff`.
+- **Context & Impact:** The role client helpers duplicated the realm-role string values that already exist as `KeycloakRealmRoles` constants in the production assembly (referenced by the test project). Duplicating them risks drift if a role name ever changes. No functional impact.
+- **Current Code:**
+  ```csharp
+  public HttpClient CreateStudentClient() => CreateClientForRole("student");
+  public HttpClient CreateKitchenClient() => CreateClientForRole("kitchen-staff");
+  ```
+- **Proposed Fix:**
+  ```csharp
+  public HttpClient CreateStudentClient() => CreateClientForRole(KeycloakRealmRoles.Student);
+  public HttpClient CreateKitchenClient() => CreateClientForRole(KeycloakRealmRoles.KitchenStaff);
+  ```
+- **Status:** FIXED and re-verified (build 0/0, 10/10 enforcement tests pass).
+
+### Review notes (no issues)
+
+- **No policy inside shared `*Endpoint.Map` methods.** `RequireAuthorization` is applied only on the v2 `MapGroup` sub-groups in the two endpoint files, guarded by `isV2`. The shared `Map` methods are untouched, so v1 iterations stay anonymous.
+- **No v1 leakage.** Both endpoint files loop `{ "/<legacy>", "/api/v1/<area>", "/api/v2/<area>" }`; only the `isV2` branch calls `RequireAuthorization`. A representative v1 route (`GET /api/v1/student`) returns 200 without a token (asserted by a test).
+- **Read-only browse exception.** Kitchen menu/daily sub-groups are split into a write group (`KitchenStaff`) and a sibling browse group (`Authenticated`) under the same path; GET browse routes never collide with POST/PUT/DELETE writes. A student token hitting `GET /api/v2/kitchen/menuitem` returns 200.
+- **Test auth handler is Testing-only and does not weaken prod.** `TestAuthHandler` is registered via `ConfigureTestServices` in the test `WebApplicationFactory`, which only runs in the integration-test host. `Program.cs` and `AuthenticationExtensions` are unchanged; production/dev keep the real Keycloak JWT bearer. The authorization policies themselves are left intact, so the real `KitchenStaff`/`StudentOnly`/`Authenticated` policies evaluate against the identity the handler builds.
+- **401 vs 403 correctness.** No header / `anonymous` => `AuthenticateResult.NoResult()` (no identity) => 401 on any protected route; a role header builds an authenticated principal so role mismatch yields 403.
+
+
+---
+
+## Code Review: 2026-11-25 20:44:00 - Task 6 (Swagger OAuth2 + docs)
+
+- **Scope:** `Program.cs` (Swagger OAuth2/OIDC wiring + `UseSwaggerUI`), `README.md`, `HOWTORUN.md`
+- **Total Issues Found:** 1 (0 High, 0 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-swagger-client-id-hardcoded) | `Program.cs:17` | Low | Code Style & Logging | Swagger OAuth client id hardcoded as const | Acceptable — documented; audience-derived or dedicated key optional |
+
+### Detailed Findings
+
+#### Issue 1: Swagger Client Id Hardcoded
+<a id="issue-1-swagger-client-id-hardcoded"></a>
+- **File:Line:** `Program.cs:17`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Swagger OAuth client id is a hardcoded `const`
+- **Short Fix:** Acceptable as-is; optionally reuse `KeycloakOptions.Audience`
+- **Context & Impact:** The Swagger login client id is declared as `const string swaggerOAuthClientId = "campus-canteen-api"`. The realm's authorization/token URLs ARE config-driven (derived from `KeycloakOptions.Authority`), but the client id is a literal. For this realm the public client id equals the token audience (`KeycloakOptions.Audience`), so it could be sourced from config. It is left as an explicit const on purpose: the Swagger login client is conceptually a separate concern from the token-validation audience (they only coincide here), and hardcoding keeps the intent obvious and avoids coupling the UI login client to the audience validation setting. No runtime or security impact — the client is public (no secret) and the value is correct. Verified against `keycloak/import/campus-canteen-realm.json` (`clientId: campus-canteen-api`).
+- **Current Code:**
+  ```csharp
+  const string swaggerOAuthClientId = "campus-canteen-api";
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // Optional, only if UI-login client and token audience should always track together:
+  var swaggerOAuthClientId = string.IsNullOrWhiteSpace(keycloakOptions.Audience)
+    ? "campus-canteen-api"
+    : keycloakOptions.Audience;
+  ```
+
+### Review checklist outcome (Task 6 scope)
+
+- **Security definition correctness.** `AddSecurityDefinition("keycloak", ...)` with `Type = OAuth2`, `AuthorizationCode` flow, `AuthorizationUrl`/`TokenUrl` derived from `KeycloakOptions.Authority` (`.../protocol/openid-connect/auth` and `.../token`), plus `openid`/`profile` scopes. Verified the generated `swagger.json` contains these exact URLs under `components.securitySchemes.keycloak`.
+- **Security requirement wired.** `AddSecurityRequirement(document => new OpenApiSecurityRequirement { { new OpenApiSecuritySchemeReference("keycloak", document, null), [...] } })`. The `document` host argument is required in Microsoft.OpenApi v2 for the reference to serialize — without it the requirement serialized as `[{}]` (known OpenAPI.NET #2801). Verified final `swagger.json` top-level `security` = `[{"keycloak":["openid","profile"]}]`.
+- **PKCE + public client (no secret) in UI.** `UseSwaggerUI` sets `OAuthClientId("campus-canteen-api")`, `OAuthAppName(...)`, `OAuthUsePkce()`, `OAuthScopes("openid","profile")`. No `OAuthClientSecret` is set (public client).
+- **No change to endpoint authorization or the auth handler.** `AuthenticationExtensions.cs`, `KeycloakOptions.cs`, `StudentEndpoints.cs`, `KitchenEndpoints.cs` are untouched. Only `Program.cs` Swagger wiring and docs changed. The auth middleware order (`UseAuthentication` → `UseAuthorization`) is unchanged.
+- **URLs derived/configured sanely.** URLs come from `KeycloakOptions.Authority` (config-driven). The whole OAuth block is guarded by `if (string.IsNullOrWhiteSpace(keycloakOptions.Authority)) return;`, so environments with no Keycloak authority (e.g. prod `appsettings.json` default empty Authority) emit no OAuth scheme and the doc is unchanged there — matching the existing JWT setup that also keys off the same section.
+- **Docs accuracy.** README "Authentication" table and HOWTORUN sections match the actual policies read from `StudentEndpoints.cs`/`KitchenEndpoints.cs` (v2 student→`student`, v2 student browse→authenticated, v2 kitchen writes/orders/stocks/forecast→`kitchen-staff`, v2 kitchen browse→authenticated, v1 anonymous). The re-import gotcha (`down -v`), the two token-fetch methods, the frontend bearer-header note, and the local redirect-URI note are all present.
+- **Redirect-URI port caveat.** The realm client allows wildcard `http://localhost:*`, so `http://localhost:5119/swagger/oauth2-redirect.html` (dev port) is covered without any realm edit. Documented in HOWTORUN. The realm JSON was NOT edited (out of scope).

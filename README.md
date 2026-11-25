@@ -49,6 +49,54 @@ https://dotnet-campus-canteen.onrender.com
 
 ![Diagram](https://myimgs.org/storage/images/58464/Screenshot2026-10-13220746.png)
 
+## Authentication
+
+Authentication is provided by a local **Keycloak** instance (OpenID Connect) and applies
+to the **`/api/v2/...`** surface only. The full run instructions — starting Keycloak,
+logging in from Swagger, and fetching tokens — live in [`HOWTORUN.md`](HOWTORUN.md); this
+section describes the model.
+
+- **Identity provider:** Keycloak at `http://localhost:8080`, realm `campus-canteen`,
+  imported from `keycloak/import/campus-canteen-realm.json` (`docker compose up -d`).
+- **Public OIDC client:** `campus-canteen-api` (Authorization Code + PKCE for Swagger
+  login, Direct Access Grants for `curl`; no client secret).
+- **Tokens:** `iss = http://localhost:8080/realms/campus-canteen`,
+  `aud = campus-canteen-api`, realm roles in `realm_access.roles`.
+- **Seed users (dev-only):** `student1` / `student1` (role `student`),
+  `kitchen1` / `kitchen1` (role `kitchen-staff`).
+
+### What each route surface requires
+
+| Route surface | Requirement |
+|---|---|
+| `/api/v1/*`, `/student`, `/kitchen` (legacy v1) | **Anonymous** — no token, unchanged. |
+| `/api/v2/student/...` (account + orders) | Valid token **with the `student` role**. |
+| `/api/v2/student/menuitem`, `/api/v2/student/dailymenus` (read-only browse) | **Any authenticated** user (any role). |
+| `/api/v2/kitchen/orders/...` (incl. order-status changes: confirm / ready / picked-up / no-show), `/api/v2/kitchen` menu & daily **writes**, `/stocks`, `/forecast` | Valid token **with the `kitchen-staff` role**. |
+| `/api/v2/kitchen/menuitem`, `/api/v2/kitchen/dailymenus` **read-only browse** (`GET`) | **Any authenticated** user (any role) — a logged-in student can browse but not write. |
+
+Every `/api/v2/...` request without a valid token gets **401**; a valid token lacking the
+required role gets **403**. v1 enforces nothing and is the legacy surface.
+
+### Logging in
+
+Two ways to obtain a token (both detailed in `HOWTORUN.md`):
+
+1. **Swagger "Authorize" button** — the OpenAPI document now advertises the Keycloak
+   OAuth2 scheme, so Swagger UI shows an **Authorize** button and a lock on protected
+   operations. Click it, log in as `student1` or `kitchen1`, and Swagger sends the bearer
+   token automatically. The client id `campus-canteen-api` is prefilled, PKCE is enabled,
+   and no secret is needed.
+2. **`curl` password grant** — scriptable token fetch for the same seed users.
+
+### Note for a frontend / generated client
+
+The OpenAPI document (`/swagger/v1/swagger.json`) now advertises the `keycloak` OAuth2
+security scheme and a security requirement on the operations. A generated client (NSwag,
+`openapi-typescript`, etc.) must obtain a Keycloak token and send
+`Authorization: Bearer <token>` on every `/api/v2/...` request; v1 routes need no header.
+No frontend exists in this repo yet — this is guidance only.
+
 
 ## Running Tests
 
