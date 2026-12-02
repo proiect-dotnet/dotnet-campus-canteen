@@ -3,7 +3,7 @@ import { api } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { STATUS } from "../../api/labels";
 import { OrderStatus, type Order } from "../../api/types";
-import { ErrorState, Loading, Notice } from "../../components/States";
+import { ErrorState, ListSkeleton, Notice } from "../../components/States";
 import { formatTime, friendlyDay, isCompleteDate, localDateOf, today } from "../../lib/dates";
 import { useAsync } from "../../lib/useAsync";
 
@@ -38,6 +38,9 @@ const shortCode = (id: string) => `#${id.slice(-4).toUpperCase()}`;
 export function KitchenBoard() {
   const [date, setDate] = useState(today());
   const [busyId, setBusyId] = useState<string | null>(null);
+  // „Neridicată" e ireversibil și contează la restricția studentului: cere o confirmare.
+  const [noShowId, setNoShowId] = useState<string | null>(null);
+  const [confirmExpired, setConfirmExpired] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
   // Reîmprospătare la 10 s: „Aproape gata" e setat automat de server (la 30 s).
@@ -55,6 +58,7 @@ export function KitchenBoard() {
 
   async function act(order: Order, run: (id: string) => Promise<unknown>, done: string) {
     setBusyId(order.id);
+    setNoShowId(null);
     setNotice(null);
     try {
       await run(order.id);
@@ -68,6 +72,7 @@ export function KitchenBoard() {
   }
 
   async function processExpired() {
+    setConfirmExpired(false);
     setNotice(null);
     try {
       const res = await api.kitchen.processExpired();
@@ -105,7 +110,7 @@ export function KitchenBoard() {
         </Notice>
       )}
 
-      {data.state.kind === "loading" && <Loading label="Se încarcă comenzile…" />}
+      {data.state.kind === "loading" && <ListSkeleton rows={4} label="Se încarcă comenzile…" />}
       {data.state.kind === "error" && <ErrorState error={data.state.error} onRetry={data.reload} />}
       {data.state.kind === "ready" && (
         <>
@@ -157,16 +162,27 @@ export function KitchenBoard() {
                               )}
                               {/* API-ul permite no-show din orice status activ; în interfață îl arătăm
                                   doar pentru comenzile gata, ca să nu fie apăsat din greșeală. */}
-                              {col.status === OrderStatus.Ready && (
-                                <button
-                                  type="button"
-                                  className="link link--muted"
-                                  disabled={busyId === o.id}
-                                  onClick={() => act(o, api.kitchen.noShow, "marcată ca neridicată.")}
-                                >
-                                  Neridicată
-                                </button>
-                              )}
+                              {col.status === OrderStatus.Ready &&
+                                (noShowId === o.id ? (
+                                  <span className="confirm confirm--inline" role="group" aria-label="Confirmă: comanda nu a fost ridicată">
+                                    <span>Nu a venit?</span>
+                                    <button
+                                      type="button"
+                                      className="btn btn--danger btn--small"
+                                      disabled={busyId === o.id}
+                                      onClick={() => act(o, api.kitchen.noShow, "marcată ca neridicată.")}
+                                    >
+                                      Da, neridicată
+                                    </button>
+                                    <button type="button" className="link" onClick={() => setNoShowId(null)}>
+                                      Nu
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <button type="button" className="link link--muted" disabled={busyId === o.id} onClick={() => setNoShowId(o.id)}>
+                                    Neridicată
+                                  </button>
+                                ))}
                             </div>
                           </li>
                         );
@@ -187,9 +203,21 @@ export function KitchenBoard() {
                 </span>
               ))}
             </div>
-            <button type="button" className="link link--small" onClick={processExpired}>
-              Marchează ca neridicate comenzile cu fereastra expirată
-            </button>
+            {confirmExpired ? (
+              <span className="confirm confirm--inline" role="group" aria-label="Confirmă marcarea comenzilor expirate">
+                <span>Toate comenzile cu fereastra trecută devin „Neridicate". Continui?</span>
+                <button type="button" className="btn btn--danger btn--small" onClick={processExpired}>
+                  Da, marchează
+                </button>
+                <button type="button" className="link" onClick={() => setConfirmExpired(false)}>
+                  Nu
+                </button>
+              </span>
+            ) : (
+              <button type="button" className="link link--small link--muted" onClick={() => setConfirmExpired(true)}>
+                Marchează ca neridicate comenzile cu fereastra expirată
+              </button>
+            )}
           </div>
         </>
       )}
