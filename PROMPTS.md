@@ -1406,3 +1406,281 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 | `REVIEW.md` | Modified | Appended Task 6 code-review session (0 High, 0 Medium, 1 Low) with full checklist outcome |
 
 - **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Ran the app in Development on `http://localhost:5119`: `swagger.json` `components.securitySchemes.keycloak` is `oauth2`/`authorizationCode` with the realm auth+token URLs and `openid`/`profile` scopes, and top-level `security` serializes as `[{"keycloak":["openid","profile"]}]`; `/swagger/index.html` and `/swagger/oauth2-redirect.html` both return HTTP 200; app stopped afterward (no containers/apps left running). Tests: integration 192 passed / 7 failed (all 7 the known arm64 ML.NET `FftUtils`/MKL Forecasting limitation; no `ConcurrentOrderTests` flake observed); unit 235 passed / 21 failed (all 21 the same Forecasting MKL limitation — `SsaDemandForecasterTests`/`MenuItemDemandForecasterTests`). No new non-forecasting failures. Endpoint authorization, auth handler, realm JSON, Dockerfile/Render/compose untouched.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 1 (notifier port & contract)
+
+> go ahead, dispatch the agents ... after implementing something, call the code review skill and solve the issues ... after completing each task, show me a short report.
+
+**Task 1 of 14 — Order status notifier port and notification contract (Part A, SignalR notifications).**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Orders/Notifications/IOrderStatusNotifier.cs` | Added | Port for pushing order status transitions; documents the "never throw into a handler" contract |
+| `Features/Orders/Notifications/OrderStatusChangedNotification.cs` | Added | Immutable notification record (OrderId, StudentId, Status, EstimatedReadyFrom/To, OccurredAt) with a `From(order, occurredAt)` factory |
+| `Features/Orders/Notifications/NoOpOrderStatusNotifier.cs` | Added | Default do-nothing implementation so handlers can depend on the port unconditionally |
+| `Features/HandlerExtensions.cs` | Modified | Registered `NoOpOrderStatusNotifier` as the default `IOrderStatusNotifier` via `TryAddSingleton` |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/OrderStatusChangedNotificationTests.cs` | Added | 3 unit tests for the `From` factory (confirmed order maps estimate, placed order has null estimate, null order throws) |
+| `REVIEW.md` | Modified | Appended Task 1 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build dotnet-campus-canteen.csproj` succeeded (0 warnings, 0 errors). New unit tests: 3 passed / 0 failed. No behavior change — the no-op default leaves all existing paths unaffected.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 2 (notify from single-order handlers)
+
+> go ahead with task 2
+
+**Task 2 of 14 — Inject the notifier into the five single-order transition handlers (Part A, SignalR notifications).**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Orders/Notifications/OrderStatusNotifierExtensions.cs` | Added | Shared `NotifyStatusChangedSafelyAsync` helper: builds the notification from the order + now and calls the notifier in a log-and-swallow try/catch |
+| `Features/Orders/ConfirmOrder/ConfirmOrderHandler.cs` | Modified | Injected `IOrderStatusNotifier`; notifies (Cooking) after a successful update |
+| `Features/Orders/MarkOrderReady/MarkOrderReadyHandler.cs` | Modified | Injected `IOrderStatusNotifier` + `TimeProvider` (was absent); notifies (Ready) after a successful update |
+| `Features/Orders/MarkOrderPickedUp/MarkOrderPickedUpHandler.cs` | Modified | Injected `IOrderStatusNotifier`; notifies (PickedUp) after a successful update |
+| `Features/Orders/MarkOrderNoShow/MarkOrderNoShowHandler.cs` | Modified | Injected `IOrderStatusNotifier`; notifies (NoShow) after a successful update |
+| `Features/Orders/CancelOrder/CancelOrderHandler.cs` | Modified | Injected `IOrderStatusNotifier`; notifies (Cancelled) after the transactional persistence result succeeds |
+| `dotnet-campus-canteen.UnitTests/TestDoubles/FakeOrderStatusNotifier.cs` | Added | Records notifications; `ThrowOnNotify` simulates a transport failure |
+| `dotnet-campus-canteen.UnitTests/TestDoubles/FakeRepositories.cs` | Modified | Added a settable `UpdateResult` to `FakeOrderRepository` to test the update-fails path |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/OrderStatusNotificationTests.cs` | Added | 15 tests (3 per handler): notifies once on success, no notify when update fails, command still succeeds when the notifier throws |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/OrderStatusHandlersTests.cs` | Modified | Updated handler factories for the new constructor signatures |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/ConfirmOrderHandlerTests.cs` | Modified | Updated constructor for the new notifier parameter |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/CancelOrderHandlerTests.cs` | Modified | Updated handler factory for the new notifier parameter |
+| `REVIEW.md` | Modified | Appended Task 2 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` succeeded (0 warnings, 0 errors). Orders unit tests: 53 passed / 0 failed (includes the 15 new notification tests). No behavior change in production — the no-op notifier remains the registered default until Task 5.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 3 (notify from bulk/background handlers)
+
+> next
+
+**Task 3 of 14 — Inject the notifier into the two bulk/background transition handlers (Part A, SignalR notifications).**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Orders/MarkAlmostReadyOrders/MarkAlmostReadyOrdersHandler.cs` | Modified | Injected `IOrderStatusNotifier`; notifies (AlmostReady) once per successfully-updated order in the loop |
+| `Features/Orders/ProcessExpiredOrders/ProcessExpiredOrdersHandler.cs` | Modified | Injected `IOrderStatusNotifier`; notifies (NoShow) once per successfully-updated order in the loop |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/MarkAlmostReadyOrdersHandlerTests.cs` | Modified | Updated constructor; added bulk-notify assertion + 2 tests (one notification per marked order; no notify when update fails) |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/ProcessExpiredOrdersHandlerTests.cs` | Modified | Refactored to a shared `CreateHandler` helper with the notifier; added per-marked-order notify assertions + 2 tests (one per marked order; no notify when update fails) |
+| `REVIEW.md` | Modified | Appended Task 3 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` succeeded (0 warnings, 0 errors). Orders unit tests: 57 passed / 0 failed (+4 new bulk-notification tests over Task 2). Notification fires only after the per-order domain transition and `UpdateAsync` both succeed; a per-order notifier exception is swallowed and does not abort the batch. No production behavior change until Task 5.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 4 (SignalR hub + authorization)
+
+> next
+
+**Task 4 of 14 — Add the SignalR order status hub, its authorization, and WebSocket token wiring (Part A, SignalR notifications).**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/Notifications/OrderNotificationGroups.cs` | Added | Central group naming (`student:{id}`), client method name, and subject-claim resolution shared by hub and notifier |
+| `Infrastructure/Notifications/OrderStatusHub.cs` | Added | `[Authorize(Authenticated)]` push-only hub; on connect, joins the caller's `student:{sub}` group |
+| `Program.cs` | Modified | `AddSignalR()` and `MapHub<OrderStatusHub>("/hubs/orders")` |
+| `Infrastructure/Authentication/AuthenticationExtensions.cs` | Modified | JWT `OnMessageReceived` reads `access_token` from the query string only for `/hubs/orders` (WebSocket can't send an Authorization header) |
+| `dotnet-campus-canteen.IntegrationTests/dotnet-campus-canteen.IntegrationTests.csproj` | Modified | Added `Microsoft.AspNetCore.SignalR.Client` 10.0.14 (avoids advisory in 10.0.0) |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/CanteenWebApplicationFactory.cs` | Modified | `CreateHubConnection(role, subject)` routes a SignalR client through the in-memory test server (long polling) |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/TestAuthHandler.cs` | Modified | Optional `X-Test-Subject` header to pin the NameIdentifier; defaults to `test-{role}` (backward compatible) |
+| `dotnet-campus-canteen.IntegrationTests/Features/Notifications/OrderStatusHubConnectionTests.cs` | Added | 2 tests: authenticated student connects; anonymous connection refused |
+| `REVIEW.md` | Modified | Appended Task 4 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build` of web + integration projects succeeded (0 warnings, 0 errors; no NU1903 after pinning the client to 10.0.14). New hub tests: 2 passed / 0 failed. Existing `V2AuthorizationTests`: 10 passed / 0 failed (TestAuthHandler change is backward compatible). SignalR server needs no web package reference (shared framework). Notifier wiring and live push come in Task 5.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 5 (SignalR notifier + activation)
+
+> next
+
+**Task 5 of 14 — Implement the SignalR notifier and make it the active implementation (Part A, SignalR notifications).**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/Notifications/SignalROrderStatusNotifier.cs` | Added | `IOrderStatusNotifier` over `IHubContext<OrderStatusHub>`; sends `OrderStatusChanged` to group `student:{StudentId}` |
+| `Infrastructure/Notifications/NotificationOptions.cs` | Added | `Notifications:Enabled` (default true) |
+| `Infrastructure/Notifications/NotificationExtensions.cs` | Added | `AddOrderNotifications`: configures options, `AddSignalR`, and `Replace`s the no-op with the SignalR notifier when enabled |
+| `Program.cs` | Modified | Replaced the bare `AddSignalR()` with `AddOrderNotifications(builder.Configuration)` |
+| `dotnet-campus-canteen.IntegrationTests/Features/Notifications/OrderStatusNotificationDeliveryTests.cs` | Added | 2 end-to-end tests: connected student gets one event per transition (Cooking→Ready→PickedUp) in order; a different student gets nothing |
+| `REVIEW.md` | Modified | Appended Task 5 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build` of the web project succeeded (0 warnings, 0 errors). Notifications tests: 4 passed / 0 failed (2 connection + 2 delivery). Orders integration suite: 46 passed / 0 failed with the live notifier active (sends to zero connected clients are a harmless no-op). `Notifications:Enabled` defaults true; when false the no-op stays registered. Part A (real-time notifications) is now functionally complete end-to-end.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 6 (heuristic ready-time estimator)
+
+> next
+
+**Task 6 of 14 — Add a non-ML heuristic ready-time estimator (Part B, ML resilience fallback).**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/ReadyTimes/HeuristicReadyTimeEstimator.cs` | Added | `IReadyTimeEstimator` implemented as a transparent linear formula (base + per-item + per-ingredient + per-queued + rush bump), coefficients mirroring `SyntheticPreparationTimeGenerator`; clamps to `MinimumMinutes`, fixed ±1.5 min interval; no ML.NET, no training, never throws |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/ReadyTimes/HeuristicReadyTimeEstimatorTests.cs` | Added | 9 tests: interval ordering/floor, monotonicity (items/ingredients/queue), rush-hour bump (12/13), empty-order clamp, negative-input handling, exact linear-formula value |
+| `REVIEW.md` | Modified | Appended Task 6 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Heuristic unit tests: 9 passed / 0 failed. All ML-free, so they run on macOS where ML.NET native libraries fail. No DI wiring change yet (Task 7 adds the resilient decorator that engages this on ML failure).
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 7 (resilient ready-time estimation)
+
+> next
+
+**Task 7 of 14 — Make ready-time estimation resilient to ML failure (Part B, ML resilience fallback).**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/ReadyTimes/ResilientReadyTimeEstimator.cs` | Added | Decorator: lazily builds the SDCA estimator; on any exception from construction or `Estimate`, logs once and permanently delegates to `HeuristicReadyTimeEstimator`. Construction never touches ML.NET |
+| `Infrastructure/ReadyTimes/ReadyTimeExtensions.cs` | Modified | Registers the resilient decorator as `IReadyTimeEstimator` with a lazy SDCA factory + heuristic fallback (deferred SDCA construction so native failures can't crash DI/startup) |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/ReadyTimes/ResilientReadyTimeEstimatorTests.cs` | Added | 5 tests: primary used when it works; fallback used when construction throws; fallback used when Estimate throws; failed construction not retried (factory called once); permanent degrade after an Estimate failure |
+| `REVIEW.md` | Modified | Appended Task 7 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` succeeded (0 warnings, 0 errors). Resilient unit tests: 5 passed / 0 failed. ConfirmOrder + Notifications integration tests: 7 passed / 0 failed. Note: on this machine the SDCA regression path initializes fine (the real macOS ML failure is the SSA Forecasting path, handled in Task 8), so ConfirmOrder runs through the transparent primary; fallback engagement is proven by the unit tests that force ML failure.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 8 (resilient demand forecasting)
+
+> next
+
+**Task 8 of 14 — Make demand forecasting resilient to ML failure (Part B, ML resilience fallback). Completes Part B.**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/Forecasting/ResilientDemandForecaster.cs` | Added | Decorator over `SsaDemandForecaster`; catches ML exceptions in `Forecast`/`ForecastWithInterval` and returns `BaselineForecaster` results, logging once. Transparent on the happy path; `MinHistoryDays` delegates to inner |
+| `Infrastructure/Forecasting/ForecastingExtensions.cs` | Modified | Registers `ResilientDemandForecaster` wrapping `SsaDemandForecaster` as the active `IDemandForecaster`; `MenuItemDemandForecaster` and the menu-suggestion path inherit the fallback |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/Forecasting/ResilientDemandForecasterTests.cs` | Added | 6 tests: transparent on success (both methods); baseline output when inner throws (both methods, asserted equal to BaselineForecaster); fallback used every call; `MinHistoryDays` delegates |
+| `REVIEW.md` | Modified | Appended Task 8 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` succeeded (0 warnings, 0 errors). Resilient unit tests: 6 passed / 0 failed. **Decisive macOS result:** raw `SsaDemandForecasterTests` fail here with the native `FftUtils` error (15 failed), but all 14 Forecasting integration tests now pass — the decorator catches that exact failure and serves baseline forecasts, so `/api/v1/forecast/orders|menuitems|stock-needs` return 200 instead of 500. Part B (ML resilience fallback) is complete.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 9 (SDK pin + net11 baseline)
+
+> next
+
+**Task 9 of 14 — Pin the SDK and establish the .NET 11 baseline (Part C, migration).**
+
+| File | Status | Description |
+|---|---|---|
+| `global.json` | Added | Pins SDK `11.0.100` with `rollForward: latestMinor` |
+| `REVIEW.md` | Modified | Appended Task 9 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Environment check (plan-required):** `dotnet --list-sdks` shows 10.0.401 and 11.0.100; runtimes include Microsoft.NETCore.App 11.0.0. The .NET 11 SDK is present, so the migration can proceed.
+- **Verification:** With `global.json`, `dotnet --version` resolves 11.0.100. The still-`net10.0` solution builds under the pinned 11 SDK (0 warnings, 0 errors), and 78 ML-independent unit tests pass — confirming the 11 SDK is backward compatible with the current net10 targets before any TFM change. No project TFMs changed yet (Task 10).
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 10 (web project -> net11)
+
+> next
+
+**Task 10 of 14 — Migrate the web project to net11.0 + framework packages (Part C, migration).**
+
+| File | Status | Description |
+|---|---|---|
+| `dotnet-campus-canteen.csproj` | Modified | `TargetFramework` net10.0 -> net11.0; `JwtBearer`, EF Core `Design` + `Sqlite` 10.0.14 -> 11.0.0 (EF trio identical); Swashbuckle 10.3.0 and ML.NET 5.0.1 held (restore did not require a bump) |
+| `REVIEW.md` | Modified | Appended Task 10 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Version resolution:** queried the live NuGet feed — 11.0.0 is the only stable 11.x published for all three framework packages at migration time.
+- **Verification:** restore succeeded; `dotnet build -c Release` on net11 produced the assembly with 0 warnings, 0 errors. Live Development run on net11: `/swagger/index.html` 200, `/api/v1/kitchen/menuitem` 200, `/api/v1/forecast/orders?days=3` 200 with real baseline data (Task 8 fallback working in-process on arm64 macOS). App stopped afterward; nothing left running.
+- **Transient state:** the three test projects still target net10 and reference this now-net11 project, so the full solution intentionally does not build until Task 11 migrates them.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 11 (test projects -> net11)
+
+> yes
+
+**Task 11 of 14 — Migrate the three test projects to net11.0 (Part C, migration).**
+
+| File | Status | Description |
+|---|---|---|
+| `dotnet-campus-canteen.UnitTests.csproj` | Modified | `net10.0` -> `net11.0` (TFM only; no framework package refs) |
+| `dotnet-campus-canteen.IntegrationTests.csproj` | Modified | `net11.0`; `Mvc.Testing` 10.0.0 -> 11.0.0, `SignalR.Client` 10.0.14 -> 11.0.0, EF `Sqlite` -> 11.0.0 (matches production) |
+| `tests/dotnet-campus-canteen.Tests.csproj` | Modified | `net11.0`; EF `Sqlite` -> 11.0.0 (matches production) |
+| `REVIEW.md` | Modified | Appended Task 11 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Held:** FluentAssertions 7.2.0 (license) in all three; xUnit / xunit.runner.visualstudio / Microsoft.NET.Test.Sdk / coverlet held (restore did not require a bump).
+- **Verification:** full-solution restore + `dotnet build -c Release` succeeded — all four projects on net11, 0 warnings, 0 errors, no NU1903. 84 ML-independent unit tests run and pass on the net11.0 runtime. Full test matrix (incl. ML + SQLite integration + coverage) is Task 12.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 12 (full test matrix on net11)
+
+> next
+
+**Task 12 of 14 — Run the full test matrix on net11 and resolve fallout (Part C, migration).**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Kitchen/KitchenEndpoints.cs` | Modified | Fixed a pre-existing bug surfaced during triage: registered `GetDailyMenuSuggestionEndpoint.Map(dailyBrowseGroup)` — the suggestion endpoint had never been wired, so `/dailymenus/suggestion` returned 404 |
+| `coveragereport/` | Regenerated | HTML coverage report rebuilt from net11 cobertura output |
+| `REVIEW.md` | Modified | Appended Task 12 code-review session (1 High fixed) |
+
+- **net11 results:** Unit 352/376 pass — the 24 failures are exclusively the raw-SSA ML classes with the known arm64 macOS `FftUtils` native error (excluding those three classes: 340/340). Integration 221/221 pass (forecast/suggestion endpoints work via the Task 8 baseline fallback). `tests/` 4/4. Coverage collection + reportgenerator work on net11. Part A Notifications 4/4 and Part B fallback unit tests 20/20 pass.
+- **Fallout assessment:** no net11 / EF Core 11 behavioral regressions. The only non-ML failure was the suggestion endpoint 404, confirmed pre-existing at git HEAD (not caused by the migration) and fixed in source.
+- **Verification:** `dotnet build -c Release` 0 warnings/0 errors; all non-ML suites green on net11.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 13 (container + CI to .NET 11)
+
+> next
+
+**Task 13 of 14 — Update the container and CI environments to .NET 11 (Part C, migration).**
+
+| File | Status | Description |
+|---|---|---|
+| `Dockerfile` | Modified | Build stage `sdk:10.0 -> 11.0`; runtime stage `aspnet:10.0 -> 11.0` |
+| `.github/workflows/ci.yml` | Modified | `dotnet-version: '10.0.x' -> '11.0.x'`; `libomp`/MKL step left intact (OS-level, runtime-version-independent) |
+| `REVIEW.md` | Modified | Appended Task 13 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Base images:** confirmed `mcr.microsoft.com/dotnet/sdk:11.0` and `aspnet:11.0` exist on MCR; `sdk:11.0` satisfies the `global.json` 11.0.100 `latestMinor` pin.
+- **Docker daemon unavailable on this host**, so a live `docker build` could not run. Validated the container's build/runtime steps locally on net11 instead: the Dockerfile's exact `dotnet publish -c Release /p:UseAppHost=false` succeeds; running the published framework-dependent DLL on the net11 runtime boots, honors `PORT` (listens 0.0.0.0), `/` -> 302 redirect, `/swagger/index.html` -> 200. App stopped afterward; nothing left running. Image-layer assembly via `docker build` still to be confirmed when a daemon is available.
+- **CI note:** CI installs `libomp`, so the raw-SSA ML tests that fail on arm64 macOS pass on the Linux runner; `dotnet test` there runs the full suite.
+
+---
+
+### Prompt Log: 2026-12-02 21:05:00 - .NET 11 migration + SignalR notifications + ML resilience (Task 14, final report)
+
+- **User Prompt:**
+  > next
+
+- **Summary:** Completed a 14-task effort delivering three improvements together — real-time SignalR order notifications, an ML resilience fallback that keeps forecasting and ready-time estimation working when ML.NET native libraries fail, and a full .NET 10 → .NET 11 migration across all four projects, Docker, and CI. This final task wrote the combined `MIGRATION_NET11.md` report and logged the consolidated outcome. Every task was individually code-reviewed (`REVIEW.md`) and prompt-logged.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `MIGRATION_NET11.md` | Created | Combined report: notifications, ML fallback, migration; package before/after table; net11/EF11 findings; verification checklist |
+| `global.json` | Created | Pins SDK 11.0.100 with rollForward latestMinor |
+| `Features/Orders/Notifications/` | Created | `IOrderStatusNotifier`, `OrderStatusChangedNotification`, `NoOpOrderStatusNotifier`, `OrderStatusNotifierExtensions` |
+| `Infrastructure/Notifications/` | Created | `OrderStatusHub`, `SignalROrderStatusNotifier`, `OrderNotificationGroups`, `NotificationOptions`, `NotificationExtensions` |
+| `Infrastructure/ReadyTimes/HeuristicReadyTimeEstimator.cs` | Created | Non-ML linear ready-time estimator (fallback) |
+| `Infrastructure/ReadyTimes/ResilientReadyTimeEstimator.cs` | Created | Lazily builds SDCA; falls back to heuristic on ML failure |
+| `Infrastructure/Forecasting/ResilientDemandForecaster.cs` | Created | Wraps SSA; falls back to BaselineForecaster on ML failure |
+| `Program.cs` | Modified | `AddOrderNotifications`, `MapHub<OrderStatusHub>` |
+| `Features/HandlerExtensions.cs` | Modified | Registered no-op notifier default |
+| `Features/Orders/{ConfirmOrder,MarkOrderReady,MarkOrderPickedUp,MarkOrderNoShow,CancelOrder,MarkAlmostReadyOrders,ProcessExpiredOrders}/*Handler.cs` | Modified | Notify owning student after a persisted transition |
+| `Features/Kitchen/KitchenEndpoints.cs` | Modified | Fixed pre-existing bug: registered the daily-menu-suggestion endpoint |
+| `Infrastructure/Authentication/AuthenticationExtensions.cs` | Modified | JWT reads access_token query string for the hub path |
+| `Infrastructure/ReadyTimes/ReadyTimeExtensions.cs` | Modified | Registers the resilient ready-time estimator |
+| `Infrastructure/Forecasting/ForecastingExtensions.cs` | Modified | Registers the resilient demand forecaster |
+| `dotnet-campus-canteen.csproj` | Modified | net11.0; JwtBearer + EF Core 11.0.0 |
+| `dotnet-campus-canteen.UnitTests.csproj`, `dotnet-campus-canteen.IntegrationTests.csproj`, `tests/dotnet-campus-canteen.Tests.csproj` | Modified | net11.0; test framework packages to 11.0.0; FluentAssertions held 7.2.0 |
+| `Dockerfile` | Modified | sdk/aspnet base images 10.0 → 11.0 |
+| `.github/workflows/ci.yml` | Modified | dotnet-version 10.0.x → 11.0.x |
+| Unit + integration test files / test doubles | Created/Modified | Notification, heuristic, resilient-decorator, and hub tests; fakes and harness updates |
+| `REVIEW.md` | Modified | 14 code-review sessions appended (one per task) |
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx -c Release` — 0 warnings, 0 errors on net11. Unit 340/340 pass excluding the raw-SSA ML classes (the 24 SSA failures are the known arm64-macOS `FftUtils` native limitation; they pass on CI with libomp). Integration 221/221 pass (forecast/suggestion endpoints work via the baseline fallback). `tests/` 4/4. Coverage collection + reportgenerator work on net11. Live checks: SignalR delivers one event per transition with per-student isolation; `/api/v1/forecast/orders` returns 200 baseline data; the published net11 app boots and serves `/swagger` (200). Open item: a live `docker build` was not run (daemon unavailable); the publish + runtime boot were validated locally instead.
+- **Not mine (pre-existing, untouched this session):** `docker-compose.yaml`, `Domain/Ingredients/Ingredient.cs`, `keycloak/import/campus-canteen-realm.json`, `CampusCanteen.Flow.postman_collection.json`, and `web/` were already modified/untracked before this work began and were not altered here.
