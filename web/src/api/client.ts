@@ -1,6 +1,7 @@
 // Singurul loc din interfață care vorbește cu API-ul .NET.
 // Toate rutele sunt sub /api/v1 (proxy-ul Vite le trimite la http://localhost:5119).
 import type {
+  Allergen,
   CreateOrderRequest,
   DailyMenu,
   DailyReport,
@@ -10,6 +11,7 @@ import type {
   MenuSuggestion,
   Order,
   OrderForecastDay,
+  PenaltyStatus,
   ProcessExpiredResponse,
   ReadyTime,
   StatusChange,
@@ -75,8 +77,10 @@ export const api = {
   student: {
     byPhone: (phone: string) => get<Student>(`/student/phonenumber/${encodeURIComponent(phone)}`),
     byId: (id: Guid) => get<Student>(`/student/${id}`),
-    create: (firstName: string, lastName: string, phoneNumber: string) =>
-      post<{ id: Guid }>(`/student`, { firstName, lastName, phoneNumber }),
+    create: (firstName: string, lastName: string, phoneNumber: string, allergies: Allergen[] = []) =>
+      post<{ id: Guid }>(`/student`, { firstName, lastName, phoneNumber, allergies }),
+    // Atenție: ruta e /students (plural), separată de grupul /student.
+    penaltyStatus: (id: Guid) => get<PenaltyStatus>(`/students/${id}/penalty-status`),
     menuItems: () => get<MenuItem[]>(`/student/menuitem`),
     dailyMenuByDate: (date: string) => get<DailyMenu>(`/student/dailymenus/date/${date}`),
     placeOrder: (req: CreateOrderRequest) => post<Order>(`/student/orders`, req),

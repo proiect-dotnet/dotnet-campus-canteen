@@ -1,5 +1,12 @@
 // Singurul loc unde numerele din API devin texte în română.
-import { INGREDIENT_NAMES, OrderStatus, type Currency, type IngredientName } from "./types";
+import {
+  ALLERGEN_NAMES,
+  INGREDIENT_NAMES,
+  OrderStatus,
+  type AllergenName,
+  type Currency,
+  type IngredientName,
+} from "./types";
 
 export type StatusTone = "neutral" | "active" | "soon" | "done" | "closed" | "problem";
 
@@ -56,6 +63,29 @@ const INGREDIENT_RO: Record<IngredientName, string> = {
 export function ingredientLabel(value: number | IngredientName): string {
   const name = typeof value === "number" ? INGREDIENT_NAMES[value] : value;
   return name ? INGREDIENT_RO[name] : String(value);
+}
+
+const ALLERGEN_RO: Record<AllergenName, string> = {
+  Gluten: "Gluten",
+  Dairy: "Lactate",
+  Eggs: "Ouă",
+  Peanuts: "Arahide",
+  TreeNuts: "Fructe cu coajă",
+  Soy: "Soia",
+  Fish: "Pește",
+  Crustaceans: "Crustacee",
+  Molluscs: "Moluște",
+  Celery: "Țelină",
+  Mustard: "Muștar",
+  Sesame: "Susan",
+  Sulphites: "Sulfiți",
+  Lupin: "Lupin",
+};
+
+/** Acceptă numărul din API (majoritatea răspunsurilor) sau numele din mesajele de eroare. */
+export function allergenLabel(value: number | string): string {
+  const name = typeof value === "number" ? ALLERGEN_NAMES[value] : value;
+  return (name && ALLERGEN_RO[name as AllergenName]) || String(value);
 }
 
 export function ingredientName(value: number): IngredientName {

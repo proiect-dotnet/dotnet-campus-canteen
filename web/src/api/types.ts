@@ -36,6 +36,33 @@ export const INGREDIENT_NAMES = [
 export type IngredientName = (typeof INGREDIENT_NAMES)[number];
 export type Ingredient = number;
 
+/** Domain/Allergens/Allergen.cs (ordinea contează: indexul e valoarea numerică) */
+export const ALLERGEN_NAMES = [
+  "Gluten",
+  "Dairy",
+  "Eggs",
+  "Peanuts",
+  "TreeNuts",
+  "Soy",
+  "Fish",
+  "Crustaceans",
+  "Molluscs",
+  "Celery",
+  "Mustard",
+  "Sesame",
+  "Sulphites",
+  "Lupin",
+] as const;
+export type AllergenName = (typeof ALLERGEN_NAMES)[number];
+export type Allergen = number;
+
+/** GET /api/v1/students/{id}/penalty-status */
+export interface PenaltyStatus {
+  isRestricted: boolean;
+  noShowCountLast30Days: number;
+  restrictedUntil: string | null;
+}
+
 export interface MenuItem {
   id: Guid;
   price: number;
@@ -45,6 +72,8 @@ export interface MenuItem {
   description?: string | null;
   ingredients?: Ingredient[] | null;
   ingredientCounts?: Record<IngredientName, number> | null;
+  /** Calculați de backend din ingrediente + alergenii declarați explicit. */
+  allergens?: Allergen[] | null;
 }
 
 export interface DailyMenu {
@@ -59,6 +88,7 @@ export interface Student {
   lastName: string;
   phoneNumber: string;
   orderHistory: Guid[];
+  allergies?: Allergen[] | null;
 }
 
 export interface PickupWindow {
@@ -87,6 +117,8 @@ export interface CreateOrderRequest {
   studentId: Guid;
   pickupWindow: PickupWindow;
   lines: { menuItemId: Guid; quantity: number; removedIngredients?: Ingredient[] }[];
+  /** true = studentul a văzut avertismentul de alergeni și comandă totuși. */
+  acknowledgeAllergens?: boolean;
 }
 
 export interface ReadyTime {

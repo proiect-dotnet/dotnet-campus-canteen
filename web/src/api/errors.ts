@@ -3,6 +3,13 @@
 // așa că recunoaștem cazurile cunoscute după fragmente din text și cădem pe codul HTTP.
 import { ApiError } from "./client";
 import { formatTime } from "../lib/dates";
+import { allergenLabel } from "./labels";
+
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("ro-RO", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+}
 
 export type ErrorContext =
   | "default"
@@ -12,7 +19,22 @@ export type ErrorContext =
   | "cancelOrder"
   | "statusChange";
 
+const ALLERGEN_CONFLICT = /MenuItem '(.+)' contains allergens matching student's allergies: (.+)$/i;
+
 const RULES: { match: RegExp; message: (m: RegExpMatchArray) => string }[] = [
+  {
+    match: ALLERGEN_CONFLICT,
+    message: (m) =>
+      `„${m[1]}" conține ${m[2].split(/,\s*/).map((a) => allergenLabel(a).toLowerCase()).join(", ")}, ` +
+      "pe care le-ai trecut la alergii.",
+  },
+  {
+    match: /temporarily suspended due to (\d+) no-show orders.*expires at (\S+?)\.?$/i,
+    message: (m) =>
+      `Nu poți comanda deocamdată: ai ${m[1]} comenzi neridicate în ultimele 30 de zile. ` +
+      `Poți comanda din nou începând cu ${formatDateTime(m[2])}.`,
+  },
+  { match: /Invalid allergen/i, message: () => "Unul dintre alergenii aleși nu e recunoscut." },
   {
     match: /Orders close at/i,
     message: () => "Comenzile pentru azi se închid la 10:00. Poți comanda pentru mâine.",
@@ -100,6 +122,11 @@ export function errorMessage(error: unknown, context: ErrorContext = "default"):
         ? "A apărut o problemă pe server. Încearcă din nou peste câteva secunde."
         : "Ceva nu a mers. Încearcă din nou.";
   }
+}
+
+/** Backend-ul refuză comanda până când studentul confirmă că a văzut alergenii (acknowledgeAllergens). */
+export function isAllergenConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 400 && ALLERGEN_CONFLICT.test(error.serverMessage);
 }
 
 export function isNotFound(error: unknown): boolean {
