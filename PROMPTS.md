@@ -1406,3 +1406,45 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 | `REVIEW.md` | Modified | Appended Task 6 code-review session (0 High, 0 Medium, 1 Low) with full checklist outcome |
 
 - **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Ran the app in Development on `http://localhost:5119`: `swagger.json` `components.securitySchemes.keycloak` is `oauth2`/`authorizationCode` with the realm auth+token URLs and `openid`/`profile` scopes, and top-level `security` serializes as `[{"keycloak":["openid","profile"]}]`; `/swagger/index.html` and `/swagger/oauth2-redirect.html` both return HTTP 200; app stopped afterward (no containers/apps left running). Tests: integration 192 passed / 7 failed (all 7 the known arm64 ML.NET `FftUtils`/MKL Forecasting limitation; no `ConcurrentOrderTests` flake observed); unit 235 passed / 21 failed (all 21 the same Forecasting MKL limitation — `SsaDemandForecasterTests`/`MenuItemDemandForecasterTests`). No new non-forecasting failures. Endpoint authorization, auth handler, realm JSON, Dockerfile/Render/compose untouched.
+
+
+## [2026-12-02] — Account-linked v2 slices, admin role and their integration tests
+
+### Prompt
+Add real accounts with roles to the web client (student / kitchen / admin), building on the existing Keycloak setup: link a Keycloak account to a Student, let a student see and cancel only their own orders, add an admin role, expose the forecast history for charts, and cover it with integration tests without changing the existing tests.
+
+### Skill used
+cqrs (new slices) and integration-testing (SKILL.md as of 2026-12-02)
+
+### Inspection findings
+| Method | Route | Policy | Success | Failures |
+|---|---|---|---|---|
+| GET | /api/v2/me | Authenticated | 200 (Student null until the profile exists) | 401 |
+| POST | /api/v2/me/profile | StudentOnly | 201 | 400 invalid phone, 403 wrong role, 409 profile already exists |
+| GET/POST | /api/v2/me/orders | StudentOnly | 200 / 201 | 404 no profile, 400 domain rules (allergens, cutoff, stock) |
+| GET | /api/v2/me/orders/{id}, /{id}/ready-time | StudentOnly | 200 | 404 missing or another student's order |
+| POST | /api/v2/me/orders/{id}/cancel | StudentOnly | 200 | 404 another student's order, 400 status rules |
+| GET | /api/v2/me/penalty-status | StudentOnly | 200 | 404 no profile |
+| GET | /api/v2/admin/reports/daily | Admin | 200 | 401, 403 |
+| GET | /api/v2/kitchen/forecast/orders/history | KitchenStaff (admin included) | 200 | 400 days outside 1–365, 403 |
+
+Domain rules: one account ↔ one student (`StudentAccounts`, unique StudentId); another student's order is reported as 404, like a missing one.
+
+### Files created or modified
+| File | Action | Reason |
+|---|---|---|
+| Domain/Accounts/*, Infrastructure/SqliteStudentAccountRepository.cs, Infrastructure/Configurations/StudentAccountConfiguration.cs | Created | account ↔ student link |
+| Features/Me/**, Features/Forecasting/GetOrderHistory/**, Features/AccountFeatureExtensions.cs | Created | new slices, reusing existing handlers |
+| Infrastructure/Authentication/AuthorizationPolicies.cs, AuthenticationExtensions.cs | Modified | Admin policy; KitchenStaff also accepts admin |
+| Features/HandlerExtensions.cs, Features/EndpointExtensions.cs | Modified (one line each) | register services and routes |
+| dotnet-campus-canteen.IntegrationTests/Infrastructure/TestAuthHandler.cs | Modified | optional X-Test-User header (two distinct students in one test); unchanged without it |
+| dotnet-campus-canteen.IntegrationTests/Features/Me/*, Features/Authorization/AdminRoleAuthorizationTests.cs | Created | 27 tests |
+
+### Test results
+- New tests: 27 passed, 0 failed. Full suite: see the final run in the session report (all existing tests unchanged and passing).
+
+### Skill changes made
+None. Deviation noted: the new Me handlers depend on existing handler interfaces (composition) in addition to repositories, so ownership is added without duplicating business rules.
+
+### Outcome
+Ownership is enforced server-side from the token; existing v1 routes stay anonymous by team decision.
