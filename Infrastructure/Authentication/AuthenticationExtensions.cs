@@ -27,6 +27,25 @@ public static class AuthenticationExtensions
           ValidAudience = keycloak.Audience,
           ValidateLifetime = true,
         };
+
+        // SignalR WebSocket connections cannot send an Authorization header, so the
+        // JS client puts the bearer token in the `access_token` query string. Read it
+        // from there, but only for requests to the order hub, so normal API requests
+        // keep using the Authorization header exclusively.
+        options.Events = new JwtBearerEvents
+        {
+          OnMessageReceived = context =>
+          {
+            var accessToken = context.Request.Query["access_token"];
+            var path = context.HttpContext.Request.Path;
+            if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/orders"))
+            {
+              context.Token = accessToken;
+            }
+
+            return Task.CompletedTask;
+          },
+        };
       });
 
     // Flatten Keycloak realm_access.roles into ClaimTypes.Role claims so that

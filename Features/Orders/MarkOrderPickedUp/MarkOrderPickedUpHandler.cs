@@ -2,6 +2,7 @@ using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
+using dotnet_campus_canteen.Features.Orders.Notifications;
 
 namespace dotnet_campus_canteen.Features.Orders.MarkOrderPickedUp;
 
@@ -10,15 +11,18 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
   private readonly IOrderRepository _repo;
   private readonly ILogger<MarkOrderPickedUpHandler> _logger;
   private readonly TimeProvider _timeProvider;
+  private readonly IOrderStatusNotifier _notifier;
 
   public MarkOrderPickedUpHandler(
     IOrderRepository repo,
     ILogger<MarkOrderPickedUpHandler> logger,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IOrderStatusNotifier notifier)
   {
     _repo = repo;
     _logger = logger;
     _timeProvider = timeProvider;
+    _notifier = notifier;
   }
 
   public async Task<Result<MarkOrderPickedUpResponse>> HandleAsync(MarkOrderPickedUpCommand command)
@@ -59,6 +63,7 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
     }
 
     _logger.LogInformation("Successfully marked Order with ID {Id} as PickedUp", command.Id);
+    await _notifier.NotifyStatusChangedSafelyAsync(order, _timeProvider, _logger);
     return Result.Success(new MarkOrderPickedUpResponse(order.Id, order.Status));
   }
 }

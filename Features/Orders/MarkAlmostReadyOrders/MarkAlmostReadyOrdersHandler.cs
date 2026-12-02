@@ -1,6 +1,7 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Orders.Notifications;
 using Microsoft.Extensions.Options;
 
 namespace dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
@@ -16,17 +17,20 @@ public class MarkAlmostReadyOrdersHandler : ICommandHandler<MarkAlmostReadyOrder
   private readonly TimeProvider _timeProvider;
   private readonly TimeSpan _threshold;
   private readonly ILogger<MarkAlmostReadyOrdersHandler> _logger;
+  private readonly IOrderStatusNotifier _notifier;
 
   public MarkAlmostReadyOrdersHandler(
       IOrderRepository repo,
       TimeProvider timeProvider,
       IOptions<ReadyTimeOptions> options,
-      ILogger<MarkAlmostReadyOrdersHandler> logger)
+      ILogger<MarkAlmostReadyOrdersHandler> logger,
+      IOrderStatusNotifier notifier)
   {
     _repo = repo;
     _timeProvider = timeProvider;
     _threshold = TimeSpan.FromMinutes(Math.Max(0, options.Value.AlmostReadyThresholdMinutes));
     _logger = logger;
+    _notifier = notifier;
   }
 
   public async Task<Result<MarkAlmostReadyOrdersResponse>> HandleAsync(MarkAlmostReadyOrdersCommand command)
@@ -55,6 +59,7 @@ public class MarkAlmostReadyOrdersHandler : ICommandHandler<MarkAlmostReadyOrder
       }
 
       marked.Add(order.Id);
+      await _notifier.NotifyStatusChangedSafelyAsync(order, _timeProvider, _logger);
     }
 
     _logger.LogInformation("Marked {Count} orders as AlmostReady", marked.Count);

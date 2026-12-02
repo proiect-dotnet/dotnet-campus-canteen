@@ -26,6 +26,7 @@ public sealed class TestAuthHandler : AuthenticationHandler<AuthenticationScheme
 {
     public const string SchemeName = "Test";
     public const string RoleHeader = "X-Test-Role";
+    public const string SubjectHeader = "X-Test-Subject";
     public const string AnonymousValue = "anonymous";
 
     public TestAuthHandler(
@@ -51,9 +52,16 @@ public sealed class TestAuthHandler : AuthenticationHandler<AuthenticationScheme
             return Task.FromResult(AuthenticateResult.NoResult());
         }
 
+        // Tests may pin a stable subject (used by the order hub to form the per-student
+        // group); otherwise the subject defaults to the role, as before.
+        var subject = Request.Headers.TryGetValue(SubjectHeader, out var subjectValues)
+            && !string.IsNullOrWhiteSpace(subjectValues.ToString())
+                ? subjectValues.ToString().Trim()
+                : $"test-{role}";
+
         var claims = new[]
         {
-            new Claim(ClaimTypes.NameIdentifier, $"test-{role}"),
+            new Claim(ClaimTypes.NameIdentifier, subject),
             new Claim(ClaimTypes.Name, $"test-{role}"),
             new Claim(ClaimTypes.Role, role),
         };

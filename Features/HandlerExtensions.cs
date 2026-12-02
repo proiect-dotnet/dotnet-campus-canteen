@@ -28,6 +28,7 @@ using dotnet_campus_canteen.Features.Orders.GetOrderStatus;
 using dotnet_campus_canteen.Features.Orders.GetOrders;
 using dotnet_campus_canteen.Features.Orders.DeleteOrder;
 using dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
+using dotnet_campus_canteen.Features.Orders.Notifications;
 using dotnet_campus_canteen.Features.Orders.MarkOrderNoShow;
 using dotnet_campus_canteen.Features.Orders.MarkOrderPickedUp;
 using dotnet_campus_canteen.Features.Orders.MarkOrderReady;
@@ -60,6 +61,10 @@ public static class HandlerExtensions
   public static IServiceCollection AddFeatureHandlers(this IServiceCollection services)
   {
     services.TryAddSingleton(TimeProvider.System);
+
+    // Real-time order notifications: no-op by default. The SignalR implementation
+    // (AddOrderNotifications) replaces this registration when notifications are enabled.
+    services.TryAddSingleton<IOrderStatusNotifier, NoOpOrderStatusNotifier>();
 
     // MenuItems
     services.AddScoped<ICommandHandler<CreateMenuItemCommand, CreateMenuItemResponse>, CreateMenuItemHandler>();

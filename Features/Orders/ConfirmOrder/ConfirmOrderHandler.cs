@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.ReadyTimes;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Orders.Notifications;
 
 namespace dotnet_campus_canteen.Features.Orders.ConfirmOrder;
 
@@ -13,19 +14,22 @@ public class ConfirmOrderHandler : ICommandHandler<ConfirmOrderCommand, ConfirmO
   private readonly IReadyTimeEstimator _estimator;
   private readonly TimeProvider _timeProvider;
   private readonly ILogger<ConfirmOrderHandler> _logger;
+  private readonly IOrderStatusNotifier _notifier;
 
   public ConfirmOrderHandler(
       IOrderRepository orderRepo,
       IMenuItemRepository menuItemRepo,
       IReadyTimeEstimator estimator,
       TimeProvider timeProvider,
-      ILogger<ConfirmOrderHandler> logger)
+      ILogger<ConfirmOrderHandler> logger,
+      IOrderStatusNotifier notifier)
   {
     _orderRepo = orderRepo;
     _menuItemRepo = menuItemRepo;
     _estimator = estimator;
     _timeProvider = timeProvider;
     _logger = logger;
+    _notifier = notifier;
   }
 
   public async Task<Result<ConfirmOrderResponse>> HandleAsync(ConfirmOrderCommand command)
@@ -66,6 +70,7 @@ public class ConfirmOrderHandler : ICommandHandler<ConfirmOrderCommand, ConfirmO
 
     _logger.LogInformation("Successfully confirmed Order with ID {Id}, estimated ready between {From} and {To} minutes (queue: {Queue})",
       command.Id, estimate.FromMinutes, estimate.ToMinutes, ordersInQueue);
+    await _notifier.NotifyStatusChangedSafelyAsync(order, _timeProvider, _logger);
     return Result.Success(new ConfirmOrderResponse(order.Id, order.Status, order.ConfirmedAt, order.EstimatedReadyFrom, order.EstimatedReadyTo));
   }
 }

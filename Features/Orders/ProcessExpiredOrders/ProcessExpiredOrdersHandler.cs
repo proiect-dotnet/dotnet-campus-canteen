@@ -1,6 +1,7 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Orders.Notifications;
 
 namespace dotnet_campus_canteen.Features.Orders.ProcessExpiredOrders;
 
@@ -13,15 +14,18 @@ public class ProcessExpiredOrdersHandler : ICommandHandler<ProcessExpiredOrdersC
   private readonly IOrderRepository _repo;
   private readonly TimeProvider _timeProvider;
   private readonly ILogger<ProcessExpiredOrdersHandler> _logger;
+  private readonly IOrderStatusNotifier _notifier;
 
   public ProcessExpiredOrdersHandler(
       IOrderRepository repo,
       TimeProvider timeProvider,
-      ILogger<ProcessExpiredOrdersHandler> logger)
+      ILogger<ProcessExpiredOrdersHandler> logger,
+      IOrderStatusNotifier notifier)
   {
     _repo = repo;
     _timeProvider = timeProvider;
     _logger = logger;
+    _notifier = notifier;
   }
 
   public async Task<Result<ProcessExpiredOrdersResponse>> HandleAsync(ProcessExpiredOrdersCommand command)
@@ -50,6 +54,7 @@ public class ProcessExpiredOrdersHandler : ICommandHandler<ProcessExpiredOrdersC
       }
 
       marked.Add(order.Id);
+      await _notifier.NotifyStatusChangedSafelyAsync(order, _timeProvider, _logger);
     }
 
     _logger.LogInformation("Marked {Count} expired orders as NoShow", marked.Count);

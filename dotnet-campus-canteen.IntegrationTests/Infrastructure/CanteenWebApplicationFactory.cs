@@ -1,7 +1,9 @@
 // Infrastructure/CanteenWebApplicationFactory.cs
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -88,6 +90,34 @@ public class CanteenWebApplicationFactory : WebApplicationFactory<Program>, IAsy
         var client = CreateClient();
         client.DefaultRequestHeaders.Add(TestAuthHandler.RoleHeader, role);
         return client;
+    }
+
+    /// <summary>
+    /// Builds a SignalR <see cref="HubConnection"/> to the order hub that routes through
+    /// this factory's in-memory test server. Pass a Keycloak realm role (or null for an
+    /// anonymous, unauthenticated connection). When a role is given, the test auth header
+    /// is attached and a stable subject is supplied so the hub can form the student group.
+    /// The in-memory test server does not support raw WebSockets, so long polling is used.
+    /// </summary>
+    public HubConnection CreateHubConnection(string? role, string? subject = null)
+    {
+        var server = Server;
+        var builder = new HubConnectionBuilder()
+            .WithUrl(new Uri(server.BaseAddress, "/hubs/orders"), HttpTransportType.LongPolling, options =>
+            {
+                options.HttpMessageHandlerFactory = _ => server.CreateHandler();
+                if (role is not null)
+                {
+                    options.Headers[TestAuthHandler.RoleHeader] = role;
+                }
+
+                if (subject is not null)
+                {
+                    options.Headers[TestAuthHandler.SubjectHeader] = subject;
+                }
+            });
+
+        return builder.Build();
     }
 
     public new async ValueTask DisposeAsync()

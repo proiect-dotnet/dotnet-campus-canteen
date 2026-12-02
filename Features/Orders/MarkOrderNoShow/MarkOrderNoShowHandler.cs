@@ -1,6 +1,7 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Orders.Notifications;
 
 namespace dotnet_campus_canteen.Features.Orders.MarkOrderNoShow;
 
@@ -9,14 +10,17 @@ public class MarkOrderNoShowHandler : ICommandHandler<MarkOrderNoShowCommand, Ma
   private readonly IOrderRepository _repo;
   private readonly ILogger<MarkOrderNoShowHandler> _logger;
   private readonly TimeProvider _timeProvider;
+  private readonly IOrderStatusNotifier _notifier;
 
   public MarkOrderNoShowHandler(
       IOrderRepository repo,
       ILogger<MarkOrderNoShowHandler> logger,
+      IOrderStatusNotifier notifier,
       TimeProvider? timeProvider = null)
   {
     _repo = repo;
     _logger = logger;
+    _notifier = notifier;
     _timeProvider = timeProvider ?? TimeProvider.System;
   }
 
@@ -46,6 +50,7 @@ public class MarkOrderNoShowHandler : ICommandHandler<MarkOrderNoShowCommand, Ma
     }
 
     _logger.LogInformation("Successfully marked Order with ID {Id} as NoShow", command.Id);
+    await _notifier.NotifyStatusChangedSafelyAsync(order, _timeProvider, _logger);
     return Result.Success(new MarkOrderNoShowResponse(order.Id, order.Status));
   }
 }
