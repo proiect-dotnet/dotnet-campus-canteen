@@ -149,6 +149,9 @@ public sealed class FakeStudentRepository : IStudentRepository
         return Task.FromResult(Result.Success());
     }
 
+    public Task<bool> ExistsAsync(Guid id) =>
+        Task.FromResult(Students.Any(student => student.Id == id));
+
     public Task<Student?> GetByIdAsync(Guid id) =>
         Task.FromResult(Students.SingleOrDefault(student => student.Id == id));
 

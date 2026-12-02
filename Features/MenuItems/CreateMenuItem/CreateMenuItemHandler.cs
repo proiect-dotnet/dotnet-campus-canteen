@@ -25,7 +25,7 @@ public class CreateMenuItemHandler : ICommandHandler<CreateMenuItemCommand, Crea
     {
       ingredients = MenuItem.ExpandIngredientCounts(command.IngredientCounts);
     }
-    var menuItemResult = MenuItem.Create(newId, price, command.Name, command.ImgUrl, command.Description, ingredients);
+    var menuItemResult = MenuItem.Create(newId, price, command.Name, command.ImgUrl, command.Description, ingredients, command.ExplicitAllergens);
     if (menuItemResult.IsFailure)
     {
       _logger.LogWarning("Failed to create MenuItem with Name {name} due to validation error: {Message}", command.Name, menuItemResult.Error!.Message);

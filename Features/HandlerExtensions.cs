@@ -42,10 +42,12 @@ using dotnet_campus_canteen.Features.Students.CreateStudent;
 using dotnet_campus_canteen.Features.Students.DeleteStudent;
 using dotnet_campus_canteen.Features.Students.GetStudentById;
 using dotnet_campus_canteen.Features.Students.GetStudentByPhoneNumber;
+using dotnet_campus_canteen.Features.Students.GetStudentPenaltyStatus;
 using dotnet_campus_canteen.Features.Students.GetStudents;
 using dotnet_campus_canteen.Features.Students.GetStudentsByLastName;
 using dotnet_campus_canteen.Features.Students.RemoveOrderFromStudent;
 using dotnet_campus_canteen.Features.Students.UpdateStudent;
+using dotnet_campus_canteen.Features.Students.UpdateStudentAllergies;
 using dotnet_campus_canteen.Features.Students.UpdateStudentFirstName;
 using dotnet_campus_canteen.Features.Students.UpdateStudentLastName;
 using dotnet_campus_canteen.Features.Students.UpdateStudentPhoneNumber;
@@ -109,6 +111,7 @@ public static class HandlerExtensions
     services.AddScoped<ICommandHandler<AddOrderToStudentCommand, AddOrderToStudentResponse>, AddOrderToStudentHandler>();
     services.AddScoped<ICommandHandler<DeleteStudentCommand>, DeleteStudentHandler>();
     services.AddScoped<IQueryHandler<GetStudentByIdQuery, GetStudentByIdResponse>, GetStudentByIdHandler>();
+    services.AddScoped<IQueryHandler<GetStudentPenaltyStatusQuery, GetStudentPenaltyStatusResponse>, GetStudentPenaltyStatusHandler>();
     services.AddScoped<IQueryHandler<GetStudentByPhoneNumberQuery, GetStudentByPhoneNumberResponse>, GetStudentByPhoneNumberHandler>();
     services.AddScoped<IQueryHandler<GetStudentsQuery, IReadOnlyList<GetStudentsResponse>>, GetStudentsHandler>();
     services.AddScoped<IQueryHandler<GetStudentsByLastNameQuery, IReadOnlyList<GetStudentsByLastNameResponse>>, GetStudentsByLastNameHandler>();
@@ -117,6 +120,7 @@ public static class HandlerExtensions
     services.AddScoped<ICommandHandler<UpdateStudentFirstNameCommand, UpdateStudentFirstNameResponse>, UpdateStudentFirstNameHandler>();
     services.AddScoped<ICommandHandler<UpdateStudentLastNameCommand, UpdateStudentLastNameResponse>, UpdateStudentLastNameHandler>();
     services.AddScoped<ICommandHandler<UpdateStudentPhoneNumberCommand, UpdateStudentPhoneNumberResponse>, UpdateStudentPhoneNumberHandler>();
+    services.AddScoped<ICommandHandler<UpdateStudentAllergiesCommand, UpdateStudentAllergiesResponse>, UpdateStudentAllergiesHandler>();
 
     // Forecasting
     services.AddScoped<IQueryHandler<GetOrderForecastQuery, IReadOnlyList<GetOrderForecastResponse>>, GetOrderForecastHandler>();

@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.Allergens;
 using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 
@@ -10,4 +11,5 @@ public record CreateMenuItemCommand(
     string ImgUrl,
     string? Description,
     IReadOnlyCollection<Ingredient>? Ingredients,
-    IReadOnlyDictionary<Ingredient, int>? IngredientCounts = null);
+    IReadOnlyDictionary<Ingredient, int>? IngredientCounts = null,
+    IReadOnlyCollection<Allergen>? ExplicitAllergens = null);

@@ -9,6 +9,7 @@ public static class DailyMenuSuggestionEvaluator
 {
   public static DailyMenuSuggestionEvaluation? Evaluate(IDemandForecaster forecaster, IReadOnlyList<MenuItemSalesHistory> histories, int size, int holdoutDays = ForecastEvaluator.DefaultHoldoutDays)
   {
+    // Each history needs the holdout period plus at least one extra full week (7 days) of training data to backtest.
     if (histories.Count == 0 || size <= 0 || holdoutDays <= 0 || histories.Any(h => h.History.Count <= holdoutDays + 7))
     {
       return null;

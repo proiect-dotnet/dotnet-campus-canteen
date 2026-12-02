@@ -7,6 +7,7 @@ using dotnet_campus_canteen.Domain.Students;
 using dotnet_campus_canteen.Infrastructure.DataSeeding;
 using dotnet_campus_canteen.Infrastructure.Encryption;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace dotnet_campus_canteen.Infrastructure;
 
@@ -50,7 +51,15 @@ public static class DatabaseExtensions
       await db.Database.EnsureCreatedAsync();
 
       var seeder = scope.ServiceProvider.GetRequiredService<IDataSeeder>();
-      await seeder.SeedAsync(db);
+      var seedingOptions = scope.ServiceProvider.GetService<IOptions<DataSeedingOptions>>()?.Value
+                           ?? new DataSeedingOptions();
+      var seederOptions = new DataSeederOptions
+      {
+        LunchHours = seedingOptions.LunchHours,
+        DinnerHours = seedingOptions.DinnerHours,
+        SlotMinutes = seedingOptions.SlotMinutes,
+      };
+      await seeder.SeedAsync(db, seederOptions);
       app.Logger.LogInformation("Database recreated and seeded with fresh valid random data.");
     }
     else

@@ -12,17 +12,20 @@ public class UpdateOrderHandler : ICommandHandler<UpdateOrderCommand, UpdateOrde
   private readonly IMenuItemRepository _menuItemRepo;
   private readonly IStockRepository _stockRepo;
   private readonly ILogger<UpdateOrderHandler> _logger;
+  private readonly TimeProvider _timeProvider;
 
   public UpdateOrderHandler(
       IOrderRepository repo,
       IMenuItemRepository menuItemRepo,
       IStockRepository stockRepo,
-      ILogger<UpdateOrderHandler> logger)
+      ILogger<UpdateOrderHandler> logger,
+      TimeProvider? timeProvider = null)
   {
     _repo = repo;
     _menuItemRepo = menuItemRepo;
     _stockRepo = stockRepo;
     _logger = logger;
+    _timeProvider = timeProvider ?? TimeProvider.System;
   }
 
   public async Task<Result<UpdateOrderResponse>> HandleAsync(UpdateOrderCommand command)
@@ -43,7 +46,7 @@ public class UpdateOrderHandler : ICommandHandler<UpdateOrderCommand, UpdateOrde
       OrderStatus.Ready => order.MarkReady(),
       OrderStatus.Cancelled => order.Cancel(),
       OrderStatus.PickedUp => order.MarkPickedUp(),
-      OrderStatus.NoShow => order.MarkNoShow(),
+      OrderStatus.NoShow => order.MarkNoShow(_timeProvider.GetUtcNow()),
       _ => Result.Failure(new Error("InvalidOrderStatusTransition", $"Invalid order status transition to {command.Status}"))
     };
 

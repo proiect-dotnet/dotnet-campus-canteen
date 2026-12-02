@@ -18,6 +18,10 @@ public static class SyntheticOrderHistoryGenerator
   private const double GrowthPerDay = 0.01;
   private const double ShareNoiseStdDev = 0.15;
 
+  // Per-product base popularity multiplier drawn uniformly from [PopularityBase, PopularityBase + PopularitySpan).
+  private const double PopularityBase = 0.7;
+  private const double PopularitySpan = 0.6;
+
   public static IReadOnlyList<DailyOrderCount> Generate(DateOnly lastDay, int days = DefaultDays, int seed = DefaultSeed)
   {
     if (days <= 0)
@@ -45,7 +49,7 @@ public static class SyntheticOrderHistoryGenerator
     var totals = Generate(lastDay, days, seed);
     var ids = menuItemIds.Distinct().Order().ToList();
     var randoms = ids.Select((_, item) => new Random(seed + 1 + item)).ToList();
-    var popularity = randoms.Select(r => 0.7 + 0.6 * r.NextDouble()).ToList();
+    var popularity = randoms.Select(r => PopularityBase + PopularitySpan * r.NextDouble()).ToList();
     var series = ids.Select(_ => new List<DailyOrderCount>(days)).ToList();
 
     for (int day = 0; day < days; day++)

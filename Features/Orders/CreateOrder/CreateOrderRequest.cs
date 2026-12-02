@@ -5,4 +5,5 @@ public record CreateOrderRequest(
     CreateOrderPickupWindowRequest? PickupWindow,
     DateTime? Start,
     DateTime? End,
-    List<CreateOrderLineRequest>? Lines);
+    List<CreateOrderLineRequest>? Lines,
+    bool AcknowledgeAllergens = false);
