@@ -1,13 +1,30 @@
+import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { errorMessage } from "../../api/errors";
-import { STATUS, ingredientLabel, money } from "../../api/labels";
-import { OrderStatus } from "../../api/types";
-import { ErrorState, Loading, Notice } from "../../components/States";
+import { STATUS, money } from "../../api/labels";
+import { OrderStatus, type ReadyTime } from "../../api/types";
+import { ReadyTimeline } from "../../components/charts/ReadyTimeline";
+import { ErrorState, ListSkeleton, Notice } from "../../components/States";
 import { StatusBadge, StatusTrack } from "../../components/Status";
 import { formatTime, friendlyDay, localDateOf } from "../../lib/dates";
 import { useAsync } from "../../lib/useAsync";
+
+/** Estimarea ML (GET /me/orders/{id}/ready-time) sau, dacă lipsește, motivul. */
+function Estimate({ status, ready }: { status: OrderStatus; ready: ReadyTime }) {
+  if (status === OrderStatus.Placed) {
+    return <p className="hint">Estimarea de timp apare după ce bucătăria confirmă comanda.</p>;
+  }
+  if (status === OrderStatus.Cooking || status === OrderStatus.AlmostReady) {
+    if (ready.confirmedAt && ready.estimatedReadyFrom && ready.estimatedReadyTo) {
+      return <ReadyTimeline confirmedAt={ready.confirmedAt} from={ready.estimatedReadyFrom} to={ready.estimatedReadyTo} />;
+    }
+    return <p className="hint">Nu avem o estimare pentru această comandă. Statusul se actualizează singur.</p>;
+  }
+  if (status === OrderStatus.Ready) return <p className="estimate-done">Comanda te așteaptă la ghișeu.</p>;
+  return null;
+}
 
 export function OrderPage() {
   const { id = "" } = useParams();
@@ -22,11 +39,7 @@ export function OrderPage() {
   // Se reîmprospătează la 10 secunde: „Aproape gata" e setat automat de server.
   const data = useAsync(
     async () => {
-      const [order, ready, items] = await Promise.all([
-        api.student.order(id),
-        api.student.readyTime(id),
-        api.student.menuItems(),
-      ]);
+      const [order, ready, items] = await Promise.all([api.student.order(id), api.student.readyTime(id), api.student.menuItems()]);
       return { order, ready, names: new Map(items.map((i) => [i.id, i.name])) };
     },
     [id],
@@ -38,19 +51,37 @@ export function OrderPage() {
     try {
       await api.student.cancel(id);
       setNotice({ tone: "success", text: "Comanda a fost anulată." });
-      setConfirming(false);
-      await data.refresh();
     } catch (err) {
       setNotice({ tone: "error", text: errorMessage(err, "cancelOrder") });
-      setConfirming(false);
-      await data.refresh();
     } finally {
+      setConfirming(false);
       setBusy(false);
+      await data.refresh();
     }
   }
 
-  if (data.state.kind === "loading") return <Loading label="Se încarcă comanda…" />;
-  if (data.state.kind === "error") return <ErrorState error={data.state.error} onRetry={data.reload} />;
+  const back = (
+    <p className="eyebrow">
+      <Link to="/student/comenzi" className="link link--icon">
+        <ArrowLeft size={16} aria-hidden="true" /> Comenzile mele
+      </Link>
+    </p>
+  );
+
+  if (data.state.kind === "loading")
+    return (
+      <section className="narrow">
+        {back}
+        <ListSkeleton rows={2} />
+      </section>
+    );
+  if (data.state.kind === "error")
+    return (
+      <section className="narrow">
+        {back}
+        <ErrorState error={data.state.error} onRetry={data.reload} />
+      </section>
+    );
 
   const { order, ready, names } = data.state.data;
   const status = order.status;
@@ -61,11 +92,7 @@ export function OrderPage() {
 
   return (
     <section className="narrow">
-      <p className="eyebrow">
-        <Link to="/student/comenzi" className="link">
-          ← Comenzile mele
-        </Link>
-      </p>
+      {back}
       <h1 className="h1">Comanda ta</h1>
       <p className="lead">
         Ridicare {day}, între <strong className="num">{window}</strong>
@@ -78,29 +105,11 @@ export function OrderPage() {
       )}
 
       <div className="panel order-status" aria-live="polite">
-        {inTrack ? (
-          <>
-            <StatusTrack status={status} />
-            <p className="order-status__now">
-              <StatusBadge status={status} /> <span className="muted">{info.hint}</span>
-            </p>
-            {ready.estimatedReadyFrom && ready.estimatedReadyTo && (status === OrderStatus.Cooking || status === OrderStatus.AlmostReady) && (
-              <p className="estimate">
-                Estimare: gata între{" "}
-                <strong className="num">
-                  {formatTime(ready.estimatedReadyFrom)} și {formatTime(ready.estimatedReadyTo)}
-                </strong>
-              </p>
-            )}
-            {status === OrderStatus.Placed && (
-              <p className="hint">Estimarea de timp apare după ce bucătăria confirmă comanda.</p>
-            )}
-          </>
-        ) : (
-          <p className="order-status__now">
-            <StatusBadge status={status} /> <span className="muted">{info.hint}</span>
-          </p>
-        )}
+        {inTrack && <StatusTrack status={status} />}
+        <p className="order-status__now">
+          <StatusBadge status={status} /> <span className="muted">{info.hint}</span>
+        </p>
+        <Estimate status={status} ready={ready} />
       </div>
 
       <h2 className="h2">Ce ai comandat</h2>
@@ -109,9 +118,6 @@ export function OrderPage() {
           <li key={line.menuItemId} className="receipt__row">
             <span>
               <span className="num">{line.quantity}×</span> {names.get(line.menuItemId) ?? "Fel scos din catalog"}
-              {line.removedIngredients && line.removedIngredients.length > 0 && (
-                <span className="receipt__note">fără {line.removedIngredients.map((i) => ingredientLabel(i).toLowerCase()).join(", ")}</span>
-              )}
             </span>
             <span className="num">{money(line.unitPrice * line.quantity, line.currency)}</span>
           </li>

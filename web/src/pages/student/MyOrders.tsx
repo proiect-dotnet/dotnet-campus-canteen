@@ -1,39 +1,40 @@
+import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import { money } from "../../api/labels";
-import { Empty, ErrorState, Loading } from "../../components/States";
+import { Empty, ErrorState, ListSkeleton } from "../../components/States";
 import { StatusBadge } from "../../components/Status";
 import { formatTime, friendlyDay, localDateOf } from "../../lib/dates";
 import { useAsync } from "../../lib/useAsync";
-import { Identify } from "./Identify";
 
-export function MyOrders({ studentId, onIdentified }: { studentId: string | null; onIdentified: (id: string) => void }) {
-  const data = useAsync(async () => {
-    if (!studentId) return null;
-    const [orders, items] = await Promise.all([api.student.orders(studentId), api.student.menuItems()]);
-    const names = new Map(items.map((i) => [i.id, i.name]));
-    const sorted = [...orders].sort((a, b) => +new Date(b.pickupWindow.start) - +new Date(a.pickupWindow.start));
-    return { orders: sorted, names };
-  }, [studentId], 15_000);
-
-  if (!studentId) return <Identify onIdentified={onIdentified} />;
-  const names = data.state.kind === "ready" && data.state.data ? data.state.data.names : new Map<string, string>();
+export function MyOrders() {
+  const data = useAsync(
+    async () => {
+      const [orders, items] = await Promise.all([api.student.orders(), api.student.menuItems()]);
+      const names = new Map(items.map((i) => [i.id, i.name]));
+      const sorted = [...orders].sort((a, b) => +new Date(b.pickupWindow.start) - +new Date(a.pickupWindow.start));
+      return { orders: sorted, names };
+    },
+    [],
+    15_000,
+  );
 
   return (
     <section className="narrow">
       <h1 className="h1">Comenzile mele</h1>
-      {data.state.kind === "loading" && <Loading />}
+      {data.state.kind === "loading" && <ListSkeleton rows={3} />}
       {data.state.kind === "error" && <ErrorState error={data.state.error} onRetry={data.reload} />}
-      {data.state.kind === "ready" && data.state.data && data.state.data.orders.length === 0 && (
+      {data.state.kind === "ready" && data.state.data.orders.length === 0 && (
         <Empty title="Nu ai nicio comandă încă.">
           <Link to="/student" className="link">
-            Vezi meniul
+            Vezi meniul și comandă
           </Link>
         </Empty>
       )}
-      {data.state.kind === "ready" && data.state.data && data.state.data.orders.length > 0 && (
+      {data.state.kind === "ready" && data.state.data.orders.length > 0 && (
         <ul className="order-list">
           {data.state.data.orders.map((o) => {
+            const names = data.state.kind === "ready" ? data.state.data.names : new Map<string, string>();
             const summary = o.lines.map((l) => `${l.quantity}× ${names.get(l.menuItemId) ?? "fel"}`).join(", ");
             return (
               <li key={o.id}>
@@ -47,6 +48,7 @@ export function MyOrders({ studentId, onIdentified }: { studentId: string | null
                     <StatusBadge status={o.status} />
                     <span className="num">{money(o.total.value, o.total.currency)}</span>
                   </span>
+                  <ChevronRight size={18} aria-hidden="true" className="order-row__chevron" />
                 </Link>
               </li>
             );

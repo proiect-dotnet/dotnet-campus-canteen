@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import { errorMessage, isAllergenConflict, isNotFound } from "../../api/errors";
 import { ACTIVE_STATUSES, STATUS, allergenLabel, money } from "../../api/labels";
-import type { MenuItem, Student } from "../../api/types";
+import type { MenuItem } from "../../api/types";
 import { Empty, ErrorState, Loading, Notice } from "../../components/States";
 import {
   friendlyDay,
@@ -17,7 +17,7 @@ import {
   tomorrow,
 } from "../../lib/dates";
 import { useAsync } from "../../lib/useAsync";
-import { Identify } from "./Identify";
+import { useStudent } from "./StudentArea";
 
 // Opțiunea „fără un ingredient" (removedIngredients) e acceptată de POST /orders, dar
 // GET /orders nu o mai întoarce, deci bucătăria n-ar vedea-o. Am scos-o intenționat din interfață.
@@ -27,7 +27,8 @@ interface Line {
 
 const MAX_PORTIONS = 10;
 
-export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch: () => void }) {
+export function StudentMenu() {
+  const student = useStudent();
   const navigate = useNavigate();
   const canOrderToday = isBeforeCutoff();
   const [date, setDate] = useState(canOrderToday ? today() : tomorrow());
@@ -55,11 +56,11 @@ export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch:
   }, [date]);
 
   // Dacă statusul nu se poate citi, nu blocăm nimic: backend-ul verifică oricum la plasare.
-  const penalty = useAsync(() => api.student.penaltyStatus(student.id).catch(() => null), [student.id]);
+  const penalty = useAsync(() => api.student.penaltyStatus().catch(() => null), [student.id]);
   const restricted = penalty.state.kind === "ready" && penalty.state.data?.isRestricted === true;
 
   const active = useAsync(
-    async () => (await api.student.orders(student.id)).filter((o) => ACTIVE_STATUSES.includes(o.status)),
+    async () => (await api.student.orders()).filter((o) => ACTIVE_STATUSES.includes(o.status)),
     [student.id],
   );
 
@@ -92,7 +93,6 @@ export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch:
     setError(null);
     try {
       const order = await api.student.placeOrder({
-        studentId: student.id,
         pickupWindow: { start: localDateTime(date, slot), end: localDateTime(date, slot + SLOT_LENGTH) },
         lines: chosen.map((i) => ({ menuItemId: i.id, quantity: lines[i.id].quantity })),
         acknowledgeAllergens: needsAck,
@@ -113,14 +113,6 @@ export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch:
 
   return (
     <section className="student">
-      <div className="student__who">
-        <span>
-          Comanzi ca <strong>{student.firstName} {student.lastName}</strong>
-        </span>
-        <button type="button" className="link" onClick={onSwitch}>
-          Schimbă studentul
-        </button>
-      </div>
 
       {active.state.kind === "ready" && active.state.data.length > 0 && (
         <Link className="active-order" to={`/student/comanda/${active.state.data[0].id}`}>
@@ -253,26 +245,4 @@ export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch:
       )}
     </section>
   );
-}
-
-/** Pagina /student: întâi identificare, apoi meniul. */
-export function StudentHome({
-  studentId,
-  onIdentified,
-  onSwitch,
-}: {
-  studentId: string | null;
-  onIdentified: (id: string) => void;
-  onSwitch: () => void;
-}) {
-  const student = useAsync(async () => (studentId ? api.student.byId(studentId) : null), [studentId]);
-
-  if (!studentId) return <Identify onIdentified={onIdentified} />;
-  if (student.state.kind === "loading") return <Loading />;
-  if (student.state.kind === "error") {
-    if (isNotFound(student.state.error)) return <Identify onIdentified={onIdentified} />;
-    return <ErrorState error={student.state.error} onRetry={student.reload} />;
-  }
-  if (!student.state.data) return <Identify onIdentified={onIdentified} />;
-  return <StudentMenu student={student.state.data} onSwitch={onSwitch} />;
 }
