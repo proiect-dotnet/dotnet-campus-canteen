@@ -21,6 +21,7 @@ public static class EndpointExtensions
     app.MapStockEndpoints();
     app.MapForecastEndpoints();
     app.MapReportsEndpoints();
+    app.MapAccountFeatureEndpoints();
 
     return app;
   }

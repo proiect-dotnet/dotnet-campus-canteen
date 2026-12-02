@@ -15,6 +15,9 @@ public static class AuthorizationPolicies
 
   /// <summary>Requires any authenticated user, regardless of realm role.</summary>
   public const string Authenticated = "Authenticated";
+
+  /// <summary>Requires the Keycloak realm role <c>admin</c>.</summary>
+  public const string Admin = "Admin";
 }
 
 /// <summary>
@@ -25,4 +28,5 @@ public static class KeycloakRealmRoles
 {
   public const string Student = "student";
   public const string KitchenStaff = "kitchen-staff";
+  public const string Admin = "admin";
 }
