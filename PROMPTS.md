@@ -1684,3 +1684,44 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 
 - **Verification:** `dotnet build dotnet-campus-canteen.slnx -c Release` — 0 warnings, 0 errors on net11. Unit 340/340 pass excluding the raw-SSA ML classes (the 24 SSA failures are the known arm64-macOS `FftUtils` native limitation; they pass on CI with libomp). Integration 221/221 pass (forecast/suggestion endpoints work via the baseline fallback). `tests/` 4/4. Coverage collection + reportgenerator work on net11. Live checks: SignalR delivers one event per transition with per-student isolation; `/api/v1/forecast/orders` returns 200 baseline data; the published net11 app boots and serves `/swagger` (200). Open item: a live `docker build` was not run (daemon unavailable); the publish + runtime boot were validated locally instead.
 - **Not mine (pre-existing, untouched this session):** `docker-compose.yaml`, `Domain/Ingredients/Ingredient.cs`, `keycloak/import/campus-canteen-realm.json`, `CampusCanteen.Flow.postman_collection.json`, and `web/` were already modified/untracked before this work began and were not altered here.
+
+## [2026-12-02] — Account-linked v2 slices, admin role and their integration tests
+
+### Prompt
+Add real accounts with roles to the web client (student / kitchen / admin), building on the existing Keycloak setup: link a Keycloak account to a Student, let a student see and cancel only their own orders, add an admin role, expose the forecast history for charts, and cover it with integration tests without changing the existing tests.
+
+### Skill used
+cqrs (new slices) and integration-testing (SKILL.md as of 2026-12-02)
+
+### Inspection findings
+| Method | Route | Policy | Success | Failures |
+|---|---|---|---|---|
+| GET | /api/v2/me | Authenticated | 200 (Student null until the profile exists) | 401 |
+| POST | /api/v2/me/profile | StudentOnly | 201 | 400 invalid phone, 403 wrong role, 409 profile already exists |
+| GET/POST | /api/v2/me/orders | StudentOnly | 200 / 201 | 404 no profile, 400 domain rules (allergens, cutoff, stock) |
+| GET | /api/v2/me/orders/{id}, /{id}/ready-time | StudentOnly | 200 | 404 missing or another student's order |
+| POST | /api/v2/me/orders/{id}/cancel | StudentOnly | 200 | 404 another student's order, 400 status rules |
+| GET | /api/v2/me/penalty-status | StudentOnly | 200 | 404 no profile |
+| GET | /api/v2/admin/reports/daily | Admin | 200 | 401, 403 |
+| GET | /api/v2/kitchen/forecast/orders/history | KitchenStaff (admin included) | 200 | 400 days outside 1–365, 403 |
+
+Domain rules: one account ↔ one student (`StudentAccounts`, unique StudentId); another student's order is reported as 404, like a missing one.
+
+### Files created or modified
+| File | Action | Reason |
+|---|---|---|
+| Domain/Accounts/*, Infrastructure/SqliteStudentAccountRepository.cs, Infrastructure/Configurations/StudentAccountConfiguration.cs | Created | account ↔ student link |
+| Features/Me/**, Features/Forecasting/GetOrderHistory/**, Features/AccountFeatureExtensions.cs | Created | new slices, reusing existing handlers |
+| Infrastructure/Authentication/AuthorizationPolicies.cs, AuthenticationExtensions.cs | Modified | Admin policy; KitchenStaff also accepts admin |
+| Features/HandlerExtensions.cs, Features/EndpointExtensions.cs | Modified (one line each) | register services and routes |
+| dotnet-campus-canteen.IntegrationTests/Infrastructure/TestAuthHandler.cs | Modified | optional X-Test-User header (two distinct students in one test); unchanged without it |
+| dotnet-campus-canteen.IntegrationTests/Features/Me/*, Features/Authorization/AdminRoleAuthorizationTests.cs | Created | 27 tests |
+
+### Test results
+- New tests: 27 passed, 0 failed. Full suite: see the final run in the session report (all existing tests unchanged and passing).
+
+### Skill changes made
+None. Deviation noted: the new Me handlers depend on existing handler interfaces (composition) in addition to repositories, so ownership is added without duplicating business rules.
+
+### Outcome
+Ownership is enforced server-side from the token; existing v1 routes stay anonymous by team decision.

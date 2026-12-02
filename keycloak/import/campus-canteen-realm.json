@@ -1,8 +1,27 @@
 {
   "realm": "campus-canteen",
+  "displayName": "Cantina din campus",
   "enabled": true,
   "sslRequired": "none",
-  "registrationAllowed": false,
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "passwordPolicy": "length(8) and digits(1)",
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "ro",
+    "en"
+  ],
+  "defaultLocale": "ro",
   "roles": {
     "realm": [
       {
@@ -12,6 +31,20 @@
       {
         "name": "kitchen-staff",
         "description": "Campus canteen kitchen-staff role (dev seed). Placed in realm_access.roles of issued tokens."
+      },
+      {
+        "name": "admin",
+        "description": "Campus canteen administrator (dev seed). Reports, forecasts, stock and products; may also do kitchen work."
+      },
+      {
+        "name": "default-roles-campus-canteen",
+        "description": "Roles every new account gets. Public self-registration therefore creates students only.",
+        "composite": true,
+        "composites": {
+          "realm": [
+            "student"
+          ]
+        }
       }
     ]
   },
@@ -39,6 +72,7 @@
         "http://localhost:8080",
         "http://localhost:10000",
         "http://localhost:5119",
+        "http://localhost:5173",
         "+"
       ],
       "attributes": {
@@ -96,6 +130,37 @@
       "realmRoles": [
         "kitchen-staff"
       ]
+    },
+    {
+      "username": "admin1",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "admin1@example.com",
+      "firstName": "Ada",
+      "lastName": "Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admin123",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "admin"
+      ],
+      "clientRoles": {
+        "realm-management": [
+          "view-users",
+          "query-users",
+          "manage-users",
+          "view-realm"
+        ]
+      }
     }
-  ]
+  ],
+  "defaultRole": {
+    "name": "default-roles-campus-canteen",
+    "description": "Roles every new account gets. Public self-registration therefore creates students only.",
+    "composite": true
+  }
 }

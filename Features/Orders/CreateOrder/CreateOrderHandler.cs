@@ -21,10 +21,6 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
   private readonly IUnitOfWork? _unitOfWork;
   private readonly TimeOnly _orderCutoff;
 
-  // Configured per-window limits outside this inclusive range are ignored and fall back to the default.
-  private const int MinConfigurableOrdersPerWindow = 15;
-  private const int MaxConfigurableOrdersPerWindow = 25;
-
   public static readonly TimeOnly OrderCutoff = new(10, 0);
 
   public CreateOrderHandler(
@@ -45,10 +41,8 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     _logger = logger;
     _timeProvider = timeProvider;
     _unitOfWork = unitOfWork;
-    var configuredLimit = options?.Value?.MaxOrdersPerWindow;
-    _maxOrdersPerWindow = configuredLimit is >= MinConfigurableOrdersPerWindow and <= MaxConfigurableOrdersPerWindow
-        ? configuredLimit.Value
-        : PickupWindowAvailabilityService.DefaultMaxOrdersPerWindow;
+    _maxOrdersPerWindow = options?.Value?.GetEffectiveMaxOrdersPerWindow()
+        ?? PickupWindowAvailabilityService.DefaultMaxOrdersPerWindow;
 
     // Use the configured cutoff when present and valid; otherwise fall back to the static default
     // so the two sibling handlers that reference CreateOrderHandler.OrderCutoff stay consistent.

@@ -13,12 +13,13 @@ public sealed class ConfirmOrderHandlerTests
     private readonly FakeOrderRepository _orderRepo = new();
     private readonly FakeMenuItemRepository _menuItemRepo = new();
     private readonly FakeReadyTimeEstimator _estimator = new();
+    private readonly FakeOrderStatusNotifier _notifier = new();
     private readonly ConfirmOrderHandler _handler;
 
     public ConfirmOrderHandlerTests()
     {
         _menuItemRepo.Items.Add(Burger);
-        _handler = new ConfirmOrderHandler(_orderRepo, _menuItemRepo, _estimator, new FakeTimeProvider(Noon), NullLogger<ConfirmOrderHandler>.Instance);
+        _handler = new ConfirmOrderHandler(_orderRepo, _menuItemRepo, _estimator, new FakeTimeProvider(Noon), NullLogger<ConfirmOrderHandler>.Instance, _notifier);
     }
 
     [Fact]

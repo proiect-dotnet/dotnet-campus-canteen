@@ -13,8 +13,10 @@ namespace dotnet_campus_canteen.Tests.Features.Orders;
 public sealed class MarkOrderReadyHandlerTests
 {
     private readonly FakeOrderRepository _repo = new();
+    private readonly FakeOrderStatusNotifier _notifier = new();
 
-    private MarkOrderReadyHandler Handler() => new(_repo, NullLogger<MarkOrderReadyHandler>.Instance);
+    private MarkOrderReadyHandler Handler() =>
+        new(_repo, NullLogger<MarkOrderReadyHandler>.Instance, _notifier, new FakeTimeProvider(Noon));
 
     [Fact]
     public async Task Given_CookingOrder_When_MarkingReady_Then_ReturnsReady()
@@ -63,9 +65,10 @@ public sealed class MarkOrderReadyHandlerTests
 public sealed class MarkOrderPickedUpHandlerTests
 {
     private readonly FakeOrderRepository _repo = new();
+    private readonly FakeOrderStatusNotifier _notifier = new();
 
     private MarkOrderPickedUpHandler Handler(FakeTimeProvider? tp = null) =>
-        new(_repo, NullLogger<MarkOrderPickedUpHandler>.Instance, tp ?? FakeTimeProvider.AfterCutoffForPickup());
+        new(_repo, NullLogger<MarkOrderPickedUpHandler>.Instance, tp ?? FakeTimeProvider.AfterCutoffForPickup(), _notifier);
 
     [Fact]
     public async Task Given_AlmostReadyOrder_When_MarkingPickedUpAfter10_Then_ReturnsPickedUp()
@@ -121,8 +124,10 @@ public sealed class MarkOrderPickedUpHandlerTests
 public sealed class MarkOrderNoShowHandlerTests
 {
     private readonly FakeOrderRepository _repo = new();
+    private readonly FakeOrderStatusNotifier _notifier = new();
 
-    private MarkOrderNoShowHandler Handler() => new(_repo, NullLogger<MarkOrderNoShowHandler>.Instance);
+    private MarkOrderNoShowHandler Handler() =>
+        new(_repo, NullLogger<MarkOrderNoShowHandler>.Instance, _notifier);
 
     [Fact]
     public async Task Given_ReadyOrder_When_MarkingNoShow_Then_ReturnsNoShow()

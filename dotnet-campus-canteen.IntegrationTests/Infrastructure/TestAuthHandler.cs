@@ -26,6 +26,16 @@ public sealed class TestAuthHandler : AuthenticationHandler<AuthenticationScheme
 {
     public const string SchemeName = "Test";
     public const string RoleHeader = "X-Test-Role";
+
+    /// <summary>
+    /// Optional: the account id (the "sub" / NameIdentifier claim) of the caller. Lets one
+    /// test act as two different users with the same role (used by the /me and pickup-window
+    /// tests, and by the order hub to form the per-student group). Defaults to "test-{role}"
+    /// when absent. Two header names are accepted for backward compatibility.
+    /// </summary>
+    public const string UserHeader = "X-Test-User";
+
+    /// <summary>Alias of <see cref="UserHeader"/> (used by the SignalR notification tests).</summary>
     public const string SubjectHeader = "X-Test-Subject";
     public const string AnonymousValue = "anonymous";
 
@@ -52,17 +62,21 @@ public sealed class TestAuthHandler : AuthenticationHandler<AuthenticationScheme
             return Task.FromResult(AuthenticateResult.NoResult());
         }
 
-        // Tests may pin a stable subject (used by the order hub to form the per-student
-        // group); otherwise the subject defaults to the role, as before.
-        var subject = Request.Headers.TryGetValue(SubjectHeader, out var subjectValues)
-            && !string.IsNullOrWhiteSpace(subjectValues.ToString())
-                ? subjectValues.ToString().Trim()
+        // Either header pins a stable subject (the "sub"/NameIdentifier claim): X-Test-User
+        // (/me + pickup-window tests) or its alias X-Test-Subject (SignalR notification tests).
+        // Defaults to "test-{role}" when neither is present.
+        var userId = Request.Headers.TryGetValue(UserHeader, out var users) && !string.IsNullOrWhiteSpace(users.ToString())
+            ? users.ToString().Trim()
+            : Request.Headers.TryGetValue(SubjectHeader, out var subjects) && !string.IsNullOrWhiteSpace(subjects.ToString())
+                ? subjects.ToString().Trim()
                 : $"test-{role}";
 
         var claims = new[]
         {
-            new Claim(ClaimTypes.NameIdentifier, subject),
-            new Claim(ClaimTypes.Name, $"test-{role}"),
+            new Claim(ClaimTypes.NameIdentifier, userId),
+            new Claim(ClaimTypes.Name, userId),
+            new Claim(ClaimTypes.GivenName, "Test"),
+            new Claim(ClaimTypes.Surname, userId),
             new Claim(ClaimTypes.Role, role),
         };
 

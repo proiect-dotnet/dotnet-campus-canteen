@@ -177,6 +177,7 @@ public sealed class FakeStudentRepository : IStudentRepository
 public sealed class FakeOrderRepository : IOrderRepository
 {
     public List<Order> Orders { get; } = [];
+    public Result UpdateResult { get; set; } = Result.Success();
 
     public Task<Result> AddAsync(Order order)
     {
@@ -197,7 +198,7 @@ public sealed class FakeOrderRepository : IOrderRepository
         Task.FromResult<IReadOnlyList<Order>>(Orders.Where(order => statuses.Contains(order.Status)).ToList());
 
     public Task<Result> UpdateAsync(Order order) =>
-        Task.FromResult(Result.Success());
+        Task.FromResult(UpdateResult);
 
     public Task<Result> DeleteAsync(Guid id)
     {
