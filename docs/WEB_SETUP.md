@@ -62,11 +62,12 @@ Toate sunt citite din codul backend (`Features/**/…Endpoint.cs`) și au fost a
 | Ecran | Metodă | Rută |
 |---|---|---|
 | Student: identificare | GET | `/api/v1/student/phonenumber/{telefon}` |
-| Student: profil nou | POST | `/api/v1/student` |
+| Student: profil nou (cu alergii) | POST | `/api/v1/student` |
+| Student: restricție după neridicări | GET | `/api/v1/students/{id}/penalty-status` (atenție: `students`, la plural) |
 | Student: date profil | GET | `/api/v1/student/{id}` |
 | Student: meniu | GET | `/api/v1/student/dailymenus/date/{yyyy-MM-dd}` |
 | Student: meniu (nume, prețuri) | GET | `/api/v1/student/menuitem` |
-| Student: plasare comandă | POST | `/api/v1/student/orders` |
+| Student: plasare comandă | POST | `/api/v1/student/orders` (cu `acknowledgeAllergens` după confirmare) |
 | Student: comanda ta | GET | `/api/v1/student/orders/{id}` |
 | Student: estimare de timp | GET | `/api/v1/student/orders/{id}/ready-time` |
 | Student: anulare | POST | `/api/v1/student/orders/{id}/cancel` |
@@ -104,7 +105,7 @@ Fiecare status are și un simbol, ca informația să nu depindă doar de culoare
 | 5 | NoShow | Neridicată | ! |
 | 3 | Cancelled | Anulată | × |
 
-Tot în `labels.ts` se traduc ingredientele (enum numeric, cu excepția `forecast/stock-needs`, unde vin ca text), moneda (0 USD, 1 EUR, 2 RON) și motivele sugestiei de meniu.
+Tot în `labels.ts` se traduc alergenii (enum numeric `Domain/Allergens/Allergen.cs`: 0 Gluten, 1 Lactate, 2 Ouă …), ingredientele (enum numeric, cu excepția `forecast/stock-needs`, unde vin ca text), moneda (0 USD, 1 EUR, 2 RON) și motivele sugestiei de meniu.
 
 ### Erorile (400 / 404 / 409 → mesaje)
 
@@ -116,7 +117,10 @@ Corpul răspunsului e doar un text în engleză, fără cod de eroare. De aceea 
    - 404 → mesaj în funcție de context (ex. „Nu există niciun student cu acest număr de telefon.");
    - 409 → „Există deja…";
    - 400 → „Cererea nu a putut fi procesată…".
-3. **Când API-ul nu răspunde** (eroare de rețea, sau proxy-ul Vite întoarce 5xx fără corp), afișează „Nu putem contacta serverul. Verifică dacă API-ul rulează…".
+3. **Două cazuri speciale la plasarea comenzii:**
+   - *conflict de alergeni* (400, „contains allergens matching student's allergies"): mesajul numește felul și alergenii, iar butonul devine „Confirm și plasez comanda"; al doilea click retrimite comanda cu `acknowledgeAllergens: true`. Decizia rămâne la backend;
+   - *cont suspendat după neridicări* (400, „temporarily suspended"): apare data la care se termină restricția. Pagina citește și `penalty-status` la intrare, afișează restricția și dezactivează butonul de comandă.
+4. **Când API-ul nu răspunde** (eroare de rețea, sau proxy-ul Vite întoarce 5xx fără corp), afișează „Nu putem contacta serverul. Verifică dacă API-ul rulează…".
 
 Textul tehnic din backend nu se afișează niciodată utilizatorului.
 
@@ -162,7 +166,8 @@ Textul tehnic din backend nu se afișează niciodată utilizatorului.
 
 ## 3. Limitări cunoscute și ce nu s-a făcut
 
-- **Fără autentificare:** rolul se alege din antet, iar studentul se „identifică" doar după telefon (ID-ul se ține în `localStorage`).
+- **Fără autentificare:** interfața folosește doar rutele `/api/v1`, care au rămas anonime. Rutele `/api/v2` (protejate cu Keycloak/JWT) nu sunt folosite, deci nu e nevoie de Keycloak pornit. Rolul se alege din antet, iar studentul se „identifică" doar după telefon (ID-ul se ține în `localStorage`).
+- **Alergiile se aleg doar la crearea profilului.** Există `PATCH /api/v1/student/{id}/allergies`, dar nu am făcut încă un ecran de editare a profilului.
 - **Fără opțiunea „fără un ingredient":** `POST /orders` acceptă `removedIngredients`, dar `GET` pe comenzi nu îl întoarce (`GetOrdersHandler`, `GetOrderByIdHandler`), deci bucătăria nu l-ar vedea.
 - **Nu s-au făcut intenționat:**
   - editarea catalogului de feluri (nume, preț, imagine) și afișarea imaginilor (URL-urile din datele demo nu se încarcă);
@@ -212,7 +217,10 @@ Atenție: scripturile `e2e-*` **scriu în baza locală** (comenzi și meniuri de
 
 ## 5. Modificări în afara folderului `web/`
 
-Doar acest fișier, `docs/WEB_SETUP.md` (nou). Codul backend, testele, migrările și fișierele de configurare din rădăcină nu au fost modificate.
+- Acest fișier, `docs/WEB_SETUP.md`.
+- **O singură linie în `Features/Kitchen/KitchenEndpoints.cs`** (commit separat): la merge-ul care a adus Keycloak (`e5572d4`) s-a pierdut `GetDailyMenuSuggestionEndpoint.Map(dailyGroup);`, deci `GET /api/v1/kitchen/dailymenus/suggestion` răspundea 404, iar 9 teste din `GetDailyMenuSuggestionTests` picau pe `dev`. Linia a fost pusă înapoi în același grup ca în commit-ul original (`cc55da1`): pe v2 cere rolul de bucătărie, pe v1 rămâne anonimă.
+
+Restul codului backend, testele și fișierele de configurare nu au fost modificate. CI-ul (`.github/workflows/ci.yml`) rulează doar `dotnet restore/build/test` și nu atinge `web/`.
 
 Singurele efecte în afara repo-ului au fost la nivel local:
 - Node.js LTS instalat pe calculator, cu `winget`;

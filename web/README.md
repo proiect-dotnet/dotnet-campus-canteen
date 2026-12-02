@@ -2,11 +2,11 @@
 
 Interfață web pentru API-ul CampusCanteen (Vite + React + TypeScript). Are trei roluri:
 
-- **Student** (gândit pentru telefon): vede meniul zilei, plasează o comandă cu interval de ridicare, urmărește statusul și estimarea de timp, anulează cât timp comanda e încă „Plasată".
+- **Student** (gândit pentru telefon): își creează profilul (opțional cu alergii), vede meniul zilei cu alergenii fiecărui fel, plasează o comandă cu interval de ridicare (cu avertisment și confirmare dacă un fel conține un alergen de-al lui), urmărește statusul și estimarea de timp și anulează cât timp comanda e încă „Plasată". Dacă are prea multe comenzi neridicate, vede până când e restricționat.
 - **Bucătărie** (tabletă sau monitor lat): tablou cu comenzile pe coloane de status (Confirmă → Gata → Ridicată) și pagina „Meniul zilei", cu sugestia calculată separat de meniul creat.
 - **Admin** (desktop): raportul zilnic, stocul curent (cu modificare) și prognoza de comenzi și ingrediente.
 
-> **Nu există autentificare reală.** Rolul se schimbă din comutatorul din antet (Student · Bucătărie · Admin), doar ca demonstrație.
+> **Nu există autentificare reală.** Rolul se schimbă din comutatorul din antet (Student · Bucătărie · Admin), doar ca demonstrație. Interfața folosește doar rutele anonime `/api/v1`, deci **nu ai nevoie de Keycloak** ca s-o rulezi.
 
 Detalii despre ce face fiecare ecran, endpoint-urile folosite și deciziile luate sunt în [`docs/WEB_SETUP.md`](../docs/WEB_SETUP.md).
 
@@ -39,10 +39,11 @@ Ai nevoie de **două terminale deschise în paralel**. Pornește **întâi API-u
    ```powershell
    cd C:\cale\catre\dotnet-campus-canteen\web
    ```
-5. Instalează dependențele (doar prima dată și după ce se schimbă `package.json`):
+5. Instalează dependențele (doar prima dată și după ce se schimbă `package-lock.json`):
    ```powershell
-   npm install
+   npm ci
    ```
+   `npm ci` instalează exact versiunile din `package-lock.json`. Folosește `npm install <pachet>` doar când adaugi o dependență nouă.
 6. Pornește interfața:
    ```powershell
    npm run dev
@@ -72,8 +73,8 @@ $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Env
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-**Erori `no such table` sau `no such column` de la API**
-Fișierul local `campus_canteen.db` a fost creat cu o versiune mai veche a schemei. Oprește API-ul (`Ctrl+C`), apoi pornește-l cu:
+**Erori `no such table` sau `no such column` de la API** (de exemplu `no such column: m.ExplicitAllergens` sau `s.Allergies`)
+Fișierul local `campus_canteen.db` a fost creat cu o versiune mai veche a schemei. Proiectul folosește `EnsureCreated`, fără migrații, deci o bază existentă nu primește automat coloanele noi (alergenii au fost adăugați recent pe `dev`). Oprește API-ul (`Ctrl+C`), apoi pornește-l cu:
 ```powershell
 dotnet run --launch-profile http -- --recreate-db
 ```
@@ -100,5 +101,6 @@ Pentru a intra ca student îți trebuie numărul de telefon al unui student exis
 | Comandă (din `web/`) | Ce face |
 |---|---|
 | `npm run dev` | pornește interfața în modul de dezvoltare (cu proxy) |
+| `npm ci` | instalează exact dependențele din `package-lock.json` |
 | `npm run build` | verifică tipurile TypeScript și construiește versiunea finală în `web/dist/` |
 | `npm run screenshots` | capturi ale tuturor paginilor la 390, 1024 și 1440 px, în `web/screenshots/` (cere API + `npm run dev` pornite și `npx playwright install chromium` rulat o dată) |
