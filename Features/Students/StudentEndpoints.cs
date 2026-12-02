@@ -1,3 +1,6 @@
+using System.Security.Claims;
+using dotnet_campus_canteen.Domain.Accounts;
+using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuByDate;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuById;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenus;
@@ -43,8 +46,12 @@ public static class StudentEndpoints
 
       var root = app.MapGroup(prefix);
 
-      // Student Account & Profile Management — v2 requires the StudentOnly policy.
-      var accountGroup = isV2 ? root.MapGroup("").RequireAuthorization(AuthorizationPolicies.StudentOnly) : root;
+      // Student Account & Profile Management — v2 requires the StudentOnly policy + ownership check.
+      var accountGroup = isV2
+        ? root.MapGroup("")
+            .RequireAuthorization(AuthorizationPolicies.StudentOnly)
+            .AddEndpointFilter(EnforceStudentAccountOwnershipAsync)
+        : root;
       CreateStudentEndpoint.Map(accountGroup);
       GetStudentsEndpoint.Map(accountGroup);
       GetStudentByIdEndpoint.Map(accountGroup);
@@ -59,11 +66,13 @@ public static class StudentEndpoints
       AddOrderToStudentEndpoint.Map(accountGroup);
       RemoveOrderFromStudentEndpoint.Map(accountGroup);
 
-      // Student Orders (placing and viewing orders) — v2 requires StudentOnly.
+      // Student Orders (placing and viewing orders) — v2 requires StudentOnly + ownership check.
       var orderGroup = root.MapGroup("/orders");
       if (isV2)
       {
-        orderGroup.RequireAuthorization(AuthorizationPolicies.StudentOnly);
+        orderGroup
+          .RequireAuthorization(AuthorizationPolicies.StudentOnly)
+          .AddEndpointFilter(EnforceStudentOrderOwnershipAsync);
       }
       CreateOrderEndpoint.Map(orderGroup);
       GetOrdersEndpoint.Map(orderGroup);
@@ -94,5 +103,93 @@ public static class StudentEndpoints
 
     var studentsGroup = app.MapGroup("/api/v1/students");
     GetStudentPenaltyStatusEndpoint.Map(studentsGroup);
+  }
+
+  private static async ValueTask<object?> EnforceStudentAccountOwnershipAsync(
+      EndpointFilterInvocationContext context,
+      EndpointFilterDelegate next)
+  {
+    var httpContext = context.HttpContext;
+    if (IsPrivilegedStaff(httpContext.User))
+    {
+      return await next(context);
+    }
+
+    var account = await ResolveLinkedAccountAsync(httpContext);
+    if (account is null)
+    {
+      return await next(context);
+    }
+
+    if (httpContext.Request.RouteValues.TryGetValue("id", out var rawId)
+        && Guid.TryParse(rawId?.ToString(), out var routeStudentId))
+    {
+      if (routeStudentId != account.StudentId)
+      {
+        return Results.Forbid();
+      }
+
+      return await next(context);
+    }
+
+    // Linked students cannot list/search all students or create duplicate profiles via /api/v2/student.
+    return Results.Forbid();
+  }
+
+  private static async ValueTask<object?> EnforceStudentOrderOwnershipAsync(
+      EndpointFilterInvocationContext context,
+      EndpointFilterDelegate next)
+  {
+    var httpContext = context.HttpContext;
+    if (IsPrivilegedStaff(httpContext.User))
+    {
+      return await next(context);
+    }
+
+    var account = await ResolveLinkedAccountAsync(httpContext);
+    if (account is null)
+    {
+      return await next(context);
+    }
+
+    var createRequest = context.Arguments.OfType<CreateOrderRequest>().FirstOrDefault();
+    if (createRequest is not null)
+    {
+      return createRequest.StudentId == account.StudentId
+        ? await next(context)
+        : Results.Forbid();
+    }
+
+    if (httpContext.Request.RouteValues.TryGetValue("id", out var rawId)
+        && Guid.TryParse(rawId?.ToString(), out var orderId))
+    {
+      var orderRepo = httpContext.RequestServices.GetRequiredService<IOrderRepository>();
+      var order = await orderRepo.GetByIdAsync(orderId);
+      if (order is not null && order.StudentId != account.StudentId)
+      {
+        return Results.Forbid();
+      }
+
+      return await next(context);
+    }
+
+    // Linked students cannot list all orders across all students via GET /api/v2/student/orders.
+    return Results.Forbid();
+  }
+
+  private static bool IsPrivilegedStaff(ClaimsPrincipal user) =>
+    user.IsInRole(KeycloakRealmRoles.Admin) || user.IsInRole(KeycloakRealmRoles.KitchenStaff);
+
+  private static async Task<Domain.Accounts.StudentAccount?> ResolveLinkedAccountAsync(HttpContext httpContext)
+  {
+    var userId = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                 ?? httpContext.User.FindFirstValue("sub");
+    if (string.IsNullOrWhiteSpace(userId))
+    {
+      return null;
+    }
+
+    var accountRepo = httpContext.RequestServices.GetService<IStudentAccountRepository>();
+    return accountRepo is null ? null : await accountRepo.GetByUserIdAsync(userId);
   }
 }

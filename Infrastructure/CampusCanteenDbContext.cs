@@ -2,6 +2,7 @@ using dotnet_campus_canteen.Domain.DailyMenus;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Students;
+using dotnet_campus_canteen.Infrastructure.Configurations;
 using dotnet_campus_canteen.Infrastructure.Encryption;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,8 +10,13 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class CampusCanteenDbContext : DbContext
 {
-  public CampusCanteenDbContext(DbContextOptions<CampusCanteenDbContext> options) : base(options)
+  private readonly IEncryptionService _encryptionService;
+
+  public CampusCanteenDbContext(
+    DbContextOptions<CampusCanteenDbContext> options,
+    IEncryptionService? encryptionService = null) : base(options)
   {
+    _encryptionService = encryptionService ?? AesEncryptionService.Instance;
   }
 
   public DbSet<MenuItem> MenuItems => Set<MenuItem>();
@@ -35,7 +41,7 @@ public class CampusCanteenDbContext : DbContext
         var hashProperty = entry.Property<string>("PhoneNumberHash");
         if ((entry.State == EntityState.Added || phoneProperty.IsModified || string.IsNullOrEmpty(hashProperty.CurrentValue)) && !string.IsNullOrEmpty(phoneProperty.CurrentValue))
         {
-          hashProperty.CurrentValue = AesEncryptionService.Instance.ComputePhoneHash(phoneProperty.CurrentValue);
+          hashProperty.CurrentValue = _encryptionService.ComputePhoneHash(phoneProperty.CurrentValue);
         }
       }
     }
@@ -45,6 +51,9 @@ public class CampusCanteenDbContext : DbContext
   {
     base.OnModelCreating(modelBuilder);
     modelBuilder.Ignore<OrderLine>();
-    modelBuilder.ApplyConfigurationsFromAssembly(typeof(CampusCanteenDbContext).Assembly);
+    modelBuilder.ApplyConfiguration(new StudentConfiguration(_encryptionService));
+    modelBuilder.ApplyConfigurationsFromAssembly(
+      typeof(CampusCanteenDbContext).Assembly,
+      type => type != typeof(StudentConfiguration));
   }
 }

@@ -12,17 +12,20 @@ public class CreateMyProfileHandler : ICommandHandler<CreateMyProfileCommand, Cr
   private readonly IStudentRepository _studentRepo;
   private readonly ICommandHandler<CreateStudentCommand, CreateStudentResponse> _createStudent;
   private readonly ILogger<CreateMyProfileHandler> _logger;
+  private readonly IUnitOfWork? _unitOfWork;
 
   public CreateMyProfileHandler(
       IStudentAccountRepository accountRepo,
       IStudentRepository studentRepo,
       ICommandHandler<CreateStudentCommand, CreateStudentResponse> createStudent,
-      ILogger<CreateMyProfileHandler> logger)
+      ILogger<CreateMyProfileHandler> logger,
+      IUnitOfWork? unitOfWork = null)
   {
     _accountRepo = accountRepo;
     _studentRepo = studentRepo;
     _createStudent = createStudent;
     _logger = logger;
+    _unitOfWork = unitOfWork;
   }
 
   public async Task<Result<CreateMyProfileResponse>> HandleAsync(CreateMyProfileCommand command)
@@ -42,6 +45,16 @@ public class CreateMyProfileHandler : ICommandHandler<CreateMyProfileCommand, Cr
       return Result.Failure<CreateMyProfileResponse>(duplicate);
     }
 
+    if (_unitOfWork is not null)
+    {
+      return await _unitOfWork.ExecuteAsync(() => CreateAndLinkAsync(command));
+    }
+
+    return await CreateAndLinkAsync(command);
+  }
+
+  private async Task<Result<CreateMyProfileResponse>> CreateAndLinkAsync(CreateMyProfileCommand command)
+  {
     var created = await _createStudent.HandleAsync(
       new CreateStudentCommand(command.FirstName, command.LastName, command.PhoneNumber, command.Allergies));
     if (created.IsFailure)

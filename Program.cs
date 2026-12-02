@@ -27,6 +27,7 @@ if (!string.IsNullOrWhiteSpace(port) && string.IsNullOrWhiteSpace(Environment.Ge
   builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 }
 
+builder.Services.AddProblemDetails();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -91,6 +92,8 @@ builder.Services.AddOrderNotifications(builder.Configuration);
 builder.Services.AddHostedService<AlmostReadyBackgroundService>();
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
 
 await app.InitializeDatabaseAsync(args);
 

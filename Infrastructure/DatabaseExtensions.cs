@@ -48,7 +48,7 @@ public static class DatabaseExtensions
     if (shouldRecreate)
     {
       await db.Database.EnsureDeletedAsync();
-      await db.Database.EnsureCreatedAsync();
+      await db.Database.MigrateAsync();
 
       var seeder = scope.ServiceProvider.GetRequiredService<IDataSeeder>();
       var seedingOptions = scope.ServiceProvider.GetService<IOptions<DataSeedingOptions>>()?.Value
@@ -64,7 +64,7 @@ public static class DatabaseExtensions
     }
     else
     {
-      await db.Database.EnsureCreatedAsync();
+      await db.Database.MigrateAsync();
     }
 
     return app;

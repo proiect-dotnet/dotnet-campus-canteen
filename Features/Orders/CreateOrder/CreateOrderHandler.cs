@@ -97,11 +97,12 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       return Result.Failure<CreateOrderResponse>(error);
     }
 
-    var existingOrders = await _orderRepo.GetAllAsync();
+    var windowDate = pickupWindow.Start.Date;
+    var existingOrders = await _orderRepo.GetActiveByPickupDateRangeAsync(windowDate, windowDate.AddDays(2));
     if (PickupWindowAvailabilityService.IsWindowCrowded(pickupWindow, existingOrders, _maxOrdersPerWindow))
     {
       var closestWindow = PickupWindowAvailabilityService.FindClosestAvailableWindow(
-          pickupWindow, existingOrders, _maxOrdersPerWindow, DateTime.UtcNow);
+          pickupWindow, existingOrders, _maxOrdersPerWindow, _timeProvider.GetUtcNow().UtcDateTime);
 
       var error = closestWindow is not null
           ? new Error("PickupWindowCrowded", $"Pickup window is too crowded. Closest available pickup window is {closestWindow.Start:s} - {closestWindow.End:s} | Provided Start: {pickupWindow.Start:s}, End: {pickupWindow.End:s}")
@@ -112,8 +113,10 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     }
 
     var requestedMenuItemIds = command.Lines?.Select(l => l.MenuItemId).Distinct().ToList() ?? [];
-    var allMenuItems = await _menuItemRepo.GetAllAsync();
-    var menuItemsMap = allMenuItems.Where(m => requestedMenuItemIds.Contains(m.Id)).ToDictionary(m => m.Id);
+    var requestedMenuItems = requestedMenuItemIds.Count > 0
+        ? await _menuItemRepo.GetByIdsAsync(requestedMenuItemIds)
+        : [];
+    var menuItemsMap = requestedMenuItems.ToDictionary(m => m.Id);
 
     var orderLines = new List<OrderLine>();
     if (command.Lines is not null)
