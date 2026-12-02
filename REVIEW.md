@@ -876,3 +876,342 @@ No defects found. The following checks were performed and passed:
 - **URLs derived/configured sanely.** URLs come from `KeycloakOptions.Authority` (config-driven). The whole OAuth block is guarded by `if (string.IsNullOrWhiteSpace(keycloakOptions.Authority)) return;`, so environments with no Keycloak authority (e.g. prod `appsettings.json` default empty Authority) emit no OAuth scheme and the doc is unchanged there — matching the existing JWT setup that also keys off the same section.
 - **Docs accuracy.** README "Authentication" table and HOWTORUN sections match the actual policies read from `StudentEndpoints.cs`/`KitchenEndpoints.cs` (v2 student→`student`, v2 student browse→authenticated, v2 kitchen writes/orders/stocks/forecast→`kitchen-staff`, v2 kitchen browse→authenticated, v1 anonymous). The re-import gotcha (`down -v`), the two token-fetch methods, the frontend bearer-header note, and the local redirect-URI note are all present.
 - **Redirect-URI port caveat.** The realm client allows wildcard `http://localhost:*`, so `http://localhost:5119/swagger/oauth2-redirect.html` (dev port) is covered without any realm edit. Documented in HOWTORUN. The realm JSON was NOT edited (out of scope).
+
+---
+
+## Code Review: 2026-12-02 10:30:00 - Task 1 (Order notification port + contract)
+
+- **Scope:** `Features/Orders/Notifications/` (`IOrderStatusNotifier.cs`, `NoOpOrderStatusNotifier.cs`, `OrderStatusChangedNotification.cs`) and the `HandlerExtensions.cs` registration edit.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 1 scope:
+
+- **Architecture & CQRS:** The port and payload live in the `Features/Orders/Notifications/` vertical slice, consistent with the existing feature layout. The record depends on `Domain.Orders.Order`/`OrderStatus` (an outward Features→Domain reference that the codebase already uses everywhere); no inward domain dependency is introduced. The no-op is registered with `TryAddSingleton` so the SignalR implementation can override it later without a double-registration.
+- **Error Handling & Results:** `OrderStatusChangedNotification.From` guards its argument with `ArgumentNullException.ThrowIfNull`, matching the domain's existing null-guard style. The port's XML doc states the contract that implementations must never throw back into a handler (enforced at the call site in Task 2).
+- **Performance & Async:** No I/O or allocation concerns; the no-op returns `Task.CompletedTask`.
+- **Code Style & Logging:** Production files use the surrounding 2-space indentation; the unit test file uses the test project's 4-space convention. `sealed` applied to the no-op and the test class. No unused usings.
+
+No behavior change yet: with the no-op default registered, all existing paths are unaffected.
+
+---
+
+## Code Review: 2026-12-02 11:05:00 - Task 2 (Notify from single-order transition handlers)
+
+- **Scope:** `ConfirmOrderHandler`, `MarkOrderReadyHandler`, `MarkOrderPickedUpHandler`, `MarkOrderNoShowHandler`, `CancelOrderHandler`, and the shared `Features/Orders/Notifications/OrderStatusNotifierExtensions.cs` helper.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 2 scope:
+
+- **Architecture & CQRS:** Notification is raised inside the CQRS handlers (never in endpoints). The one repeated "notify after persist, log-and-swallow" pattern is centralized in `OrderStatusNotifierExtensions.NotifyStatusChangedSafelyAsync`, so the five handlers share one correct implementation instead of five copies of a try/catch.
+- **Error Handling & Results:** Every handler notifies only on the success path, after a successful `UpdateAsync` (and, for `CancelOrderHandler`, after the full persistence/unit-of-work result is confirmed successful). Failure paths return before notifying. The helper swallows any notifier exception and logs it with the `{Message}` structured placeholder — a committed transition is never failed by a transport error.
+- **Performance & Async:** The notification is `await`ed (no sync-over-async), one call per command, no loops or N+1.
+- **Data & Persistence:** No new writes; the notifier is read-only with respect to the database. `CancelOrderHandler`'s notification is placed after the transactional `persistenceResult` success check, so a rolled-back cancel does not notify.
+- **Code Style & Logging:** Constructor injection matches the existing style; `TimeProvider` was added to `MarkOrderReadyHandler` (which lacked one) to stamp `OccurredAt`. New test doubles (`FakeOrderStatusNotifier`, `FakeOrderRepository.UpdateResult`) follow the existing fake conventions.
+
+Behavior is unchanged in production until the SignalR implementation replaces the no-op notifier (Task 5); with the no-op default, these calls are harmless.
+
+---
+
+## Code Review: 2026-12-02 11:40:00 - Task 3 (Notify from bulk/background handlers)
+
+- **Scope:** `MarkAlmostReadyOrdersHandler`, `ProcessExpiredOrdersHandler`.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 3 scope:
+
+- **Architecture & CQRS:** The notification is raised inside each handler's existing per-order loop, after `marked.Add(order.Id)`, reusing the shared `NotifyStatusChangedSafelyAsync` helper from Task 2. No endpoint logic, no new orchestration.
+- **Error Handling & Results:** Each loop already `continue`s past a failed domain transition or a failed `UpdateAsync` before reaching the notify call, so only orders that were both transitioned and persisted are notified. The two new "update fails ⇒ no notify" tests confirm this. The helper swallows a per-order notifier exception, so one failing notification cannot abort the rest of the batch.
+- **Performance & Async:** `await`ing the notify inside the loop mirrors the existing `await _repo.UpdateAsync(order)` in the same loop; acceptable for a background/batch job (not a hot request path).
+- **Code Style & Logging:** Constructor injection and logging conventions match Task 2. Test files updated to the new signatures; `ProcessExpiredOrdersHandlerTests` refactored to a shared `CreateHandler` helper rather than three inline constructions.
+
+Behavior unchanged in production until the SignalR implementation replaces the no-op notifier (Task 5).
+
+---
+
+## Code Review: 2026-12-02 12:20:00 - Task 4 (SignalR order hub + authorization)
+
+- **Scope:** `Infrastructure/Notifications/OrderStatusHub.cs`, `Infrastructure/Notifications/OrderNotificationGroups.cs`, `Program.cs` (AddSignalR + MapHub), `Infrastructure/Authentication/AuthenticationExtensions.cs` (JWT `OnMessageReceived`), and the integration-test harness changes.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 4 scope:
+
+- **Architecture & CQRS:** The hub and the group/claim helper live under `Infrastructure/Notifications/`, consistent with the other infrastructure concerns. Group naming (`student:{id}`), the client method name, and the subject-claim resolution are centralized in `OrderNotificationGroups` so the join side (hub) and the send side (Task 5 notifier) cannot drift apart.
+- **Error Handling & Results:** `OnConnectedAsync` tolerates a missing subject claim by logging and leaving the connection open (it simply receives nothing) instead of throwing. `Context.User!` is sound because `[Authorize(Policy = Authenticated)]` guarantees an authenticated principal before the hub executes.
+- **Security:** The hub requires an authenticated user (verified by the two integration tests: student connects, anonymous is refused). The JWT `OnMessageReceived` reads the `access_token` query string **only** for `/hubs/orders` (SignalR WebSocket connections cannot send an Authorization header); all other requests continue to use the Authorization header exclusively. The token is still fully validated (issuer/audience/lifetime) — only its source changes for the hub path.
+- **Data & Persistence:** No database involvement; the hub is push-only and exposes no server-callable methods.
+- **Code Style & Logging:** Structured logging with `{ConnectionId}` / `{StudentId}`; hub is `sealed`. The test harness additions (`CreateHubConnection`, optional `X-Test-Subject`) are backward-compatible — existing authorization tests pass unchanged because the subject header defaults to the previous `test-{role}` value.
+
+Note: SignalR server types come from the `Microsoft.NET.Sdk.Web` shared framework (no package reference added to the web project). The integration test project references `Microsoft.AspNetCore.SignalR.Client` 10.0.14 (not 10.0.0, which carries advisory GHSA-334f-vvp4-7g6p).
+
+---
+
+## Code Review: 2026-12-02 13:00:00 - Task 5 (SignalR notifier implementation + activation)
+
+- **Scope:** `Infrastructure/Notifications/SignalROrderStatusNotifier.cs`, `NotificationOptions.cs`, `NotificationExtensions.cs`, `Program.cs` (AddOrderNotifications), and the end-to-end delivery test.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 5 scope:
+
+- **Architecture & CQRS:** `SignalROrderStatusNotifier` is an infrastructure implementation of the `IOrderStatusNotifier` Features port; handlers remain decoupled from SignalR. `AddOrderNotifications` follows the project's one-extension-per-concern registration style and overrides the `AddFeatureHandlers` no-op via `services.Replace` only when `Notifications:Enabled`.
+- **Error Handling & Results:** The notifier guards its argument; the send is awaited inside the Task 2 safe wrapper, so a transport exception is logged and swallowed and never fails a committed transition. Group-scoped delivery means a student only ever receives their own events (proved by the "different student receives nothing" test).
+- **Performance & Async:** A single group `SendAsync` per transition; no loops or blocking. `IHubContext` (singleton) injected into the singleton notifier — lifetimes are consistent.
+- **Data & Persistence:** None; the notifier does not touch the database.
+- **Code Style & Logging:** Options class mirrors `ReadyTimeOptions`; `sealed` notifier; consistent naming. `Notifications:Enabled` defaults to true and is documented.
+
+Verified: 46 Orders integration tests pass with the live notifier active (sends to zero connected clients are a harmless no-op), and the two delivery tests confirm one event per transition in order plus cross-student isolation.
+
+---
+
+## Code Review: 2026-12-02 13:30:00 - Task 6 (Heuristic ready-time estimator)
+
+- **Scope:** `Infrastructure/ReadyTimes/HeuristicReadyTimeEstimator.cs`.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 6 scope:
+
+- **Architecture & CQRS:** Implements the existing `IReadyTimeEstimator` port and sits beside `SdcaReadyTimeEstimator` in `Infrastructure/ReadyTimes/`. No DI wiring yet — that is Task 7 — so nothing in production changes.
+- **Validation & Invariants:** Null-guards the input, clamps negative item/ingredient/queue counts to zero, floors the prediction at `MinimumMinutes`, and returns an ordered interval (`From <= To`, `From >= MinimumMinutes`). All verified by unit tests, including an exact linear-formula assertion.
+- **Error Handling & Results:** Pure, synchronous, no native code, no training, never throws for valid input — the properties a fallback needs so it works when ML.NET cannot load.
+- **Correctness / Maintainability:** Coefficients mirror `SyntheticPreparationTimeGenerator` (base 3.0, 1.2/item, 0.5/ingredient, 0.9/queued, +3.0 rush) so the heuristic's output lands on the same scale as the model's training data, and it reuses `SyntheticPreparationTimeGenerator.IsRushHour` so the rush-hour definition cannot drift from the model's.
+- **Code Style & Logging:** `sealed`, named public constants, consistent formatting. No logging needed (the decorator in Task 7 logs when the fallback engages).
+
+9 unit tests pass (monotonicity in items/ingredients/queue, rush-hour bump, clamping, negative-input handling, exact-formula value); all ML-free, so they run on macOS where ML.NET native libs fail.
+
+---
+
+## Code Review: 2026-12-02 14:05:00 - Task 7 (Resilient ready-time estimator)
+
+- **Scope:** `Infrastructure/ReadyTimes/ResilientReadyTimeEstimator.cs`, `Infrastructure/ReadyTimes/ReadyTimeExtensions.cs`.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 7 scope:
+
+- **Architecture & CQRS:** The decorator implements the `IReadyTimeEstimator` port and is registered as the active estimator in `AddReadyTimeEstimation`. Consumers (`ConfirmOrderHandler`, `ForecastDailyMenuSuggester`) depend only on the port and are unchanged. `SdcaReadyTimeEstimator.Evaluation` is not part of the port (used only by the SDCA's own unit test), so the decorator correctly does not surface it.
+- **Error Handling & Results:** The primary (SDCA) estimator is built lazily through a factory, so training that fails on missing native libraries is caught here instead of crashing DI/startup. A failure in construction or in `Estimate` logs once (`{Message}` + exception) and permanently delegates to the heuristic; the failed primary is never retried (verified by the factory-called-once and stays-on-fallback tests). Catching broad `Exception` is deliberate: a resilience boundary must survive any ML failure mode (native load, training, prediction).
+- **Performance & Async:** Lazy init is guarded by a re-entrant `lock`; `Degrade` re-entering the same lock from `GetPrimaryOrNull` is safe. No blocking I/O.
+- **Code Style & Logging:** `sealed`, single structured warning, clear field/state naming (`_initialized`, `_degraded`).
+
+Verified on this machine: the SDCA (regression) path initializes successfully here, so the ConfirmOrder integration tests run through the real primary via the transparent wrapper (7 Notifications+ConfirmOrder integration tests pass). The fallback engagement itself is proven by the 5 unit tests that force construction/estimate failures. (The genuine macOS ML failure lives in the SSA Forecasting path, addressed in Task 8.)
+
+---
+
+## Code Review: 2026-12-02 14:45:00 - Task 8 (Resilient demand forecasting)
+
+- **Scope:** `Infrastructure/Forecasting/ResilientDemandForecaster.cs`, `Infrastructure/Forecasting/ForecastingExtensions.cs`.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 8 scope:
+
+- **Architecture & CQRS:** `ResilientDemandForecaster` implements the `IDemandForecaster` port and wraps `SsaDemandForecaster`. Both consumers — `GetOrderForecastHandler` (total) and `MenuItemDemandForecaster` (per product, including the `ForecastEvaluator.EvaluateAll` path) — resolve the port, so they inherit resilience with no edits. The daily-menu-suggestion path (`ForecastDailyMenuSuggester` -> `IMenuItemDemandForecaster`) is covered transitively.
+- **Error Handling & Results:** On the happy path the decorator is fully transparent (two "inner works" tests), preserving the existing accuracy-based SSA-vs-baseline selection. On an ML exception it returns genuine `BaselineForecaster` output (tests assert equality), logging once. The broad `Exception` catch is the intended resilience boundary. Unlike the ready-time decorator (permanent degrade, because SDCA trains once in its constructor), this retries the inner SSA each call, which is correct because SSA fits per call and a transient failure could recover — the cost of a failure is one caught call.
+- **Performance & Async:** One try/call; no added allocation on the happy path. `_warned` is a non-volatile bool; the only race effect is a few extra warning log lines, acceptable for a singleton used effectively serially (no locking overhead added).
+- **Validation & Invariants:** `MinHistoryDays` delegates to the inner forecaster, so `ForecastEvaluator.CanEvaluate` gates evaluation identically to before.
+- **Code Style & Logging:** `sealed`, single structured warning, concise.
+
+Verified on this (arm64 macOS) machine: raw `SsaDemandForecasterTests` fail with the native `FftUtils` error (15 failures), yet all 14 Forecasting integration tests pass — proving the decorator catches that exact failure and serves baseline forecasts, so `/api/v1/forecast/*` returns 200 instead of 500 where ML.NET cannot run.
+
+---
+
+## Code Review: 2026-12-02 15:10:00 - Task 9 (SDK pin / .NET 11 baseline)
+
+- **Scope:** `global.json` (new).
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 9 scope:
+
+- **Build & Tooling:** `global.json` pins the SDK to `11.0.100` with `rollForward: latestMinor`, making the .NET 11 requirement explicit and reproducible while still allowing future 11.x patch/minor SDKs (but not a jump to a new major). Valid JSON; resolves to 11.0.100 via `dotnet --version`.
+- **No code impact:** This is a configuration-only change. The still-`net10.0` solution builds cleanly under the pinned 11 SDK (0 warnings, 0 errors), and 78 ML-independent unit tests pass, confirming the 11 SDK is backward compatible with the current targets before any TFM change.
+
+Environment confirmed: SDKs 10.0.401 and 11.0.100 installed; runtimes include Microsoft.NETCore.App 11.0.0. (All Task 1-8 work had in fact already been building net10 targets under the 11.0.100 SDK, since no global.json existed and the SDK floated to newest.)
+
+---
+
+## Code Review: 2026-12-02 15:40:00 - Task 10 (Web project -> net11.0)
+
+- **Scope:** `dotnet-campus-canteen.csproj`.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 10 scope:
+
+- **Build & Dependencies:** TargetFramework moved to `net11.0`. The three framework-coupled packages (`Microsoft.AspNetCore.Authentication.JwtBearer`, `Microsoft.EntityFrameworkCore.Design`, `Microsoft.EntityFrameworkCore.Sqlite`) bumped to `11.0.0` — the only stable 11.x published at migration time — with the EF Design/Sqlite versions kept identical. `Swashbuckle.AspNetCore` (10.3.0) and `Microsoft.ML.TimeSeries` (5.0.1) were deliberately held: restore succeeded without requiring a bump, so the policy of touching only framework-coupled packages holds. The EF Design package retains its `PrivateAssets=all` / `IncludeAssets` block.
+- **Verification:** Restore succeeded; `dotnet build -c Release` produced the net11 assembly with 0 warnings, 0 errors. A live Development run on net11 returned 200 for `/swagger/index.html` and `/api/v1/kitchen/menuitem`, and `/api/v1/forecast/orders?days=3` returned real baseline data (the Task 8 fallback working in-process on this arm64 macOS host where SSA cannot run). App stopped afterward; no process left running.
+- **Known transient state:** the three test projects still target net10 and reference this (now net11) project, so the full solution does not build until Task 11 migrates them. This is expected mid-migration and is the next task.
+
+---
+
+## Code Review: 2026-12-02 16:05:00 - Task 11 (Test projects -> net11.0)
+
+- **Scope:** `dotnet-campus-canteen.UnitTests.csproj`, `dotnet-campus-canteen.IntegrationTests.csproj`, `tests/dotnet-campus-canteen.Tests.csproj`.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 11 scope:
+
+- **Build & Dependencies:** All three test projects moved to `net11.0`. `IntegrationTests` bumped `Microsoft.AspNetCore.Mvc.Testing` 10.0.0 -> 11.0.0, `Microsoft.AspNetCore.SignalR.Client` 10.0.14 -> 11.0.0, and `Microsoft.EntityFrameworkCore.Sqlite` -> 11.0.0; `tests/` bumped EF Sqlite -> 11.0.0. The EF Sqlite test references now match the production EF version (11.0.0) exactly, honoring the "Must match the production EF Core version exactly" comment.
+- **License pin preserved:** `FluentAssertions` remains 7.2.0 in every test project (Apache 2.0 requirement), verified by grep.
+- **Held packages:** `xunit`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk`, and `coverlet.collector` were left at their current versions — restore succeeded without requiring a bump, so the "touch only framework-coupled packages" policy holds.
+- **Verification:** Full-solution restore + `dotnet build -c Release` succeeded with 0 warnings, 0 errors (no NU1903 — SignalR client at 11.0.0). 84 ML-independent unit tests run and pass on the `net11.0` runtime. The full test matrix (including ML/SQLite integration) runs in Task 12.
+
+---
+
+## Code Review: 2026-12-02 20:00:00 - Task 12 (Full test matrix on net11 + fallout fix)
+
+- **Scope:** `Features/Kitchen/KitchenEndpoints.cs` (one-line endpoint registration fix); verification of the whole test matrix on net11.
+- **Total Issues Found:** 1 fixed (1 High) — the daily-menu-suggestion endpoint was never routed.
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-suggestion-endpoint-never-mapped) | `Features/Kitchen/KitchenEndpoints.cs:102` | High | Architecture & CQRS | Suggestion endpoint never registered (404) | Map it on the daily browse group |
+
+### Detailed Findings
+
+#### Issue 1: Suggestion endpoint never mapped
+<a id="issue-1-suggestion-endpoint-never-mapped"></a>
+- **File:Line:** `Features/Kitchen/KitchenEndpoints.cs` (daily browse group)
+- **Severity:** High
+- **Category:** Architecture & CQRS
+- **Short Problem:** `GetDailyMenuSuggestionEndpoint.Map` was never called anywhere, so `GET /{prefix}/dailymenus/suggestion` fell through to `GetDailyMenuByIdEndpoint` (`/{id:guid}`), which does not match the non-Guid literal "suggestion" -> 404 for every suggestion request.
+- **Context & Impact:** Pre-existing bug (confirmed absent at git HEAD, not introduced by the .NET 11 migration): the handler, endpoint, and 9 integration tests existed but the route was never registered, so the feature was dead and all 9 `GetDailyMenuSuggestionTests` failed (404 instead of 200/400). Surfaced while triaging the net11 test matrix.
+- **Fix applied:** Registered `GetDailyMenuSuggestionEndpoint.Map(dailyBrowseGroup)` alongside the other read-only daily-menu browse GETs. Placement matches the documented policy (v2 read-only browse -> any Authenticated; v1 anonymous). The `/{id:guid}` constraint means no route collision. All 9 suggestion tests now pass.
+
+### net11 / EF Core 11 fallout assessment
+
+No net11 or EF Core 11 behavioral regressions were found. Full matrix on `net11.0`:
+
+- Unit tests: 352/376 pass; the 24 failures are exclusively the raw-SSA ML classes (`SsaDemandForecasterTests`, `MenuItemDemandForecasterTests`, `ForecastDailyMenuSuggesterTests`) failing with the known arm64 macOS native `FftUtils` error. Excluding those three classes: 340/340 pass.
+- Integration tests: 221/221 pass (the forecast/suggestion endpoints work through the Task 8 resilient baseline fallback despite SSA failing natively).
+- `tests/` project: 4/4 pass.
+- Coverage: `--collect:"XPlat Code Coverage"` produces cobertura xml and `reportgenerator` builds the HTML report on net11.
+- Part A (Notifications) 4/4 and Part B (Heuristic + Resilient decorators) 20/20 still pass on net11.
+
+---
+
+## Code Review: 2026-12-02 20:30:00 - Task 13 (Container + CI to .NET 11)
+
+- **Scope:** `Dockerfile` (base images), `.github/workflows/ci.yml` (SDK version).
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 13 scope:
+
+- **Container:** `Dockerfile` build stage `mcr.microsoft.com/dotnet/sdk:10.0 -> 11.0` and runtime stage `mcr.microsoft.com/dotnet/aspnet:10.0 -> 11.0`. Both tags confirmed to exist on MCR. The `sdk:11.0` tag tracks the latest 11.0.x SDK (>= 11.0.100), so it satisfies `global.json`'s `rollForward: latestMinor` pin.
+- **CI:** `ci.yml` `dotnet-version: '10.0.x' -> '11.0.x'`. The `libomp`/MKL step is deliberately unchanged: it provisions the OS-level OpenMP native library ML.NET's MKL needs on the Linux runner and is independent of the .NET runtime version — it is in fact why the SSA tests that fail on arm64 macOS pass on CI.
+- **Verification (daemon unavailable):** the Docker daemon is not running on this host, so a live `docker build` could not execute. Instead the container's substantive steps were validated locally on net11: the exact `dotnet publish -c Release /p:UseAppHost=false` from the Dockerfile succeeds and emits the framework-dependent DLL; running that published DLL on the net11 runtime boots, honors the `PORT` env var (listens on 0.0.0.0), redirects `/` -> `/swagger` (302), and serves `/swagger/index.html` (200). The image-layer assembly itself remains to be confirmed with `docker build` once a daemon is available.
+
+---
+
+## Code Review: 2026-12-02 21:00:00 - Task 14 (Combined migration report)
+
+- **Scope:** `MIGRATION_NET11.md` (new documentation deliverable).
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 14 scope:
+
+- **Accuracy:** Every factual claim in the report was spot-checked against the repo: the package before/after table matches the four csproj files; `global.json` content matches; the Dockerfile base images are `sdk:11.0` / `aspnet:11.0`; CI is `11.0.x`; the daily-menu-suggestion endpoint fix is present at `KitchenEndpoints.cs:104`.
+- **Completeness:** Covers all three efforts (SignalR notifications, ML resilience fallback, .NET 11 migration), the client hub contract, the package policy and held-package rationale (FluentAssertions 7.2.0 license, Swashbuckle/ML.NET held), the net11/EF11 fallout assessment (the pre-existing suggestion-endpoint 404, fixed), and a verification checklist.
+- **Honesty:** The one unverified item — a live `docker build` (daemon unavailable) — is called out explicitly as an open item, with the local publish/boot validation that stands in for it.
+- **No code impact:** documentation only; final `dotnet build -c Release` of the solution is 0 warnings / 0 errors on net11.

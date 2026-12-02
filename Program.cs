@@ -6,6 +6,7 @@ using dotnet_campus_canteen.Infrastructure.DataSeeding;
 using dotnet_campus_canteen.Infrastructure.Authentication;
 using dotnet_campus_canteen.Infrastructure.Forecasting;
 using dotnet_campus_canteen.Infrastructure.MenuSuggestions;
+using dotnet_campus_canteen.Infrastructure.Notifications;
 using dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
 using dotnet_campus_canteen.Infrastructure.ReadyTimes;
 using Microsoft.OpenApi;
@@ -86,6 +87,7 @@ builder.Services.AddForecasting();
 builder.Services.Configure<ReadyTimeOptions>(builder.Configuration.GetSection(ReadyTimeOptions.SectionName));
 builder.Services.AddReadyTimeEstimation();
 builder.Services.AddDailyMenuSuggestions();
+builder.Services.AddOrderNotifications(builder.Configuration);
 builder.Services.AddHostedService<AlmostReadyBackgroundService>();
 
 var app = builder.Build();
@@ -111,6 +113,8 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapEndpoints();
+
+app.MapHub<OrderStatusHub>("/hubs/orders");
 
 app.Run();
 

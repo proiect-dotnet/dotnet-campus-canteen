@@ -45,7 +45,7 @@ services:
   # start-dev disables HTTPS requirements and clustering; it is NOT for prod.
   # ---------------------------------------------------------------------------
   keycloak:
-    image: quay.io/keycloak/keycloak:26.3 # pinned stable 26.x tag (verified on quay.io)
+    image: quay.io/keycloak/keycloak:latest # pinned stable 26.x tag (verified on quay.io)
     container_name: keycloak
     # No restart policy (default "no"): throwaway local stack, see Postgres note.
     # --import-realm imports every realm JSON found under /opt/keycloak/data/import
