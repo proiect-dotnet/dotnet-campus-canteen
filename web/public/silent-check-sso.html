@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="ro">
+  <head>
+    <meta charset="utf-8" />
+    <title>Verificare sesiune</title>
+  </head>
+  <body>
+    <!-- Keycloak deschide pagina într-un iframe ascuns ca să afle dacă există deja o sesiune. -->
+    <script>
+      parent.postMessage(location.href, location.origin);
+    </script>
+  </body>
+</html>

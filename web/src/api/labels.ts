@@ -24,7 +24,7 @@ export const STATUS: Record<OrderStatus, StatusInfo> = {
   [OrderStatus.Cooking]: { label: "Se gătește", hint: "Bucătăria o pregătește", symbol: "◔", tone: "active" },
   [OrderStatus.AlmostReady]: { label: "Aproape gata", hint: "Mai sunt câteva minute", symbol: "◕", tone: "soon" },
   [OrderStatus.Ready]: { label: "Gata de ridicat", hint: "Te așteaptă la ghișeu", symbol: "●", tone: "done" },
-  [OrderStatus.PickedUp]: { label: "Ridicată", hint: "Poftă bună!", symbol: "✓", tone: "closed" },
+  [OrderStatus.PickedUp]: { label: "Ridicată", hint: "Comanda a fost ridicată. Poftă bună!", symbol: "✓", tone: "closed" },
   [OrderStatus.NoShow]: { label: "Neridicată", hint: "Nu a fost ridicată la timp", symbol: "!", tone: "problem" },
   [OrderStatus.Cancelled]: { label: "Anulată", hint: "Comanda a fost anulată", symbol: "×", tone: "closed" },
 };
@@ -35,6 +35,7 @@ export const STUDENT_TRACK: OrderStatus[] = [
   OrderStatus.Cooking,
   OrderStatus.AlmostReady,
   OrderStatus.Ready,
+  OrderStatus.PickedUp,
 ];
 
 export const ACTIVE_STATUSES: OrderStatus[] = [

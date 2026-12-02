@@ -2,3 +2,5 @@ node_modules/
 dist/
 screenshots/
 *.tsbuildinfo
+.env.local
+.env.*.local

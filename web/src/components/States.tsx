@@ -64,3 +64,15 @@ export function Notice({
     </div>
   );
 }
+
+/** Schelet de listă: arată forma conținutului cât se încarcă, fără spinner pe tot ecranul. */
+export function ListSkeleton({ rows = 3, label = "Se încarcă…" }: { rows?: number; label?: string }) {
+  return (
+    <div className="list-skeleton" role="status" aria-live="polite">
+      {Array.from({ length: rows }, (_, i) => (
+        <span key={i} className="skeleton skeleton--row" />
+      ))}
+      <span className="visually-hidden">{label}</span>
+    </div>
+  );
+}

@@ -82,13 +82,14 @@ export interface DailyMenu {
   menuItemIds: Guid[];
 }
 
-export interface Student {
-  id: Guid;
-  firstName: string;
-  lastName: string;
-  phoneNumber: string;
-  orderHistory: Guid[];
-  allergies?: Allergen[] | null;
+/** GET /api/v2/me: contul din token + profilul de student legat de el (dacă există). */
+export interface Me {
+  userId: string;
+  username: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  roles: string[];
+  student: { id: Guid; firstName: string; lastName: string; phoneNumber: string; allergies: Allergen[] } | null;
 }
 
 export interface PickupWindow {
@@ -111,14 +112,6 @@ export interface Order {
   status: OrderStatus;
   lines: OrderLine[];
   total: { value: number; currency: Currency };
-}
-
-export interface CreateOrderRequest {
-  studentId: Guid;
-  pickupWindow: PickupWindow;
-  lines: { menuItemId: Guid; quantity: number; removedIngredients?: Ingredient[] }[];
-  /** true = studentul a văzut avertismentul de alergeni și comandă totuși. */
-  acknowledgeAllergens?: boolean;
 }
 
 export interface ReadyTime {
@@ -171,6 +164,22 @@ export interface Stock {
   ingredient: Ingredient;
   quantity: number;
   price: number;
+}
+
+/** Istoricul pe care se antrenează prognoza (sintetic): GET /kitchen/forecast/orders/history */
+export interface OrderHistoryDay {
+  date: string;
+  orders: number;
+}
+
+/** "ssa" = modelul ML (Singular Spectrum Analysis); "baseline" = aceeași zi de săptămâna trecută. */
+export type ForecastMethod = "ssa" | "baseline";
+
+export interface MenuItemForecast {
+  menuItemId: Guid;
+  name: string;
+  method: ForecastMethod;
+  forecast: { date: string; predictedPortions: number; lowerBound: number; upperBound: number }[];
 }
 
 export interface OrderForecastDay {

@@ -85,8 +85,20 @@ const RULES: { match: RegExp; message: (m: RegExpMatchArray) => string }[] = [
     message: () => "Cantitatea nu poate fi negativă.",
   },
   {
-    match: /Student\.(FirstName|LastName|PhoneNumber) to a blank/i,
-    message: () => "Completează prenumele, numele și telefonul.",
+    match: /Student\.PhoneNumber to a blank/i,
+    message: () => "Scrie numărul de telefon.",
+  },
+  {
+    match: /Student\.(FirstName|LastName) to a blank/i,
+    message: () => "Contul nu are nume și prenume. Completează-le în contul Keycloak și încearcă din nou.",
+  },
+  { match: /no student profile/i, message: () => "Completează-ți întâi profilul de student." },
+  { match: /already has a student profile/i, message: () => "Profilul tău de student există deja." },
+  { match: /MenuItem\.Name to a blank/i, message: () => "Scrie numele felului." },
+  { match: /MenuItem\.Price to a negative/i, message: () => "Prețul nu poate fi negativ." },
+  {
+    match: /History length must be between (\d+) and (\d+)/i,
+    message: (m) => `Istoricul se poate cere pentru ${m[1]}–${m[2]} zile.`,
   },
 ];
 
@@ -111,6 +123,10 @@ export function errorMessage(error: unknown, context: ErrorContext = "default"):
     if (m) return rule.message(m);
   }
   switch (error.status) {
+    case 401:
+      return "Sesiunea a expirat. Intră din nou în cont.";
+    case 403:
+      return "Contul tău nu are drepturi pentru această acțiune.";
     case 404:
       return NOT_FOUND_BY_CONTEXT[context];
     case 409:
