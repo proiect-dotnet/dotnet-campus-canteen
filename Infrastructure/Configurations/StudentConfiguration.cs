@@ -14,10 +14,6 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
 {
   private readonly IEncryptionService _encryptionService;
 
-  public StudentConfiguration() : this(AesEncryptionService.Instance)
-  {
-  }
-
   public StudentConfiguration(IEncryptionService encryptionService)
   {
     _encryptionService = encryptionService;

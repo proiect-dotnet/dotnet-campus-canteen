@@ -7,6 +7,11 @@ public static class ErrorExtensions
 {
   public static ErrorKind GetKind(this Error error)
   {
+    if (error.Code == "DatabaseError")
+    {
+      return ErrorKind.Internal;
+    }
+
     if (error.Code.EndsWith("NotFound", StringComparison.Ordinal))
     {
       return ErrorKind.NotFound;
@@ -28,6 +33,7 @@ public static class ErrorExtensions
     {
       ErrorKind.NotFound => TypedResults.NotFound(error.Message),
       ErrorKind.Conflict => TypedResults.Conflict(error.Message),
+      ErrorKind.Internal => throw new InvalidOperationException($"Persistence failure ({error.Code}): {error.Message}"),
       _ => TypedResults.BadRequest(error.Message)
     };
   }

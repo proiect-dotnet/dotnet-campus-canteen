@@ -4,5 +4,6 @@ public enum ErrorKind
 {
   Validation,
   NotFound,
-  Conflict
+  Conflict,
+  Internal
 }

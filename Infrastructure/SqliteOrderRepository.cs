@@ -68,6 +68,19 @@ public class SqliteOrderRepository : IOrderRepository
     return orders.AsReadOnly();
   }
 
+  public async Task<IReadOnlyList<Order>> GetActiveByPickupDateRangeAsync(DateTime fromInclusive, DateTime toExclusive)
+  {
+    var activeOrders = await _context.Orders
+      .AsNoTracking()
+      .Where(o => o.Status != OrderStatus.Cancelled)
+      .ToListAsync();
+
+    return activeOrders
+      .Where(o => o.PickupWindow.Start >= fromInclusive && o.PickupWindow.Start < toExclusive)
+      .ToList()
+      .AsReadOnly();
+  }
+
   public async Task<Order?> GetByIdAsync(Guid id)
   {
     return await _context.Orders.FindAsync(id);
