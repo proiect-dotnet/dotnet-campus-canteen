@@ -1,227 +1,170 @@
-# Interfața web: ce s-a făcut și cum funcționează
+# Interfața web: autentificare, roluri, ML și grafice
 
-Documentul descrie interfața web din folderul `web/`: ce face, cum e construită, ce endpoint-uri folosește, ce decizii s-au luat și cum se verifică.
-Pașii de instalare și pornire sunt în [`web/README.md`](../web/README.md).
+Ce face interfața din `web/`, cum e legată de API, ce s-a schimbat în backend și de ce.
+Pornirea pas cu pas și problemele frecvente sunt în [`web/README.md`](../web/README.md).
 
-## 1. Ce s-a făcut în această etapă
+## 1. Autentificarea: decizia și motivul
 
-Până acum, API-ul se folosea doar din Swagger. În această etapă s-a adăugat o interfață web completă, într-un folder separat (`web/`), **fără nicio modificare în backend**.
+Am comparat trei variante:
 
-- **Student:** identificare după telefon (sau profil nou), meniul zilei, plasarea comenzii cu interval de ridicare, pagina comenzii cu firul de status și estimarea de timp, anulare, lista comenzilor proprii.
-- **Bucătărie:** tablou de comenzi pe coloane de status, cu acțiunea următoare pe fiecare comandă și reîmprospătare automată. Pagina „Meniul zilei" ține separat meniul creat (vizibil studenților) de sugestia calculată (care nu se salvează).
-- **Admin:** raport zilnic, stoc curent cu modificare, grafic de comenzi prezise și tabel cu necesarul de ingrediente.
-- **Stări complete pe fiecare ecran:** încărcare, listă goală cu text util, eroare cu „Încearcă din nou" și mesaj de succes după acțiuni.
-
-### Stack-ul ales și de ce
-
-| Alegere | De ce |
-|---|---|
-| **Vite + React + TypeScript** | Pornire rapidă, tipuri care oglindesc DTO-urile din backend, un singur `npm run dev`. |
-| **CSS simplu cu variabile** (`src/styles.css`), fără bibliotecă de componente | Mai puține dependențe, aspect propriu, ușor de explicat. |
-| **`react-router-dom`** | Câte o adresă pentru fiecare ecran (`/student`, `/bucatarie`, `/admin/stoc`…). |
-| **Proxy în `vite.config.ts`** (`/api` → `http://localhost:5119`) | Browserul vede o singură origine, deci nu e nevoie de CORS și nu se modifică `Program.cs`. |
-| **Graficul desenat direct în SVG** | E un singur grafic; o bibliotecă de grafice ar fi fost prea mult. |
-| **Playwright** (doar dependență de dezvoltare) | Scripturi care parcurg fluxurile și fac capturi de ecran. Nu face parte din aplicație. |
-
-Dependențe de rulare: `react`, `react-dom`, `react-router-dom`.
-Dependențe de dezvoltare: `vite`, `@vitejs/plugin-react`, `typescript`, `@types/react`, `@types/react-dom`, `playwright`.
-Versiunile exacte sunt în `web/package.json` și `web/package-lock.json`.
-
-### Structura folderului `web/`
-
-```
-web/
-├── index.html            pagina de pornire; încarcă fonturile și src/main.tsx
-├── vite.config.ts        port 5173 și proxy /api → http://localhost:5119
-├── tsconfig.json
-├── package.json / package-lock.json
-├── .gitignore            node_modules/, dist/, screenshots/, *.tsbuildinfo
-├── README.md             pornire și probleme frecvente
-├── scripts/              scripturi Playwright (capturi + fluxuri cap-coadă)
-└── src/
-    ├── main.tsx          punctul de intrare
-    ├── App.tsx           rutele
-    ├── styles.css        toate stilurile
-    ├── api/
-    │   ├── types.ts      tipurile DTO-urilor din backend
-    │   ├── client.ts     SINGURUL loc care face cereri HTTP
-    │   ├── labels.ts     SINGURUL loc cu etichete: statusuri, ingrediente, monedă
-    │   └── errors.ts     SINGURUL loc care traduce erorile în mesaje
-    ├── lib/              date și ore, încărcare cu stări (useAsync), studentul ales
-    ├── components/       antetul cu roluri, insigne de status, stări (încărcare/gol/eroare)
-    └── pages/
-        ├── student/      Identify, StudentMenu, OrderPage, MyOrders
-        ├── kitchen/      KitchenBoard, KitchenMenu
-        └── admin/        DailyReport, StockForecast
-```
-
-### Endpoint-uri folosite
-
-Toate sunt citite din codul backend (`Features/**/…Endpoint.cs`) și au fost apelate real din interfață.
-
-| Ecran | Metodă | Rută |
-|---|---|---|
-| Student: identificare | GET | `/api/v1/student/phonenumber/{telefon}` |
-| Student: profil nou (cu alergii) | POST | `/api/v1/student` |
-| Student: restricție după neridicări | GET | `/api/v1/students/{id}/penalty-status` (atenție: `students`, la plural) |
-| Student: date profil | GET | `/api/v1/student/{id}` |
-| Student: meniu | GET | `/api/v1/student/dailymenus/date/{yyyy-MM-dd}` |
-| Student: meniu (nume, prețuri) | GET | `/api/v1/student/menuitem` |
-| Student: plasare comandă | POST | `/api/v1/student/orders` (cu `acknowledgeAllergens` după confirmare) |
-| Student: comanda ta | GET | `/api/v1/student/orders/{id}` |
-| Student: estimare de timp | GET | `/api/v1/student/orders/{id}/ready-time` |
-| Student: anulare | POST | `/api/v1/student/orders/{id}/cancel` |
-| Student: comenzile mele | GET | `/api/v1/student/orders?studentId={id}` |
-| Bucătărie: tablou | GET | `/api/v1/kitchen/orders` |
-| Bucătărie: nume feluri | GET | `/api/v1/kitchen/menuitem` |
-| Bucătărie: Confirmă | POST | `/api/v1/kitchen/orders/{id}/confirm` |
-| Bucătărie: Gata | POST | `/api/v1/kitchen/orders/{id}/ready` |
-| Bucătărie: Ridicată | POST | `/api/v1/kitchen/orders/{id}/picked-up` |
-| Bucătărie: Neridicată | POST | `/api/v1/kitchen/orders/{id}/no-show` |
-| Bucătărie: marchează expirate | POST | `/api/v1/kitchen/orders/process-expired` |
-| Meniul zilei: meniul creat | GET | `/api/v1/kitchen/dailymenus/date/{yyyy-MM-dd}` |
-| Meniul zilei: creează | POST | `/api/v1/kitchen/dailymenus` |
-| Meniul zilei: adaugă fel | POST | `/api/v1/kitchen/dailymenus/{id}/menuitems` |
-| Meniul zilei: scoate fel | DELETE | `/api/v1/kitchen/dailymenus/{id}/menuitems/{menuItemId}` |
-| Meniul zilei: sugestie | GET | `/api/v1/kitchen/dailymenus/suggestion?date=&size=` |
-| Admin: raport | GET | `/api/v1/reports/daily?date=` |
-| Admin: stoc | GET | `/api/v1/stocks` |
-| Admin: modifică stoc | PUT | `/api/v1/stocks/{ingredient}` |
-| Admin: prognoză comenzi | GET | `/api/v1/forecast/orders?days=` |
-| Admin: necesar ingrediente | GET | `/api/v1/forecast/stock-needs?days=` |
-
-### Statusurile comenzii (numere → etichete)
-
-API-ul trimite statusul ca număr (`Domain/Orders/OrderStatus.cs`). Traducerea se face într-un singur loc, `web/src/api/labels.ts`.
-Fiecare status are și un simbol, ca informația să nu depindă doar de culoare.
-
-| Număr | În backend | În interfață | Simbol |
+| | A. Autentificare proprie în API (parole hash-uite + JWT emis de noi) | B. Simulată doar în interfață | **C. Keycloak (ales)** |
 |---|---|---|---|
-| 0 | Placed | Plasată | ○ |
-| 1 | Cooking | Se gătește | ◔ |
-| 6 | AlmostReady | Aproape gata | ◕ |
-| 2 | Ready | Gata de ridicat | ● |
-| 4 | PickedUp | Ridicată | ✓ |
-| 5 | NoShow | Neridicată | ! |
-| 3 | Cancelled | Anulată | × |
+| Protecție reală | da | **nu**: oricine apelează API-ul direct (curl, Postman) ocolește totul; rolul se schimbă din DevTools | da, standard OIDC + PKCE |
+| Raport cu munca echipei | al doilea sistem lângă Keycloak-ul deja integrat (PR #65) | – | construiește peste el |
+| Parole în codul nostru | da (hash, blocare, resetare de scris și testat) | – | **niciodată**: parola merge direct la Keycloak |
 
-Tot în `labels.ts` se traduc alergenii (enum numeric `Domain/Allergens/Allergen.cs`: 0 Gluten, 1 Lactate, 2 Ouă …), ingredientele (enum numeric, cu excepția `forecast/stock-needs`, unde vin ca text), moneda (0 USD, 1 EUR, 2 RON) și motivele sugestiei de meniu.
+**Am ales C**, pentru că echipa integrase deja Keycloak (JWT validat de API, rutele `/api/v2` protejate pe roluri, `TestAuthHandler` în teste). Ce lipsea și s-a adăugat:
 
-### Erorile (400 / 404 / 409 → mesaje)
+1. **Rolul `admin`**, plus politica `Admin`. Politica `KitchenStaff` acceptă acum și adminul, care poate acoperi o tură în bucătărie.
+2. **Legătura cont ↔ student:** tabela nouă `StudentAccounts` (`sub` din token → `StudentId`). Înainte, orice student logat putea citi sau anula comanda altuia dacă îi știa ID-ul.
+3. **Rutele `/api/v2/me/...`:** studentul își vede și își gestionează doar profilul și comenzile lui. ID-ul vine din token, nu din cerere. Comanda altcuiva răspunde **404**, exact ca una inexistentă, ca să nu se poată „ghici" ID-uri.
+4. **Înregistrare publică doar pentru studenți:** în realm, `registrationAllowed: true` și rolul implicit (`default-roles-campus-canteen`) conține doar `student`. Conturile de bucătar și de admin le creează adminul.
+5. **Reguli în Keycloak:**
+   - parolă de minimum 8 caractere, cu cel puțin o cifră;
+   - blocare după 5 încercări greșite;
+   - token de acces valabil 5 minute, reînnoit automat;
+   - sesiune inactivă de 30 de minute;
+   - mesaj de login generic („nume sau parolă greșite"), care nu spune dacă există contul;
+   - pagini în română (traducerea Keycloak e parțială).
 
-Backend-ul mapează erorile astfel: cod care se termină în `NotFound` → **404**, `AlreadyExists` sau `Duplicate…` → **409**, restul → **400** (`Features/Common/ErrorExtensions.cs`).
-Corpul răspunsului e doar un text în engleză, fără cod de eroare. De aceea `web/src/api/errors.ts`:
+**Unde ține interfața token-ul:** doar în memorie (biblioteca oficială `keycloak-js`).
+- `localStorage` ar fi expus la XSS: orice script injectat ar putea citi token-ul.
+- Un cookie HttpOnly pe domeniul nostru ar cere un backend intermediar (BFF), prea mult pentru proiect.
+- La reîncărcarea paginii, sesiunea se reia din cookie-ul HttpOnly al Keycloak, prin `check-sso`.
 
-1. **Recunoaște cazurile cunoscute după fragmente din text.** De exemplu, „Orders close at" devine „Comenzile pentru azi se închid la 10:00. Poți comanda pentru mâine.", iar „too crowded" devine „Intervalul ales e plin…" (cu ora intervalului liber, dacă API-ul o dă).
-2. **Altfel, alege mesajul după codul HTTP:**
-   - 404 → mesaj în funcție de context (ex. „Nu există niciun student cu acest număr de telefon.");
-   - 409 → „Există deja…";
-   - 400 → „Cererea nu a putut fi procesată…".
-3. **Două cazuri speciale la plasarea comenzii:**
-   - *conflict de alergeni* (400, „contains allergens matching student's allergies"): mesajul numește felul și alergenii, iar butonul devine „Confirm și plasez comanda"; al doilea click retrimite comanda cu `acknowledgeAllergens: true`. Decizia rămâne la backend;
-   - *cont suspendat după neridicări* (400, „temporarily suspended"): apare data la care se termină restricția. Pagina citește și `penalty-status` la intrare, afișează restricția și dezactivează butonul de comandă.
-4. **Când API-ul nu răspunde** (eroare de rețea, sau proxy-ul Vite întoarce 5xx fără corp), afișează „Nu putem contacta serverul. Verifică dacă API-ul rulează…".
+**401 vs 403:**
+- **401** = lipsește token-ul sau e expirat. Interfața trimite la `/intra?inapoi=<pagina>&motiv=expirat`, iar după login te întoarce exact acolo.
+- **403** = ești logat, dar rolul tău nu are voie. Interfața arată „Nu ai acces aici" cu link spre zona ta, nu o pagină goală.
 
-Textul tehnic din backend nu se afișează niciodată utilizatorului.
+**Ce rămâne deschis (decizie de echipă):** rutele `/api/v1` sunt încă anonime, așa cum le-a lăsat PR-ul cu Keycloak. Interfața folosește doar `/api/v2`, dar protecția reală se poate ocoli prin v1 până când echipa le închide.
 
-## 2. Decizii de design
+## 2. Roluri și permisiuni
 
-**Atmosfera:** cantină universitară caldă și curată, nu un dashboard generic.
+| Ce | Student | Bucătar | Admin | Rute (v2) |
+|---|---|---|---|---|
+| „Cine sunt eu" | ✓ | ✓ | ✓ | `GET /me` |
+| Profil propriu (telefon, alergii) | ✓ | – | – | `POST /me/profile` |
+| Meniul zilei și catalogul (citire) | ✓ | ✓ | ✓ | `GET /student/menuitem`, `GET /student/dailymenus/date/{zi}` |
+| Plasare comandă, comenzile proprii, estimare, anulare, restricție | ✓ (doar ale lui) | – | – | `/me/orders…`, `/me/penalty-status` |
+| Tabloul de comenzi (confirmă, gata, ridicată, no-show, expirate) | – | ✓ | ✓ | `/kitchen/orders…` |
+| Meniul zilei (creare, adăugare/scoatere) și sugestia de meniu | – | ✓ | ✓ | `/kitchen/dailymenus…` |
+| Prognoze (comenzi, istoric, pe feluri, necesar de stoc) | – | ✓ | ✓ | `/kitchen/forecast…` |
+| Stoc și produse (scriere) | – | ✓ (așa era deja) | ✓ | `/kitchen/stocks`, `/kitchen/menuitem` |
+| Raport zilnic | – | – | ✓ | `/admin/reports/daily` |
+| Conturi de bucătar | – | – | ✓ | API-ul de administrare Keycloak (vezi mai jos) |
 
-**Paleta** (definită ca variabile CSS în `src/styles.css`). Contrastul e calculat pe fundalul `#FAF7F2`, conform WCAG AA:
+**Limitări din modelul de date:**
+- **„Aproape gata"** nu e o acțiune a bucătarului: îl setează automat serverul (`AlmostReadyBackgroundService`).
+- **Ingredientele** sunt un enum fix în cod; se poate modifica doar cantitatea din stoc.
 
-| Rol | Cod | Contrast |
-|---|---|---|
-| Fundal | `#FAF7F2` | — |
-| Suprafețe | `#FFFCF7` | — |
-| Text | `#2B211B` | 14.7:1 |
-| Text secundar | `#6B5D52` | 5.9:1 |
-| Linii | `#E3DACD` | — |
-| Accent (teracotă) | `#B4471F` | 5.1:1 (text alb pe accent: 5.4:1) |
-| Stare „gata" (măsliniu) | `#5B6B3A` | 5.5:1 |
+**Conturile de bucătar:** pagina Admin → Bucătari apelează direct API-ul de administrare Keycloak, cu token-ul adminului. `admin1` are rolurile `realm-management`: view-users, query-users, manage-users și view-realm. Pașii sunt trei:
+1. creează contul cu parolă temporară;
+2. adaugă rolul `kitchen-staff`;
+3. scoate rolul implicit, ca bucătarul să nu fie și student.
 
-`#C2502A`, teracota luată inițial în calcul, avea doar 4.4:1 și pica WCAG AA pentru text mic, așa că s-a folosit o nuanță puțin mai închisă.
+API-ul nostru nu ține niciun secret de serviciu Keycloak.
 
-**Fonturile:** Fraunces pentru titluri și DM Sans pentru text, de la Google Fonts, cu fonturi de sistem ca rezervă. Prețurile și cantitățile folosesc cifre tabulare. Scala are 5 trepte (13 / 15 / 18 / 24 / 32 px), iar spațierea folosește multipli de 4 px.
+## 3. Modificări în backend
 
-**Componentele:**
-- colțuri de 6 px și linii subțiri în loc de umbre;
-- focus vizibil la tastatură;
-- ținte de atingere de minim 44 px (mai mari pe tichetele din bucătărie);
-- tranziții de ~160 ms, dezactivate dacă sistemul cere mișcare redusă (`prefers-reduced-motion`).
+Fișiere **noi**:
 
-**Ce s-a evitat intenționat:**
-- gradiente, glassmorphism, umbre mari și grile de carduri identice;
-- emoji în loc de icoane, titluri de tip „Welcome to…" și statistici decorative;
-- mai mult de o acțiune primară pe ecran sau pe tichet (acțiunile secundare sunt link-uri text);
-- butoane fără endpoint real în spate.
+| Fișier | Rol |
+|---|---|
+| `Domain/Accounts/StudentAccount.cs`, `IStudentAccountRepository.cs` | legătura cont ↔ student și validarea ei |
+| `Infrastructure/Configurations/StudentAccountConfiguration.cs` | tabela `StudentAccounts` (cheie `UserId`, `StudentId` unic, ștergere în cascadă); se încarcă automat prin `ApplyConfigurationsFromAssembly` |
+| `Infrastructure/SqliteStudentAccountRepository.cs` | persistența legăturii |
+| `Features/Me/**` | 8 slice-uri CQRS: GetMe, CreateMyProfile, GetMyOrders, CreateMyOrder, GetMyOrderById, GetMyOrderReadyTime, CancelMyOrder, GetMyPenaltyStatus; **refolosesc handlerele existente**, doar adaugă verificarea de proprietar |
+| `Features/Forecasting/GetOrderHistory/**` | istoricul pe care se antrenează prognoza, pentru graficul „istoric + prognoză" |
+| `Features/AccountFeatureExtensions.cs` | înregistrarea serviciilor și maparea rutelor noi, într-un singur loc |
 
-**Layout pe dispozitive:** studentul e gândit întâi pentru telefon (bara cu totalul rămâne fixă jos doar pe telefon). Bucătăria folosește 4 coloane pe ecran lat, 2 pe tabletă și 1 pe telefon, cu text mare. Adminul e gândit pentru desktop, cu tabele și un singur grafic.
+Fișiere **existente** modificate (în total ~14 linii):
 
-**Decizii de comportament:**
-- **„Neridicată" apare doar la comenzile „Gata de ridicat",** deși API-ul permite no-show din orice status activ. Scopul e să nu se apese din greșeală.
-- **Intervalele de ridicare oferite sunt 11:00–15:00, din 15 în 15 minute.** E o alegere a interfeței; backend-ul acceptă orice fereastră de exact 15 minute.
-- **Tabloul bucătăriei și pagina comenzii se reîmprospătează la 10 secunde,** pentru că statusul „Aproape gata" îl setează automat serverul.
-- **„Creează meniul" verifică întâi dacă meniul există deja,** pentru că backend-ul permite două meniuri pe aceeași dată.
+| Fișier | Schimbare |
+|---|---|
+| `Infrastructure/Authentication/AuthorizationPolicies.cs` | constantele `Admin` (politică) și `admin` (rol) |
+| `Infrastructure/Authentication/AuthenticationExtensions.cs` | politica `Admin`; `KitchenStaff` acceptă și `admin` |
+| `Features/HandlerExtensions.cs` | o linie: `services.AddAccountFeatures();` |
+| `Features/EndpointExtensions.cs` | o linie: `app.MapAccountFeatureEndpoints();` |
+| `keycloak/import/campus-canteen-realm.json` | rol `admin` + `admin1`, înregistrare, rol implicit, politică de parolă, blocare, limba română, origine 5173 |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/TestAuthHandler.cs` | antet opțional `X-Test-User`, ca un test să simuleze doi studenți; fără el, comportamentul e identic |
+| `.gitignore` | `docker-compose.override.yaml` (override local pentru alt port Keycloak) |
 
-## 3. Limitări cunoscute și ce nu s-a făcut
+**Teste noi** (27), toate prin HTTP real pe SQLite în memorie, cu verificarea codului de stare, a corpului și a bazei de date:
+- `Features/Me/*`: profil creat și legat de cont, 409 la al doilea profil, 403 pentru bucătar, comandă legată de studentul din token, listă cu doar comenzile proprii, 404 pentru comanda altui student (citire, estimare, anulare), restricție;
+- `Features/Authorization/AdminRoleAuthorizationTests`: 401 fără token și 403 pentru bucătar pe raportul de admin, 200 pentru admin, adminul poate confirma comenzi, istoricul (200 pentru bucătar, 403 pentru student, 400 la lungime invalidă, ultima zi din istoric = ziua dinaintea primei zile de prognoză).
 
-- **Fără autentificare:** interfața folosește doar rutele `/api/v1`, care au rămas anonime. Rutele `/api/v2` (protejate cu Keycloak/JWT) nu sunt folosite, deci nu e nevoie de Keycloak pornit. Rolul se alege din antet, iar studentul se „identifică" doar după telefon (ID-ul se ține în `localStorage`).
-- **Alergiile se aleg doar la crearea profilului.** Există `PATCH /api/v1/student/{id}/allergies`, dar nu am făcut încă un ecran de editare a profilului.
-- **Fără opțiunea „fără un ingredient":** `POST /orders` acceptă `removedIngredients`, dar `GET` pe comenzi nu îl întoarce (`GetOrdersHandler`, `GetOrderByIdHandler`), deci bucătăria nu l-ar vedea.
-- **Nu s-au făcut intenționat:**
-  - editarea catalogului de feluri (nume, preț, imagine) și afișarea imaginilor (URL-urile din datele demo nu se încarcă);
-  - ștergerea comenzilor și a studenților;
-  - schimbarea liberă a statusului (`PUT /orders/{id}`), care ocolește regulile de tranziție;
-  - butonul manual „Aproape gata".
-- **Datele de prognoză și sugestie sunt sintetice,** deci cifrele sunt orientative. Pagina o spune explicit.
-- **„Valoare comenzi" din raport** e suma tuturor comenzilor neanulate, așa cum o calculează API-ul (inclusiv neridicate și în lucru), nu banii încasați. Pagina are o notă explicativă.
-- **Filtrarea pe zi a tabloului bucătăriei se face în browser,** pentru că `GET /kitchen/orders` nu are filtru pe dată.
-- **Fusul orar:** fereastra de ridicare se trimite ca oră locală fără fus orar, iar regula de 10:00 din backend folosește tot ora locală. Expirarea (no-show) și limitele sugestiei folosesc însă UTC, deci pot apărea decalaje de ~2 ore în România.
-- **Prețurile apar în moneda din date** (datele demo sunt în USD); nu se fac conversii.
-- **Nu există teste automate pentru interfață în suita .NET.** Verificările sunt scripturi Playwright rulate de mână (`web/scripts/`).
+**Schema s-a schimbat:** bazele locale vechi trebuie recreate (`--recreate-db`, vezi README).
 
-**Observații pentru backend** (doar semnalate, nu s-a modificat nimic):
-1. `removedIngredients` lipsește din `OrderLineDto` în `GetOrdersHandler.cs` și `GetOrderByIdHandler.cs`.
-2. Se pot crea două meniuri pe aceeași dată.
-3. `orderHistory` al studentului nu se actualizează la plasarea unei comenzi.
-4. Corpul unui JSON invalid întoarce 400 cu stack trace complet (în Development).
+## 4. ML în interfață
 
-## 4. Verificare manuală cap-coadă
+| Parte ML | Ecran / rol | Endpoint | Cum se arată |
+|---|---|---|---|
+| Timp de pregătire (model SDCA) | Student → pagina comenzii | `GET /me/orders/{id}/ready-time` | propoziția „Gata între 13:38 și 13:40" + axă de timp (confirmare → interval estimat → „acum"), nota „Estimare, nu promisiune". Înainte de confirmare: „Estimarea apare după ce bucătăria confirmă comanda." |
+| Sugestie de meniu (prognoză pe feluri + stoc + varietate) | Bucătar → Meniul zilei | `GET /kitchen/dailymenus/suggestion` | bare orizontale sortate după porțiile estimate, cu motivul sub nume și „Adaugă în meniu"; panou punctat marcat „Doar o propunere · nu se salvează", lângă „Meniul creat" |
+| Prognoza comenzilor (model SSA, interval 95%) | Bucătar: „Ce se estimează" (3 zile); Admin: graficul principal | `GET /kitchen/forecast/orders` + `.../orders/history` | linie: istoric plin (28 de zile), prognoză punctată, bandă „interval estimat" |
+| Prognoza pe feluri | Admin → Prognoză | `GET /kitchen/forecast/menuitems` | bare sortate pentru ziua aleasă, cu interval ca „mustață"; sub nume, metoda („model ML" sau „aceeași zi de săptămâna trecută") |
+| Necesar vs stoc | Admin → Prognoză | `GET /kitchen/forecast/stock-needs` | bară = necesar, linie verticală = stoc, verdict scris cu icoană („Ajunge" / „Lipsesc 94 buc."); cele care nu ajung, primele |
 
-Pregătire: pornește API-ul și interfața (vezi `web/README.md`). Ca să ai date demo, poți porni API-ul cu `-- --recreate-db`.
+**Reguli aplicate la fiecare grafic:**
+- **Titlul spune concluzia**, calculată din date (ex. „Se estimează ~137 comenzi mâine, cele mai multe miercuri, 9 dec. (~145)"), iar sub el apare „Cum se citește".
+- **Fără legendă mare:** etichete directe pe serii, cu o cheie mică sub linie. Istoricul și prognoza diferă prin stil (plin / punctat), culoare și etichetă, nu doar prin culoare.
+- **Cifre fără zecimale false**, cu separator românesc și cifre tabulare. Estimările sunt marcate cu „~" și eticheta „Estimare".
+- **Onestitate:** fiecare grafic de prognoză spune că modelul e antrenat pe istoric **sintetic**. Intervalul se numește „interval estimat". Nicio cifră nu e inventată în interfață.
+- **Accesibilitate:**
+  - linia are tooltip la mouse și atingere, iar din tastatură (săgeți, Home/End) citește fiecare zi, anunțată prin `aria-live`;
+  - barele au valoarea scrisă lângă ele;
+  - fiecare grafic are tabelul „Vezi datele", ascuns implicit.
+- **Stări:** scheletul are forma graficului cât se încarcă; lista goală explică de ce; eroarea are „Încearcă din nou".
+- **Responsive:** graficele se adaptează la lățimea containerului (container queries). Toate barele au aceeași pistă, deci se pot compara. Pe telefon apar mai puține etichete pe axă, dar aceleași concluzii.
 
-1. **Bucătărie → Meniul zilei.** Alege ziua de mâine. Dacă nu există meniu, apasă „Creează meniul", apoi adaugă 2–3 feluri (din sugestie cu „Adaugă în meniu" sau din „Adaugă din catalog").
-2. **Student.** Intră cu telefonul unui student existent (îl găsești în Swagger, `GET /api/v1/student`) sau creează un profil.
-3. Alege **Mâine**, pune porții la 1–2 feluri, alege un interval și apasă **Plasează comanda**. Ajungi pe pagina comenzii, cu statusul „Plasată".
-4. **Bucătărie → Comenzi.** Alege ziua de mâine în câmpul „Ziua ridicării". Comanda apare în coloana „Plasate", la intervalul ales. Codul `#XXXX` de pe tichet sunt ultimele 4 caractere din ID-ul comenzii, pe care îl vezi în adresa paginii studentului (`/student/comanda/{id}`).
-5. Apasă **Confirmă**: comanda trece în „Se gătesc". Pe pagina studentului (se actualizează singură în 10 s) apare „Se gătește" și „Estimare: gata între HH:mm și HH:mm".
-6. Opțional, așteaptă: după câteva minute, serverul o mută singur în „Aproape gata".
-7. Apasă **Gata**: comanda trece în „Gata de ridicat", iar studentul vede pasul 4 activ.
-8. Apasă **Ridicată**: comanda dispare din coloane și crește contorul „Ridicată" de sub tablou.
-9. **Admin → Raport zilnic.** Alege ziua de mâine: apare comanda numărată la „Ridicate".
-10. **Anulare:** plasează încă o comandă ca student și apasă „Anulează comanda" → „Da, anulează". Statusul devine „Anulată". Dacă încerci să anulezi după ce bucătăria a confirmat, apare un mesaj că nu se mai poate.
-11. **Eroare:** oprește API-ul și reîncarcă o pagină. Trebuie să apară „Nu putem contacta serverul…" cu butonul „Încearcă din nou".
+**Biblioteca de grafice:** SVG/HTML propriu, fără Recharts. Cerințele de mai sus (etichete directe, bandă de interval, tastatură, tabel alternativ, format românesc) ar fi cerut lucru împotriva bibliotecii, plus ~100 KB în plus.
 
-Aceleași fluxuri se pot rula automat (din `web/`, cu API-ul și `npm run dev` pornite):
+## 5. Ecrane și navigație
 
+- **`/intra`**: „Intră în cont" și „Creează cont de student" (paginile Keycloak). În dezvoltare apare și lista conturilor de test.
+- **După login**, fiecare rol ajunge în zona lui. Antetul arată numele, rolul și „Ieși din cont". Nu mai există comutator de rol.
+- **Student:** Meniu, Comenzile mele, pagina comenzii. La prima intrare: completarea profilului.
+- **Bucătar:** Comenzi (tablou), Meniul zilei.
+- **Admin:** Raport zilnic, Prognoză, Stoc, Produse, Bucătari, plus grupul „Bucătărie" (Comenzi, Meniul zilei).
+
+**Dependențe noi:**
+- `keycloak-js` (clientul oficial OIDC);
+- `lucide-react` (icoane);
+- `@fontsource-variable/fraunces` și `@fontsource-variable/dm-sans` (fonturi servite local, fără cereri spre Google).
+
+## 6. Design
+
+- Fundal off-white cald (`#faf7f2`), text cafeniu-închis, un singur accent (teracotă `#b4471f`). Culori de stare consecvente: verde-măsliniu = gata/ajunge, chihlimbar = estimare/atenție, roșu închis = eroare/lipsă.
+- Fraunces pentru titluri, DM Sans pentru text. Colțuri de 6 px, linii subțiri în loc de umbre, spațiere pe multipli de 4 px.
+- O singură acțiune primară pe card. Acțiunile rare și ireversibile („Neridicată", „Marchează expiratele", ștergerea unui produs) sunt discrete și cer confirmare.
+- Focus vizibil, ținte de minimum 44 px, etichete pe toate câmpurile, `prefers-reduced-motion` respectat.
+
+## 7. Limitări cunoscute
+
+- `/api/v1` rămâne anonim (decizie de echipă, vezi secțiunea 1).
+- Paginile de login și de înregistrare sunt ale Keycloak: aspect propriu și traducere parțială în română.
+- Alergiile se aleg doar la crearea profilului. Există `PATCH /student/{id}/allergies`, dar nu există încă un ecran „editează profilul" pe `/me`.
+- Fără „fără un ingredient" la comandă: `GET` pe comenzi nu întoarce `removedIngredients`, deci bucătăria nu l-ar vedea.
+- Graficele de prognoză se bazează pe istoric sintetic, iar raportul zilnic pe comenzile reale. Nu le amestecăm.
+- Fusul orar: ferestrele de ridicare sunt în ora locală, dar unele reguli din backend folosesc UTC.
+
+## 8. Verificare
+
+Automat, cu API-ul, Keycloak și `npm run dev` pornite:
 ```powershell
-npx playwright install chromium     # o singură dată
-node scripts/e2e-student.mjs screenshots/flow
-node scripts/e2e-kitchen.mjs screenshots/flow
-node scripts/e2e-admin.mjs
-npm run screenshots
+cd web
+node scripts/e2e.mjs        # 24 de verificări cap-coadă, inclusiv 401/403/404
+npm run screenshots         # capturi la 390, 1024, 1440 px pentru fiecare zonă
 ```
+`e2e.mjs` parcurge tot fluxul:
+1. înregistrare student → profil cu alergie → comandă cu avertisment de alergeni;
+2. student pe `/admin` → „Nu ai acces aici";
+3. API: fără token 401, student pe rute de admin sau bucătărie 403, comanda altui student 404;
+4. bucătarul confirmă, iar studentul vede estimarea ML; apoi Gata → Ridicată;
+5. sugestia de meniu;
+6. login care păstrează pagina dorită;
+7. raportul și prognoza (inclusiv tooltip din tastatură);
+8. adminul creează un bucătar, care intră, își schimbă parola temporară și ajunge la `/bucatarie`;
+9. „Ieși din cont".
 
-Atenție: scripturile `e2e-*` **scriu în baza locală** (comenzi și meniuri de test). `e2e-kitchen` apasă și „Marchează ca neridicate comenzile expirate", care afectează toate comenzile vechi. `npm run screenshots` doar citește.
-
-## 5. Modificări în afara folderului `web/`
-
-- Acest fișier, `docs/WEB_SETUP.md`.
-- **O singură linie în `Features/Kitchen/KitchenEndpoints.cs`** (commit separat): la merge-ul care a adus Keycloak (`e5572d4`) s-a pierdut `GetDailyMenuSuggestionEndpoint.Map(dailyGroup);`, deci `GET /api/v1/kitchen/dailymenus/suggestion` răspundea 404, iar 9 teste din `GetDailyMenuSuggestionTests` picau pe `dev`. Linia a fost pusă înapoi în același grup ca în commit-ul original (`cc55da1`): pe v2 cere rolul de bucătărie, pe v1 rămâne anonimă.
-
-Restul codului backend, testele și fișierele de configurare nu au fost modificate. CI-ul (`.github/workflows/ci.yml`) rulează doar `dotnet restore/build/test` și nu atinge `web/`.
-
-Singurele efecte în afara repo-ului au fost la nivel local:
-- Node.js LTS instalat pe calculator, cu `winget`;
-- datele de test din `campus_canteen.db`, care e ignorat de git.
+Backend: `dotnet test` rulează toate testele, inclusiv cele 27 noi.
