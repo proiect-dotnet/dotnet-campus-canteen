@@ -127,6 +127,8 @@ public static class HandlerExtensions
     services.AddScoped<IQueryHandler<GetMenuItemForecastQuery, IReadOnlyList<GetMenuItemForecastResponse>>, GetMenuItemForecastHandler>();
     services.AddScoped<IQueryHandler<GetStockNeedsQuery, GetStockNeedsResponse>, GetStockNeedsHandler>();
 
+    services.AddAccountFeatures();
+
     return services;
   }
 }

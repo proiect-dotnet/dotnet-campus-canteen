@@ -47,7 +47,9 @@ public static class AuthenticationExtensions
   public static void ConfigureAuthorizationPolicies(AuthorizationOptions options)
   {
     options.AddPolicy(AuthorizationPolicies.KitchenStaff, policy =>
-      policy.RequireAuthenticatedUser().RequireRole(KeycloakRealmRoles.KitchenStaff));
+      policy.RequireAuthenticatedUser().RequireRole(KeycloakRealmRoles.KitchenStaff, KeycloakRealmRoles.Admin));
+    options.AddPolicy(AuthorizationPolicies.Admin, policy =>
+      policy.RequireAuthenticatedUser().RequireRole(KeycloakRealmRoles.Admin));
 
     options.AddPolicy(AuthorizationPolicies.StudentOnly, policy =>
       policy.RequireAuthenticatedUser().RequireRole(KeycloakRealmRoles.Student));

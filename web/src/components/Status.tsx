@@ -10,8 +10,9 @@ export function StatusBadge({ status }: { status: OrderStatus }) {
   );
 }
 
-/** Firul de status: Plasată → Se gătește → Aproape gata → Gata de ridicat. */
+/** Firul de status: Plasată → Se gătește → Aproape gata → Gata de ridicat → Ridicată. */
 export function StatusTrack({ status }: { status: OrderStatus }) {
+  // „Ridicată" e ultimul pas: când e atins, toți pașii apar încheiați.
   const finished = status === OrderStatus.PickedUp;
   const current = finished ? STUDENT_TRACK.length : STUDENT_TRACK.indexOf(status);
 

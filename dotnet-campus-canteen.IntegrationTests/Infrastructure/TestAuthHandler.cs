@@ -26,6 +26,12 @@ public sealed class TestAuthHandler : AuthenticationHandler<AuthenticationScheme
 {
     public const string SchemeName = "Test";
     public const string RoleHeader = "X-Test-Role";
+
+    /// <summary>
+    /// Optional: the account id (the "sub" claim) of the caller. Lets one test act as two
+    /// different users with the same role. Defaults to "test-{role}" when absent.
+    /// </summary>
+    public const string UserHeader = "X-Test-User";
     public const string AnonymousValue = "anonymous";
 
     public TestAuthHandler(
@@ -51,10 +57,16 @@ public sealed class TestAuthHandler : AuthenticationHandler<AuthenticationScheme
             return Task.FromResult(AuthenticateResult.NoResult());
         }
 
+        var userId = Request.Headers.TryGetValue(UserHeader, out var users) && !string.IsNullOrWhiteSpace(users.ToString())
+            ? users.ToString().Trim()
+            : $"test-{role}";
+
         var claims = new[]
         {
-            new Claim(ClaimTypes.NameIdentifier, $"test-{role}"),
-            new Claim(ClaimTypes.Name, $"test-{role}"),
+            new Claim(ClaimTypes.NameIdentifier, userId),
+            new Claim(ClaimTypes.Name, userId),
+            new Claim(ClaimTypes.GivenName, "Test"),
+            new Claim(ClaimTypes.Surname, userId),
             new Claim(ClaimTypes.Role, role),
         };
 
