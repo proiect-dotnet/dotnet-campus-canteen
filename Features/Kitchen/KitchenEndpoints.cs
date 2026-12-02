@@ -101,6 +101,7 @@ public static class KitchenEndpoints
       GetDailyMenusEndpoint.Map(dailyBrowseGroup);
       GetDailyMenuByIdEndpoint.Map(dailyBrowseGroup);
       GetDailyMenuByDateEndpoint.Map(dailyBrowseGroup);
+      GetDailyMenuSuggestionEndpoint.Map(dailyGroup);
 
       // Menu items: same split as daily menus — WRITE routes require
       // KitchenStaff, read-only browse routes require only Authenticated.
