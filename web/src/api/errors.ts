@@ -5,10 +5,16 @@ import { ApiError } from "./client";
 import { formatTime } from "../lib/dates";
 import { allergenLabel } from "./labels";
 
-function formatDateTime(iso: string): string {
+export function formatPenaltyDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("ro-RO", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString("ro-RO", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 export type ErrorContext =
@@ -32,7 +38,12 @@ const RULES: { match: RegExp; message: (m: RegExpMatchArray) => string }[] = [
     match: /temporarily suspended due to (\d+) no-show orders.*expires at (\S+?)\.?$/i,
     message: (m) =>
       `Nu poți comanda deocamdată: ai ${m[1]} comenzi neridicate în ultimele 30 de zile. ` +
-      `Poți comanda din nou începând cu ${formatDateTime(m[2])}.`,
+      `Poți comanda din nou începând cu ${formatPenaltyDateTime(m[2])}.`,
+  },
+  {
+    match: /StudentSuspendedDueToNoShows/i,
+    message: () =>
+      "Nu poți comanda deocamdată: contul este restricționat temporar din cauza comenzilor neridicate din ultimele 30 de zile.",
   },
   { match: /Invalid allergen/i, message: () => "Unul dintre alergenii aleși nu e recunoscut." },
   {
@@ -45,9 +56,13 @@ const RULES: { match: RegExp; message: (m: RegExpMatchArray) => string }[] = [
   },
   {
     match: /Closest available pickup window is (\S+)/i,
-    message: (m) => `Intervalul ales e plin. Cel mai apropiat interval liber începe la ${formatTime(m[1])}.`,
+    message: (m) =>
+      `Intervalul de ridicare ales tocmai s-a completat. Te rugăm să alegi alt interval (cel mai apropiat disponibil începe la ${formatTime(m[1])}).`,
   },
-  { match: /too crowded/i, message: () => "Intervalul ales e plin. Alege alt interval." },
+  {
+    match: /too crowded|PickupWindowCrowded/i,
+    message: () => "Intervalul de ridicare ales tocmai s-a completat. Te rugăm să alegi alt interval.",
+  },
   {
     match: /Not enough stock for ingredient/i,
     message: () => "Nu mai sunt destule ingrediente pentru această comandă. Încearcă o cantitate mai mică sau alt fel.",
@@ -140,9 +155,22 @@ export function errorMessage(error: unknown, context: ErrorContext = "default"):
   }
 }
 
+const STUDENT_SUSPENDED = /StudentSuspendedDueToNoShows|temporarily suspended due to \d+ no-show/i;
+const PICKUP_WINDOW_CROWDED = /Pickup window is too crowded|PickupWindowCrowded/i;
+
 /** Backend-ul refuză comanda până când studentul confirmă că a văzut alergenii (acknowledgeAllergens). */
 export function isAllergenConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 400 && ALLERGEN_CONFLICT.test(error.serverMessage);
+}
+
+/** Backend-ul blochează comanda când studentul are cel puțin 3 abateri NoShow în ultimele 30 de zile. */
+export function isStudentSuspendedError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 400 && STUDENT_SUSPENDED.test(error.serverMessage);
+}
+
+/** Backend-ul respinge comanda când intervalul de ridicare ales a atins capacitatea maximă. */
+export function isPickupWindowCrowdedError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 400 && PICKUP_WINDOW_CROWDED.test(error.serverMessage);
 }
 
 export function isNotFound(error: unknown): boolean {

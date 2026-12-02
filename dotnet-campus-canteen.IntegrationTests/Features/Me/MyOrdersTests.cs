@@ -7,6 +7,7 @@ using dotnet_campus_canteen.Features.Orders.GetOrderById;
 using dotnet_campus_canteen.Features.Orders.GetOrderReadyTime;
 using dotnet_campus_canteen.Features.Orders.GetOrders;
 using dotnet_campus_canteen.Features.Students.GetStudentPenaltyStatus;
+using dotnet_campus_canteen.Infrastructure.Authentication;
 using FluentAssertions;
 
 namespace dotnet_campus_canteen.Tests.Features.Me;
@@ -244,5 +245,71 @@ public class MyOrdersTests : MeTestBase
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         (await FindAccountAsync("no-profile")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Given_StudentWith2RecentNoShows_When_GetMyPenaltyStatus_Then_Returns200NotRestrictedWithCount2()
+    {
+        // Arrange
+        var itemId = await CreateOrderableMenuItemAsync();
+        var ana = StudentClientFor("ana");
+        var kitchen = ClientFor(KeycloakRealmRoles.KitchenStaff, "kitchen1");
+        await CreateProfileAsync(ana, "0744000014");
+
+        for (var i = 0; i < 2; i++)
+        {
+            var orderId = await PlaceMyOrderAsync(ana, itemId);
+            var noShowRes = await kitchen.PostAsync($"/api/v2/kitchen/orders/{orderId}/no-show", null);
+            noShowRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // Act
+        var response = await ana.GetAsync("/api/v2/me/penalty-status");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = await response.Content.ReadFromJsonAsync<GetStudentPenaltyStatusResponse>();
+        body.Should().Be(new GetStudentPenaltyStatusResponse(false, 2, null));
+    }
+
+    [Fact]
+    public async Task Given_StudentWith3RecentNoShows_When_GetMyPenaltyStatusAndCreateMyOrder_Then_IsRestrictedAndReturns400WithExpiry()
+    {
+        // Arrange
+        var itemId = await CreateOrderableMenuItemAsync();
+        var ana = StudentClientFor("ana");
+        var kitchen = ClientFor(KeycloakRealmRoles.KitchenStaff, "kitchen1");
+        var studentId = await CreateProfileAsync(ana, "0744000015");
+
+        for (var i = 0; i < 3; i++)
+        {
+            var orderId = await PlaceMyOrderAsync(ana, itemId);
+            var noShowRes = await kitchen.PostAsync($"/api/v2/kitchen/orders/{orderId}/no-show", null);
+            noShowRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // Act 1: Check GET /api/v2/me/penalty-status
+        var statusResponse = await ana.GetAsync("/api/v2/me/penalty-status");
+        statusResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var penaltyStatus = await statusResponse.Content.ReadFromJsonAsync<GetStudentPenaltyStatusResponse>();
+        penaltyStatus!.IsRestricted.Should().BeTrue();
+        penaltyStatus.NoShowCountLast30Days.Should().Be(3);
+        penaltyStatus.RestrictedUntil.Should().NotBeNull();
+
+        // Act 2: Attempt to place a 4th order via POST /api/v2/me/orders
+        var orderResponse = await ana.PostAsJsonAsync("/api/v2/me/orders", TomorrowOrder(itemId));
+
+        // Assert
+        orderResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var errorBody = await orderResponse.Content.ReadAsStringAsync();
+        errorBody.Should().Contain("temporarily suspended");
+        errorBody.Should().Contain("3 no-show");
+        errorBody.Should().Contain(penaltyStatus.RestrictedUntil!.Value.ToString("O"));
+
+        using var dbScope = CreateDbScope();
+        dbScope.Db.Orders.Count(o => o.StudentId == studentId).Should().Be(3);
+        var bunStock = await dbScope.Db.Stocks.FindAsync(Ingredient.Bun);
+        bunStock!.Quantity.Should().Be(97);
     }
 }

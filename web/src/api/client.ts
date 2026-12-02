@@ -19,6 +19,7 @@ import type {
   OrderHistoryDay,
   PenaltyStatus,
   PickupWindow,
+  PickupWindowCapacity,
   ProcessExpiredResponse,
   ReadyTime,
   StatusChange,
@@ -127,6 +128,7 @@ export const api = {
     placeOrder: (order: NewOrder) => post<Order>(`/me/orders`, order),
     menuItems: () => get<MenuItem[]>(`/student/menuitem`),
     dailyMenuByDate: (date: string) => get<DailyMenu>(`/student/dailymenus/date/${date}`),
+    pickupWindows: (date: string) => get<PickupWindowCapacity[]>(`/menus/${date}/pickup-windows`),
   },
 
   kitchen: {

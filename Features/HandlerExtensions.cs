@@ -5,6 +5,7 @@ using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuById;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuByDate;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuSuggestion;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenus;
+using dotnet_campus_canteen.Features.DailyMenus.GetPickupWindows;
 using dotnet_campus_canteen.Features.DailyMenus.AddMenuItemToDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.RemoveMenuItemFromDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.UpdateDailyMenu;
@@ -81,6 +82,7 @@ public static class HandlerExtensions
     services.AddScoped<ICommandHandler<RemoveMenuItemFromDailyMenuCommand>, RemoveMenuItemFromDailyMenuHandler>();
     services.AddScoped<IQueryHandler<GetDailyMenuByDateQuery, GetDailyMenuByDateResponse>, GetDailyMenuByDateHandler>();
     services.AddScoped<IQueryHandler<GetDailyMenuSuggestionQuery, GetDailyMenuSuggestionResponse>, GetDailyMenuSuggestionHandler>();
+    services.AddScoped<IQueryHandler<GetPickupWindowsQuery, IReadOnlyList<PickupWindowCapacityDto>>, GetPickupWindowsHandler>();
 
     // Orders
     services.AddScoped<ICommandHandler<CreateOrderCommand, CreateOrderResponse>, CreateOrderHandler>();

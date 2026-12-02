@@ -6,6 +6,7 @@ import { Empty, ErrorState, ListSkeleton } from "../../components/States";
 import { StatusBadge } from "../../components/Status";
 import { formatTime, friendlyDay, localDateOf } from "../../lib/dates";
 import { useAsync } from "../../lib/useAsync";
+import { PenaltyStatusBanner } from "./PenaltyStatusBanner";
 
 export function MyOrders() {
   const data = useAsync(
@@ -22,6 +23,7 @@ export function MyOrders() {
   return (
     <section className="narrow">
       <h1 className="h1">Comenzile mele</h1>
+      <PenaltyStatusBanner />
       {data.state.kind === "loading" && <ListSkeleton rows={3} />}
       {data.state.kind === "error" && <ErrorState error={data.state.error} onRetry={data.reload} />}
       {data.state.kind === "ready" && data.state.data.orders.length === 0 && (

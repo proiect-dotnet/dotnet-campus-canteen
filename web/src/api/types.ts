@@ -56,7 +56,7 @@ export const ALLERGEN_NAMES = [
 export type AllergenName = (typeof ALLERGEN_NAMES)[number];
 export type Allergen = number;
 
-/** GET /api/v1/students/{id}/penalty-status */
+/** GET /api/v2/me/penalty-status */
 export interface PenaltyStatus {
   isRestricted: boolean;
   noShowCountLast30Days: number;
@@ -95,6 +95,16 @@ export interface Me {
 export interface PickupWindow {
   start: string;
   end: string;
+}
+
+/** GET /api/v2/menus/{date}/pickup-windows */
+export interface PickupWindowCapacity {
+  windowStart: string;
+  windowEnd: string;
+  bookedCount: number;
+  maxCapacity: number;
+  remainingSpots: number;
+  isFull: boolean;
 }
 
 export interface OrderLine {

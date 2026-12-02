@@ -1,23 +1,31 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
-import { errorMessage, isAllergenConflict, isNotFound } from "../../api/errors";
+import {
+  errorMessage,
+  formatPenaltyDateTime,
+  isAllergenConflict,
+  isNotFound,
+  isPickupWindowCrowdedError,
+  isStudentSuspendedError,
+} from "../../api/errors";
 import { ACTIVE_STATUSES, STATUS, allergenLabel, money } from "../../api/labels";
-import type { MenuItem } from "../../api/types";
+import type { MenuItem, PickupWindowCapacity } from "../../api/types";
 import { Empty, ErrorState, Loading, Notice } from "../../components/States";
 import {
   friendlyDay,
   formatTime,
   isBeforeCutoff,
+  isoDate,
   localDateTime,
   pickupSlots,
-  slotLabel,
   SLOT_LENGTH,
   today,
   tomorrow,
 } from "../../lib/dates";
 import { useAsync } from "../../lib/useAsync";
-import { useStudent } from "./StudentArea";
+import { PenaltyStatusBanner } from "./PenaltyStatusBanner";
+import { usePenalty, useStudent } from "./StudentArea";
 
 // Opțiunea „fără un ingredient" (removedIngredients) e acceptată de POST /orders, dar
 // GET /orders nu o mai întoarce, deci bucătăria n-ar vedea-o. Am scos-o intenționat din interfață.
@@ -25,7 +33,16 @@ interface Line {
   quantity: number;
 }
 
+interface SlotOption {
+  minutes: number;
+  label: string;
+  start: string;
+  end: string;
+  capacity: PickupWindowCapacity | null;
+}
+
 const MAX_PORTIONS = 10;
+const LOW_SPOTS_THRESHOLD = 3;
 
 export function StudentMenu() {
   const student = useStudent();
@@ -36,6 +53,7 @@ export function StudentMenu() {
   const [lines, setLines] = useState<Record<string, Line>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [slotNotice, setSlotNotice] = useState<string | null>(null);
   // Devine true după ce backend-ul a refuzat comanda din cauza alergenilor; următorul click o trimite
   // cu acknowledgeAllergens = true (backend-ul decide, interfața doar cere confirmarea).
   const [needsAck, setNeedsAck] = useState(false);
@@ -55,16 +73,65 @@ export function StudentMenu() {
     return daily.menuItemIds.map((id) => byId.get(id)).filter((i): i is MenuItem => !!i);
   }, [date]);
 
-  // Dacă statusul nu se poate citi, nu blocăm nimic: backend-ul verifică oricum la plasare.
-  const penalty = useAsync(() => api.student.penaltyStatus().catch(() => null), [student.id]);
-  const restricted = penalty.state.kind === "ready" && penalty.state.data?.isRestricted === true;
+  const { penalty, refreshPenalty } = usePenalty();
+  const restricted = penalty?.isRestricted === true;
+  const restrictedUntilLabel = penalty?.restrictedUntil ? formatPenaltyDateTime(penalty.restrictedUntil) : null;
 
   const active = useAsync(
     async () => (await api.student.orders()).filter((o) => ACTIVE_STATUSES.includes(o.status)),
     [student.id],
   );
 
-  const slots = pickupSlots(date);
+  // Gradul de ocupare pe ferestre de 15 minute se reîmprospătează automat la 10s.
+  const pickupWindows = useAsync(
+    () => api.student.pickupWindows(date).catch(() => null),
+    [date],
+    10_000,
+  );
+
+  const slotOptions = useMemo<SlotOption[]>(() => {
+    const now = new Date();
+    const isToday = date === isoDate(now);
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+    if (pickupWindows.state.kind === "ready" && pickupWindows.state.data !== null) {
+      return pickupWindows.state.data
+        .map((w) => {
+          const d = new Date(w.windowStart);
+          const minutes = d.getHours() * 60 + d.getMinutes();
+          return {
+            minutes,
+            label: `${formatTime(w.windowStart)} – ${formatTime(w.windowEnd)}`,
+            start: w.windowStart,
+            end: w.windowEnd,
+            capacity: w,
+          };
+        })
+        .filter((opt) => !isToday || opt.minutes > nowMinutes);
+    }
+
+    return pickupSlots(date, now).map((m) => {
+      const start = localDateTime(date, m);
+      const end = localDateTime(date, m + SLOT_LENGTH);
+      return {
+        minutes: m,
+        label: `${formatTime(start)} – ${formatTime(end)}`,
+        start,
+        end,
+        capacity: null,
+      };
+    });
+  }, [date, pickupWindows.state]);
+
+  useEffect(() => {
+    if (slot === "") return;
+    const selected = slotOptions.find((s) => s.minutes === slot);
+    if (selected?.capacity?.isFull) {
+      setSlot("");
+      setSlotNotice("Intervalul selectat anterior tocmai s-a completat și a fost deselectat. Te rugăm să alegi alt interval.");
+    }
+  }, [slot, slotOptions]);
+
   const items = menu.state.kind === "ready" ? menu.state.data : [];
   const chosen = items.filter((i) => (lines[i.id]?.quantity ?? 0) > 0);
   const total = chosen.reduce((sum, i) => sum + i.price * lines[i.id].quantity, 0);
@@ -74,6 +141,7 @@ export function StudentMenu() {
   function changeDay(next: string) {
     setDate(next);
     setSlot("");
+    setSlotNotice(null);
     setLines({});
     setError(null);
     setNeedsAck(false);
@@ -88,17 +156,28 @@ export function StudentMenu() {
   }
 
   async function placeOrder() {
-    if (slot === "") return setError("Alege intervalul în care vii să ridici comanda.");
+    const selectedSlot = slotOptions.find((s) => s.minutes === slot);
+    if (!selectedSlot || selectedSlot.capacity?.isFull) {
+      return setError("Alege un interval disponibil în care vii să ridici comanda.");
+    }
     setBusy(true);
     setError(null);
+    setSlotNotice(null);
     try {
       const order = await api.student.placeOrder({
-        pickupWindow: { start: localDateTime(date, slot), end: localDateTime(date, slot + SLOT_LENGTH) },
+        pickupWindow: { start: selectedSlot.start, end: selectedSlot.end },
         lines: chosen.map((i) => ({ menuItemId: i.id, quantity: lines[i.id].quantity })),
         acknowledgeAllergens: needsAck,
       });
       navigate(`/student/comanda/${order.id}`, { state: { justPlaced: true } });
     } catch (err) {
+      if (isStudentSuspendedError(err)) {
+        void refreshPenalty();
+      }
+      if (isPickupWindowCrowdedError(err)) {
+        setSlot("");
+        void pickupWindows.refresh();
+      }
       const conflict = isAllergenConflict(err);
       setNeedsAck(conflict);
       setError(
@@ -124,19 +203,7 @@ export function StudentMenu() {
         </Link>
       )}
 
-      {restricted && penalty.state.kind === "ready" && penalty.state.data && (
-        <Notice tone="error">
-          Nu poți plasa comenzi deocamdată: ai {penalty.state.data.noShowCountLast30Days} comenzi neridicate în
-          ultimele 30 de zile.
-          {penalty.state.data.restrictedUntil &&
-            ` Restricția se termină pe ${new Date(penalty.state.data.restrictedUntil).toLocaleString("ro-RO", {
-              day: "numeric",
-              month: "long",
-              hour: "2-digit",
-              minute: "2-digit",
-            })}.`}
-        </Notice>
-      )}
+      <PenaltyStatusBanner />
 
       <h1 className="h1">Meniul de {titleDay}</h1>
 
@@ -215,17 +282,69 @@ export function StudentMenu() {
             })}
           </ul>
 
-          <div className="field">
-            <label htmlFor="slot">Când vii să ridici?</label>
-            <select id="slot" value={slot} onChange={(e) => setSlot(e.target.value === "" ? "" : Number(e.target.value))}>
-              <option value="">Alege un interval de 15 minute</option>
-              {slots.map((m) => (
-                <option key={m} value={m}>
-                  {slotLabel(m)}
-                </option>
-              ))}
-            </select>
-          </div>
+          <fieldset className="slot-picker" aria-describedby="slot-picker-hint">
+            <legend className="label">Când vii să ridici?</legend>
+            <p id="slot-picker-hint" className="hint">
+              Alege un interval de 15 minute. Ocuparea se actualizează automat.
+            </p>
+            {slotNotice && (
+              <Notice tone="warning" onClose={() => setSlotNotice(null)}>
+                {slotNotice}
+              </Notice>
+            )}
+            {slotOptions.length === 0 ? (
+              <p className="hint">Nu mai sunt intervale disponibile pentru {titleDay}.</p>
+            ) : (
+              <div className="slot-grid">
+                {slotOptions.map((opt) => {
+                  const cap = opt.capacity;
+                  const isFull = cap?.isFull === true;
+                  const isLow = cap !== null && !isFull && cap.remainingSpots <= LOW_SPOTS_THRESHOLD;
+                  const isChosen = slot === opt.minutes && !isFull;
+
+                  return (
+                    <label
+                      key={opt.minutes}
+                      className={`slot-card ${isChosen ? "slot-card--chosen" : ""} ${isFull ? "slot-card--full" : ""}`}
+                    >
+                      <input
+                        type="radio"
+                        name="pickup-slot"
+                        value={opt.minutes}
+                        checked={isChosen}
+                        disabled={isFull}
+                        onChange={() => {
+                          setSlot(opt.minutes);
+                          setSlotNotice(null);
+                          setError(null);
+                        }}
+                      />
+                      <span className="slot-card__top">
+                        <span className="slot-card__time num">{opt.label}</span>
+                        {cap &&
+                          (isFull ? (
+                            <span className="badge badge--problem">
+                              Complet ({cap.bookedCount}/{cap.maxCapacity})
+                            </span>
+                          ) : isLow ? (
+                            <span className="badge badge--soon">
+                              {cap.remainingSpots === 1 ? "Ultimul loc" : `Ultimele ${cap.remainingSpots} locuri`}
+                            </span>
+                          ) : (
+                            <span className="badge badge--neutral">{cap.remainingSpots} libere</span>
+                          ))}
+                      </span>
+                      {cap && !isFull && (
+                        <span className="slot-card__meta num">
+                          {cap.bookedCount} / {cap.maxCapacity} locuri ocupate
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </fieldset>
 
           <div className="checkout" aria-live="polite">
             {error && <Notice tone="error">{error}</Notice>}
@@ -240,6 +359,13 @@ export function StudentMenu() {
                 {busy ? "Se trimite…" : needsAck ? "Confirm și plasez comanda" : "Plasează comanda"}
               </button>
             </div>
+            {restricted && (
+              <p className="checkout__blocked" role="status">
+                Butonul este dezactivat: contul este restricționat
+                {restrictedUntilLabel ? ` până la ${restrictedUntilLabel}` : ""} din cauza celor{" "}
+                {penalty?.noShowCountLast30Days ?? 3} comenzi neridicate din ultimele 30 de zile.
+              </p>
+            )}
           </div>
         </>
       )}

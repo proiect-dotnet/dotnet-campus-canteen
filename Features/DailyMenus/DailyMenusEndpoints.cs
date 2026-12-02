@@ -4,8 +4,10 @@ using dotnet_campus_canteen.Features.DailyMenus.DeleteDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuByDate;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenuById;
 using dotnet_campus_canteen.Features.DailyMenus.GetDailyMenus;
+using dotnet_campus_canteen.Features.DailyMenus.GetPickupWindows;
 using dotnet_campus_canteen.Features.DailyMenus.RemoveMenuItemFromDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.UpdateDailyMenu;
+using dotnet_campus_canteen.Infrastructure.Authentication;
 
 namespace dotnet_campus_canteen.Features.DailyMenus;
 
@@ -23,5 +25,9 @@ public static class DailyMenusEndpoints
     DeleteDailyMenuEndpoint.Map(group);
     AddMenuItemToDailyMenuEndpoint.Map(group);
     RemoveMenuItemFromDailyMenuEndpoint.Map(group);
+
+    var menusV2 = app.MapGroup("/api/v2/menus")
+        .RequireAuthorization(AuthorizationPolicies.Authenticated);
+    GetPickupWindowsEndpoint.Map(menusV2);
   }
 }

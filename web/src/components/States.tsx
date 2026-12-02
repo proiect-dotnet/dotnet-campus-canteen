@@ -40,13 +40,13 @@ export function ErrorState({
   );
 }
 
-/** Mesaj scurt în pagină după o acțiune (succes sau eroare). */
+/** Mesaj scurt în pagină după o acțiune (succes, avertisment sau eroare). */
 export function Notice({
   tone,
   children,
   onClose,
 }: {
-  tone: "success" | "error";
+  tone: "success" | "warning" | "error";
   children: ReactNode;
   onClose?: () => void;
 }) {
