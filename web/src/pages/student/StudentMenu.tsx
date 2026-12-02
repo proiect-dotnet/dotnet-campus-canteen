@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
-import { errorMessage, isNotFound } from "../../api/errors";
-import { ACTIVE_STATUSES, STATUS, money } from "../../api/labels";
+import { errorMessage, isAllergenConflict, isNotFound } from "../../api/errors";
+import { ACTIVE_STATUSES, STATUS, allergenLabel, money } from "../../api/labels";
 import type { MenuItem, Student } from "../../api/types";
 import { Empty, ErrorState, Loading, Notice } from "../../components/States";
 import {
@@ -35,6 +35,10 @@ export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch:
   const [lines, setLines] = useState<Record<string, Line>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Devine true după ce backend-ul a refuzat comanda din cauza alergenilor; următorul click o trimite
+  // cu acknowledgeAllergens = true (backend-ul decide, interfața doar cere confirmarea).
+  const [needsAck, setNeedsAck] = useState(false);
+  const myAllergies = new Set(student.allergies ?? []);
 
   // Meniul zilei dă doar ID-uri; numele și prețurile vin din catalog.
   const menu = useAsync(async () => {
@@ -49,6 +53,10 @@ export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch:
     const byId = new Map(items.map((i) => [i.id, i]));
     return daily.menuItemIds.map((id) => byId.get(id)).filter((i): i is MenuItem => !!i);
   }, [date]);
+
+  // Dacă statusul nu se poate citi, nu blocăm nimic: backend-ul verifică oricum la plasare.
+  const penalty = useAsync(() => api.student.penaltyStatus(student.id).catch(() => null), [student.id]);
+  const restricted = penalty.state.kind === "ready" && penalty.state.data?.isRestricted === true;
 
   const active = useAsync(
     async () => (await api.student.orders(student.id)).filter((o) => ACTIVE_STATUSES.includes(o.status)),
@@ -67,6 +75,7 @@ export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch:
     setSlot("");
     setLines({});
     setError(null);
+    setNeedsAck(false);
   }
 
   function setQuantity(id: string, quantity: number) {
@@ -74,6 +83,7 @@ export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch:
       ...prev,
       [id]: { quantity: Math.max(0, Math.min(MAX_PORTIONS, quantity)) },
     }));
+    setNeedsAck(false);
   }
 
   async function placeOrder() {
@@ -85,10 +95,16 @@ export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch:
         studentId: student.id,
         pickupWindow: { start: localDateTime(date, slot), end: localDateTime(date, slot + SLOT_LENGTH) },
         lines: chosen.map((i) => ({ menuItemId: i.id, quantity: lines[i.id].quantity })),
+        acknowledgeAllergens: needsAck,
       });
       navigate(`/student/comanda/${order.id}`, { state: { justPlaced: true } });
     } catch (err) {
-      setError(errorMessage(err, "placeOrder"));
+      const conflict = isAllergenConflict(err);
+      setNeedsAck(conflict);
+      setError(
+        errorMessage(err, "placeOrder") +
+          (conflict ? " Dacă știi ce comanzi, apasă din nou pentru a confirma." : ""),
+      );
       setBusy(false);
     }
   }
@@ -114,6 +130,20 @@ export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch:
           </span>
           <span aria-hidden="true">→</span>
         </Link>
+      )}
+
+      {restricted && penalty.state.kind === "ready" && penalty.state.data && (
+        <Notice tone="error">
+          Nu poți plasa comenzi deocamdată: ai {penalty.state.data.noShowCountLast30Days} comenzi neridicate în
+          ultimele 30 de zile.
+          {penalty.state.data.restrictedUntil &&
+            ` Restricția se termină pe ${new Date(penalty.state.data.restrictedUntil).toLocaleString("ro-RO", {
+              day: "numeric",
+              month: "long",
+              hour: "2-digit",
+              minute: "2-digit",
+            })}.`}
+        </Notice>
       )}
 
       <h1 className="h1">Meniul de {titleDay}</h1>
@@ -158,6 +188,23 @@ export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch:
                   <div className="dish__main">
                     <h2 className="dish__name">{item.name}</h2>
                     {item.description && <p className="dish__desc">{item.description}</p>}
+                    {item.allergens && item.allergens.length > 0 && (
+                      <p className="dish__allergens">
+                        Conține:{" "}
+                        {item.allergens.map((a, idx) => (
+                          <span key={a}>
+                            {idx > 0 && ", "}
+                            {myAllergies.has(a) ? (
+                              <strong className="dish__allergen--mine">
+                                {allergenLabel(a).toLowerCase()} (alergia ta)
+                              </strong>
+                            ) : (
+                              allergenLabel(a).toLowerCase()
+                            )}
+                          </span>
+                        ))}
+                      </p>
+                    )}
                   </div>
                   <div className="dish__side">
                     <span className="price">{money(item.price, item.currency)}</span>
@@ -197,8 +244,8 @@ export function StudentMenu({ student, onSwitch }: { student: Student; onSwitch:
                   {portions === 0 ? "Nimic ales încă" : `${portions} ${portions === 1 ? "porție" : "porții"}`}
                 </span>
               </div>
-              <button type="button" className="btn btn--primary" onClick={placeOrder} disabled={busy || portions === 0}>
-                {busy ? "Se trimite…" : "Plasează comanda"}
+              <button type="button" className="btn btn--primary" onClick={placeOrder} disabled={busy || portions === 0 || restricted}>
+                {busy ? "Se trimite…" : needsAck ? "Confirm și plasez comanda" : "Plasează comanda"}
               </button>
             </div>
           </div>

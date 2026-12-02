@@ -1328,3 +1328,19 @@ input[type="number"] {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Alergeni pe fiecare fel; cei care se potrivesc cu alergiile studentului sunt evidențiați
+   prin text, nu doar prin culoare. */
+.dish__allergens {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.dish__allergen--mine {
+  color: var(--problem);
+  font-weight: 600;
+}
+.chips {
+  border: 0;
+  padding: 0;
+  margin: var(--s2) 0 0;
+}

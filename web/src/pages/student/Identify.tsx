@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import { errorMessage } from "../../api/errors";
+import { allergenLabel } from "../../api/labels";
+import { ALLERGEN_NAMES, type Allergen } from "../../api/types";
 import { Notice } from "../../components/States";
 
 /** Fără login: studentul se „identifică" după numărul de telefon sau își creează profil. */
@@ -9,6 +11,7 @@ export function Identify({ onIdentified }: { onIdentified: (id: string) => void 
   const [phone, setPhone] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [allergies, setAllergies] = useState<Allergen[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,7 +38,7 @@ export function Identify({ onIdentified }: { onIdentified: (id: string) => void 
     setBusy(true);
     setError(null);
     try {
-      const { id } = await api.student.create(firstName.trim(), lastName.trim(), phone.trim());
+      const { id } = await api.student.create(firstName.trim(), lastName.trim(), phone.trim(), allergies);
       onIdentified(id);
     } catch (err) {
       setError(errorMessage(err));
@@ -96,6 +99,24 @@ export function Identify({ onIdentified }: { onIdentified: (id: string) => void 
             <label htmlFor="phone-new">Telefon</label>
             <input id="phone-new" type="tel" autoComplete="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
           </div>
+          <fieldset className="chips" aria-describedby="allergies-hint">
+            <legend>Alergii (opțional)</legend>
+            {ALLERGEN_NAMES.map((_, value) => (
+              <label key={value} className="chip">
+                <input
+                  type="checkbox"
+                  checked={allergies.includes(value)}
+                  onChange={(e) =>
+                    setAllergies((prev) => (e.target.checked ? [...prev, value] : prev.filter((a) => a !== value)))
+                  }
+                />
+                {allergenLabel(value)}
+              </label>
+            ))}
+          </fieldset>
+          <p id="allergies-hint" className="hint">
+            Te avertizăm înainte să comanzi un fel care conține unul dintre ei.
+          </p>
           {error && <Notice tone="error">{error}</Notice>}
           <button className="btn btn--primary btn--block" disabled={busy}>
             {busy ? "Se creează…" : "Creează profilul"}
