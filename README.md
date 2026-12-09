@@ -215,3 +215,65 @@ This feature added three columns to `Orders` (`ConfirmedAt`, `EstimatedReadyFrom
 - **Response:** `{"date":"2026-11-12","size":3,"items":[{"menuItemId":"...","name":"Classic French Fries","predictedPortions":68,"reason":"high predicted demand"}, ...]}`. Fewer than N items come back when the stock does not cover more.
 - **Evaluation (synthetic data, seed 42):** on 14 held-out days, the share of the day's real top-N sellers that the ranking also put in its top N. Reference series (14 products, history ending 2026-10-31, top 5): **model 94.3%**, same weekday last week 87.1%, most sold 77.1%. Averaged over 28 end dates: top 5 93.3% vs 90.6% / 78.0% (model wins on 20 of 28 dates); top 3 83.3% vs 78.9% / 82.0%; **top 7 82.9% vs 83.8% / 80.8% (the model loses to "same weekday last week")**. The numbers are logged on every call (`beatsBaselines`). Stock and variety rules are not part of this score, because past sales do not depend on them.
 - **Limits:** all sales history is synthetic and assumes every item is offered every day, so "days since the item was last on a menu" carries no signal and was not used; prices and ingredient counts are not demand features either. Replace `SyntheticOrderHistoryProvider` with real order history before trusting the numbers.
+
+## Oferte de ultim moment și recomandarea intervalului de ridicare
+
+Două funcții adăugate peste cele existente. Nu schimbă nicio rută, eroare sau regulă de mai sus: la no-show stocul tot **nu** se reîncarcă, iar estimarea timpului de gătire, sugestia de meniu și raportul zilnic rămân la fel.
+
+### 1. Oferte de ultim moment (din comenzile neridicate)
+
+Când bucătăria marchează o comandă ca `NoShow`, fiecare linie a ei (un fel × cantitate) devine o **ofertă** pe care o poate rezerva alt student, la preț redus, în aceeași zi.
+
+- **Nu există un tabel cu oferte.** Ofertele se calculează la fiecare cerere din comenzile `NoShow` cu momentul no-show în ziua locală de azi (`Domain/Offers/LastMinuteOfferPolicy.cs`). Id-ul ofertei este id-ul liniei din comandă, deci procesarea repetată a comenzilor expirate nu poate crea oferte duble.
+- **Rezervarea** se salvează în tabelul nou `OfferClaims` (migrarea `AddOfferClaims`). Tabelul are un **index unic pe `SourceLineId`**: dacă doi studenți rezervă în același timp, baza de date lasă să treacă doar primul INSERT, iar al doilea primește `409`.
+- **Prețul ofertei** = prețul real al felului × cantitatea × (1 − reducere), rotunjit la 2 zecimale.
+- **Expirare:** la `noShowAt + OfferDurationMinutes`, dar cel mai târziu la miezul nopții (ofertele trăiesc doar în ziua în care au apărut). Ora vine din `TimeProvider`.
+- **Proprietarul comenzii** nu își poate rezerva propria ofertă (`400`). Restricția pentru 3 no-show-uri în 30 de zile se aplică și aici. Felurile care au alergeni din profilul studentului cer confirmare (`acknowledgeAllergens`), la fel ca la comenzi.
+- **Stocul nu se atinge deloc:** mâncarea a fost deja gătită și scăzută din stoc la comanda inițială.
+- **Plata:** **nu există plată reală** în aplicație. Prețurile (și cel vechi, și cel redus) sunt **demonstrative**: arată cât ar costa, dar nu se încasează nimic.
+
+Configurare (`appsettings.json`, secțiunea `LastMinuteOffers`):
+
+| Cheie | Implicit | Valori acceptate | Ce face |
+|---|---|---|---|
+| `DiscountPercent` | `50` | 1–90 | Reducerea aplicată prețului real. O valoare în afara intervalului folosește valoarea implicită. |
+| `OfferDurationMinutes` | `60` | 5–240 | Cât stă oferta disponibilă după no-show (fără să treacă de miezul nopții). |
+
+### 2. Recomandarea intervalului de ridicare
+
+`GET /api/v2/menus/{date}/pickup-windows/recommendation?menuItemIds=...` întoarce încărcarea fiecărui interval de 15 minute, intervalul recomandat și motivul în română, de exemplu `"Cel mai liniștit: 12:45, 3 comenzi programate."`.
+
+- **Refolosește** calculul existent al intervalelor (`PickupWindowAvailabilityService`, aceleași limite `PickupWindow:MaxOrdersPerWindow`) și estimatorul de timp de gătire (`IReadyTimeEstimator`). Nu duplică regulile.
+- `menuItemIds` este coșul, cu un id repetat pentru fiecare porție (maxim 50). Fără coș, se estimează pentru o porție.
+- Un interval **nu** e recomandat dacă: a trecut (`Past`), comanda n-ar fi gata până la începutul lui (`NotReadyInTime`) sau e plin (`Full`). Dintre cele rămase se alege cel cu cele mai puține comenzi, iar la egalitate cel mai devreme.
+- Doar recomandă: nu rezervă locul. La plasarea comenzii se aplică în continuare verificarea existentă a intervalului plin.
+
+### Endpoint-uri noi
+
+| Metodă și rută | Cine | Răspuns |
+|---|---|---|
+| `GET /api/v2/me/offers` | student | Ofertele disponibile acum (fără ale tale, fără cele rezervate sau expirate). |
+| `POST /api/v2/me/offers/{offerId}/claim` | student | Corp opțional `{"acknowledgeAllergens": false}`. `201` cu rezervarea. `404` ofertă inexistentă, `400` propria ofertă / alergeni / cont restricționat, `409` deja rezervată sau expirată. |
+| `GET /api/v2/me/offer-claims` | student | Rezervările tale. |
+| `GET /api/v2/kitchen/offer-claims` | bucătar, admin | Rezervările de azi care așteaptă la ghișeu (gata de ridicat). |
+| `POST /api/v2/kitchen/offer-claims/{id}/picked-up` | bucătar, admin | Marchează rezervarea ca ridicată. `404` / `409` dacă era deja ridicată. |
+| `GET /api/v2/admin/reports/food-saved?date=YYYY-MM-DD` | admin | Porții neridicate, salvate (rezervate), ridicate și aruncate pentru o zi. Separat de raportul zilnic. |
+| `GET /api/v2/menus/{date}/pickup-windows/recommendation?menuItemIds=...` | orice cont logat | Încărcarea intervalelor + recomandarea. `404` pentru un fel inexistent, `400` peste 50 de porții. |
+
+Fără token toate dau `401`; cu un rol greșit dau `403`.
+
+### Test manual (pas cu pas)
+
+1. Pornește Keycloak, API-ul și interfața (vezi `docs/WEB_SETUP.md`). Ai nevoie de **trei** studenți: `student1` din realm și încă doi creați în consola Keycloak (rolul `student`).
+2. Înainte de 10:00, `student1` comandă un fel pentru azi.
+3. `kitchen1` marchează comanda ca **Neridicată** în tabla bucătăriei.
+4. Al doilea student vede felul la **Oferte de ultim moment** (preț vechi tăiat, preț nou, timp rămas) și apasă **Rezervă**. Oferta apare la bucătar în **Oferte rezervate · gata de ridicat**.
+5. Al treilea student apasă **Rezervă** pe aceeași ofertă (dacă pagina lui nu s-a reîmprospătat): primește „Altcineva a rezervat-o deja.” (API: `409`).
+6. `kitchen1` apasă **Ridicată**. `admin1` vede în raportul zilei „1 din 1 porții neridicate au fost salvate (100%)”.
+7. La comandă, sub **Când vii să ridici?**, intervalul recomandat are eticheta **★ Recomandat** și o bară de încărcare. Motivul e scris deasupra listei.
+
+### Testele
+
+- Unitare: politica ofertelor, `OfferClaim`, calculul „salvate vs aruncate”, alegerea intervalului, handlerele (`dotnet-campus-canteen.UnitTests/Domain/Offers`, `.../PickupRecommendations`, `.../Features/...`).
+- Integrare: toate endpoint-urile noi cu `200/201/400/401/403/404/409`, ofertă expirată, interval plin, comandă prea mare pentru un interval apropiat.
+- **Concurență deterministă:** testele de concurență nu folosesc conexiunea SQLite `:memory:` partajată (o singură conexiune serializează totul, deci n-ar testa nimic). `ConcurrentOfferClaimTests` folosește `FileDatabaseWebApplicationFactory`: un fișier SQLite temporar, fiecare cerere cu conexiunea ei, plus o barieră care pornește mai mulți studenți exact în același timp. Rezultatul trebuie să fie mereu un singur `201`, restul `409`, și un singur rând în `OfferClaims`. Separat, `OfferClaimRepositoryTests` forțează cursa pas cu pas: un interceptor EF inserează o rezervare concurentă exact între verificare și INSERT, ca să dovedească faptul că indexul unic (nu verificarea din cod) oprește dublura.

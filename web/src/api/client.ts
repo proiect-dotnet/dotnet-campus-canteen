@@ -7,17 +7,22 @@ import type {
   Currency,
   DailyMenu,
   DailyReport,
+  FoodSavedSummary,
   Guid,
   Ingredient,
   IngredientName,
+  KitchenOfferClaim,
+  LastMinuteOffer,
   Me,
   MenuItem,
   MenuItemForecast,
   MenuSuggestion,
+  OfferClaim,
   Order,
   OrderForecastDay,
   OrderHistoryDay,
   PenaltyStatus,
+  PickupRecommendation,
   PickupWindow,
   PickupWindowCapacity,
   ProcessExpiredResponse,
@@ -129,6 +134,16 @@ export const api = {
     menuItems: () => get<MenuItem[]>(`/student/menuitem`),
     dailyMenuByDate: (date: string) => get<DailyMenu>(`/student/dailymenus/date/${date}`),
     pickupWindows: (date: string) => get<PickupWindowCapacity[]>(`/menus/${date}/pickup-windows`),
+    /** Coșul se trimite ca listă de porții: un ID repetat de câte ori e comandat. */
+    pickupRecommendation: (date: string, menuItemIds: Guid[]) =>
+      get<PickupRecommendation>(
+        `/menus/${date}/pickup-windows/recommendation` +
+          (menuItemIds.length ? `?${menuItemIds.map((id) => `menuItemIds=${id}`).join("&")}` : ""),
+      ),
+    offers: () => get<LastMinuteOffer[]>(`/me/offers`),
+    claimOffer: (offerId: Guid, acknowledgeAllergens = false) =>
+      post<OfferClaim>(`/me/offers/${offerId}/claim`, { acknowledgeAllergens }),
+    offerClaims: () => get<OfferClaim[]>(`/me/offer-claims`),
   },
 
   kitchen: {
@@ -146,6 +161,8 @@ export const api = {
     addToMenu: (menuId: Guid, menuItemId: Guid) =>
       post<{ dailyMenuId: Guid; menuItemId: Guid }>(`/kitchen/dailymenus/${menuId}/menuitems`, { menuItemId }),
     removeFromMenu: (menuId: Guid, menuItemId: Guid) => del<void>(`/kitchen/dailymenus/${menuId}/menuitems/${menuItemId}`),
+    offerClaims: () => get<KitchenOfferClaim[]>(`/kitchen/offer-claims`),
+    offerClaimPickedUp: (claimId: Guid) => post<unknown>(`/kitchen/offer-claims/${claimId}/picked-up`),
   },
 
   /** Prognozele sunt pe grupul de bucătărie (KitchenStaff, iar adminul e inclus). */
@@ -158,6 +175,7 @@ export const api = {
 
   admin: {
     dailyReport: (date: string) => get<DailyReport>(`/admin/reports/daily?date=${date}`),
+    foodSaved: (date: string) => get<FoodSavedSummary>(`/admin/reports/food-saved?date=${date}`),
     stocks: () => get<Stock[]>(`/kitchen/stocks`),
     setStock: (ingredient: IngredientName, quantity: number) =>
       put<{ ingredient: number; quantity: number }>(`/kitchen/stocks/${ingredient}`, { quantity }),

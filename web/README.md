@@ -66,6 +66,7 @@ Vin din `keycloak/import/campus-canteen-realm.json`. Parolele sunt publice în r
 - Fiecare cerere poartă token-ul Keycloak (`Authorization: Bearer …`). Token-ul stă **doar în memorie**, nu în `localStorage`; la reîncărcarea paginii sesiunea se reia din cookie-ul Keycloak.
 - ID-ul studentului nu se trimite din browser: rutele `/api/v2/me/...` îl iau din token.
 - Adresa Keycloak vine din variabila `VITE_KEYCLOAK_URL` (implicit `http://localhost:8080`), vezi `.env.example`.
+- Ofertele de ultim moment și recomandarea intervalului folosesc rutele noi `/api/v2/me/offers`, `/api/v2/me/offer-claims`, `/api/v2/kitchen/offer-claims`, `/api/v2/admin/reports/food-saved` și `/api/v2/menus/{date}/pickup-windows/recommendation`. Ecranele sunt descrise în [`docs/WEB_SETUP.md`](../docs/WEB_SETUP.md#9-oferte-de-ultim-moment-și-recomandarea-intervalului). Nu există plată: prețurile sunt demonstrative.
 
 ## Probleme frecvente
 

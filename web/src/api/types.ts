@@ -205,3 +205,91 @@ export interface StockNeeds {
   menuItemCount: number;
   ingredients: { ingredient: IngredientName; needed: number; inStock: number; shortage: number }[];
 }
+
+// ---------- Oferte de ultim moment (Features/Offers) ----------
+
+/** GET /api/v2/me/offers: o porție dintr-o comandă neridicată, la preț redus. */
+export interface LastMinuteOffer {
+  offerId: Guid;
+  menuItemId: Guid;
+  menuItemName: string;
+  imgUrl: string | null;
+  quantity: number;
+  removedIngredients: Ingredient[];
+  allergens: Allergen[];
+  originalPrice: number;
+  offerPrice: number;
+  currency: Currency;
+  discountPercent: number;
+  expiresAt: string;
+}
+
+/** Domain/Offers/OfferClaimStatus.cs */
+export const OfferClaimStatus = { Reserved: 0, PickedUp: 1 } as const;
+export type OfferClaimStatus = (typeof OfferClaimStatus)[keyof typeof OfferClaimStatus];
+
+/** POST /api/v2/me/offers/{offerId}/claim și GET /api/v2/me/offer-claims */
+export interface OfferClaim {
+  claimId: Guid;
+  offerId: Guid;
+  menuItemId: Guid;
+  menuItemName: string;
+  quantity: number;
+  originalPrice: number;
+  offerPrice: number;
+  currency: Currency;
+  status: OfferClaimStatus;
+  claimedAt: string;
+  pickedUpAt: string | null;
+}
+
+/** GET /api/v2/kitchen/offer-claims: rezervări care așteaptă la ghișeu. */
+export interface KitchenOfferClaim {
+  claimId: Guid;
+  sourceOrderId: Guid;
+  menuItemId: Guid;
+  menuItemName: string;
+  quantity: number;
+  offerPrice: number;
+  currency: Currency;
+  studentId: Guid;
+  studentName: string;
+  claimedAt: string;
+}
+
+/** GET /api/v2/admin/reports/food-saved */
+export interface FoodSavedSummary {
+  date: string;
+  noShowPortions: number;
+  savedPortions: number;
+  pickedUpPortions: number;
+  wastedPortions: number;
+  savedPercent: number;
+}
+
+// ---------- Recomandarea de interval (Features/PickupRecommendations) ----------
+
+export type PickupWindowUnavailableReason = "Past" | "NotReadyInTime" | "Full";
+
+export interface PickupWindowLoad {
+  windowStart: string;
+  windowEnd: string;
+  bookedCount: number;
+  maxCapacity: number;
+  remainingSpots: number;
+  loadPercent: number;
+  isFull: boolean;
+  isAvailable: boolean;
+  unavailableReason: PickupWindowUnavailableReason | null;
+  isRecommended: boolean;
+}
+
+/** GET /api/v2/menus/{date}/pickup-windows/recommendation?menuItemIds=... */
+export interface PickupRecommendation {
+  date: string;
+  estimatedPreparationMinutes: number;
+  earliestReadyAt: string;
+  windows: PickupWindowLoad[];
+  recommended: PickupWindowLoad | null;
+  reason: string;
+}

@@ -168,3 +168,25 @@ npm run screenshots         # capturi la 390, 1024, 1440 px pentru fiecare zonă
 9. „Ieși din cont".
 
 Backend: `dotnet test` rulează toate testele, inclusiv cele 27 noi.
+
+## 9. Oferte de ultim moment și recomandarea intervalului
+
+Regulile din backend, endpoint-urile și configurarea sunt în [`README.md`](../README.md#oferte-de-ultim-moment-și-recomandarea-intervalului-de-ridicare). Aici e doar partea de interfață.
+
+**Student (pagina Meniu):**
+- Secțiunea **„Oferte de ultim moment”**, sub alegerea zilei. Fiecare ofertă arată felul, prețul vechi tăiat, prețul nou, reducerea (`−50%`) și **timpul rămas** (`◷ încă 12 min`, cu chihlimbar sub 10 minute). Are un singur buton, **„Rezervă”**.
+- Stări: schelet la încărcare, „Nicio ofertă acum.” când e goală, eroare cu „Încearcă din nou”, plus „× Luată deja” (altcineva a fost mai rapid, `409`) și „× Expirată”. Dacă felul conține o alergie din profil, primul click afișează avertismentul, iar butonul devine „Confirm și rezerv”.
+- Rezervările de azi apar deasupra listei, cu „✓ Rezervat”.
+- Lista se reîmprospătează la 20 de secunde (fără timp real, după cerință), iar timpul rămas la 15 secunde.
+
+**Student (alegerea intervalului):**
+- Deasupra intervalelor apare motivul recomandării, venit de la server („★ Cel mai liniștit: 12:45, 3 comenzi programate.”). Fundalul e verde-măsliniu când există o recomandare și chihlimbar când nu există.
+- Fiecare interval are o **bară de încărcare** (comenzi programate din capacitate). Textul de lângă ea („4 / 20 locuri ocupate”) spune același lucru în cifre.
+- Intervalul recomandat are eticheta text **„★ Recomandat”** și o bordură măslinie, deci nu se bazează doar pe culoare. Intervalele în care comanda n-ar fi gata scriu „Prea devreme: comanda nu e gata până atunci”.
+- Recomandarea se recalculează când se schimbă coșul (timpul de gătire depinde de porții). Butonul primar rămâne unul singur: „Plasează comanda”.
+
+**Bucătar (tabla de comenzi):** panoul **„Oferte rezervate · gata de ridicat”** apare deasupra coloanelor doar când există rezervări. Arată felul, prețul, numele studentului și butonul „Ridicată”.
+
+**Admin (raport zilnic):** caseta **„X din Y porții neridicate au fost salvate (Z%)”**, cu o bară și o legendă text (salvate / ridicate deja / aruncate). Datele vin din `GET /api/v2/admin/reports/food-saved`, separat de raportul zilnic.
+
+**Limitări:** nu există plată, iar prețurile sunt demonstrative. Ofertele nu apar în timp real, ci la următoarea reîmprospătare. Un student vede rezervarea doar în secțiunea de oferte, nu și în „Comenzile mele” (rezervarea nu e o comandă nouă).

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import {
@@ -10,7 +10,7 @@ import {
   isStudentSuspendedError,
 } from "../../api/errors";
 import { ACTIVE_STATUSES, STATUS, allergenLabel, money } from "../../api/labels";
-import type { MenuItem, PickupWindowCapacity } from "../../api/types";
+import type { MenuItem, PickupRecommendation, PickupWindowCapacity, PickupWindowLoad } from "../../api/types";
 import { Empty, ErrorState, Loading, Notice } from "../../components/States";
 import {
   friendlyDay,
@@ -24,6 +24,7 @@ import {
   tomorrow,
 } from "../../lib/dates";
 import { useAsync } from "../../lib/useAsync";
+import { LastMinuteOffers } from "./LastMinuteOffers";
 import { PenaltyStatusBanner } from "./PenaltyStatusBanner";
 import { usePenalty, useStudent } from "./StudentArea";
 
@@ -138,6 +139,22 @@ export function StudentMenu() {
   const portions = chosen.reduce((sum, i) => sum + lines[i.id].quantity, 0);
   const currency = chosen[0]?.currency ?? items[0]?.currency ?? 0;
 
+  // Recomandarea de interval: ține cont de coș (timpul de gătire) și de cât de plin e fiecare interval.
+  const cartIds = chosen.flatMap((i) => Array<string>(lines[i.id].quantity).fill(i.id));
+  const recommendation = useAsync(
+    () => api.student.pickupRecommendation(date, cartIds).catch(() => null),
+    [date, cartIds.join(",")],
+    10_000,
+  );
+  const lastRecommendation = useRef<PickupRecommendation | null>(null);
+  if (recommendation.state.kind === "ready") lastRecommendation.current = recommendation.state.data;
+  const rec = lastRecommendation.current?.date === date ? lastRecommendation.current : null;
+  const loads = new Map<number, PickupWindowLoad>();
+  rec?.windows.forEach((w) => {
+    const d = new Date(w.windowStart);
+    loads.set(d.getHours() * 60 + d.getMinutes(), w);
+  });
+
   function changeDay(next: string) {
     setDate(next);
     setSlot("");
@@ -224,6 +241,8 @@ export function StudentMenu() {
           : "Comenzile pentru azi s-au închis la 10:00. Poți comanda pentru mâine."}
       </p>
 
+      <LastMinuteOffers />
+
       {menu.state.kind === "loading" && <Loading label="Se încarcă meniul…" />}
       {menu.state.kind === "error" && <ErrorState error={menu.state.error} onRetry={menu.reload} />}
       {menu.state.kind === "ready" && items.length === 0 && (
@@ -287,6 +306,17 @@ export function StudentMenu() {
             <p id="slot-picker-hint" className="hint">
               Alege un interval de 15 minute. Ocuparea se actualizează automat.
             </p>
+            {rec && (
+              <p className={`slot-reco ${rec.recommended ? "" : "slot-reco--none"}`} role="status">
+                <strong>
+                  {rec.recommended && <span aria-hidden="true">★ </span>}
+                  {rec.reason}
+                </strong>
+                <span className="slot-reco__how">
+                  Bara arată comenzile programate din capacitatea intervalului. Recomandarea ține cont și de cât durează gătitul.
+                </span>
+              </p>
+            )}
             {slotNotice && (
               <Notice tone="warning" onClose={() => setSlotNotice(null)}>
                 {slotNotice}
@@ -301,11 +331,12 @@ export function StudentMenu() {
                   const isFull = cap?.isFull === true;
                   const isLow = cap !== null && !isFull && cap.remainingSpots <= LOW_SPOTS_THRESHOLD;
                   const isChosen = slot === opt.minutes && !isFull;
+                  const load = loads.get(opt.minutes);
 
                   return (
                     <label
                       key={opt.minutes}
-                      className={`slot-card ${isChosen ? "slot-card--chosen" : ""} ${isFull ? "slot-card--full" : ""}`}
+                      className={`slot-card ${isChosen ? "slot-card--chosen" : ""} ${isFull ? "slot-card--full" : ""} ${load?.isRecommended && !isFull ? "slot-card--recommended" : ""}`}
                     >
                       <input
                         type="radio"
@@ -338,6 +369,15 @@ export function StudentMenu() {
                         <span className="slot-card__meta num">
                           {cap.bookedCount} / {cap.maxCapacity} locuri ocupate
                         </span>
+                      )}
+                      {load && (
+                        <span className="slot-load" aria-hidden="true">
+                          <span className="slot-load__fill" style={{ width: `${load.loadPercent}%` }} />
+                        </span>
+                      )}
+                      {load?.isRecommended && !isFull && <span className="badge badge--done slot-card__reco">★ Recomandat</span>}
+                      {load?.unavailableReason === "NotReadyInTime" && (
+                        <span className="slot-card__meta">Prea devreme: comanda nu e gata până atunci</span>
                       )}
                     </label>
                   );

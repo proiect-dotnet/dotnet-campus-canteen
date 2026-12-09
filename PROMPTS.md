@@ -1969,3 +1969,34 @@ implementation report.
   ~2s). Integration 262/262 normal (broker-gated tests return cleanly without the env var).
   Unit 371 passing + 24 pre-existing ML.NET `MklImports.dylib`/`FftUtils` native failures
   (unchanged, environmental). No domain or handler code touched.
+
+## [2026-12-09] — Oferte de ultim moment din comenzile NoShow + recomandarea intervalului de ridicare
+
+### Prompt
+Două extinderi aditive pe `elenathea/dev`. (1) **Oferte de ultim moment:** porțiile din comenzile NoShow de azi pot fi rezervate de alt student la preț redus (reducere și durată configurabile), revendicarea e atomică (index unic), proprietarul nu poate rezerva, stocul nu se atinge; endpoint-uri student/bucătar/admin („porții salvate vs aruncate”) și interfață. (2) **Recomandarea intervalului:** încărcarea fiecărui interval + intervalul recomandat + motivul în română, refolosind logica existentă a intervalelor și estimatorul de gătire; selector cu bară de încărcare în interfață. Fără schimbări de comportament în codul existent, fără timp real, fără comenzi git care modifică, documentație în română.
+
+### Fișiere create
+- Domeniu: `Domain/Offers/` (`LastMinuteOffer`, `LastMinuteOfferPolicy`, `OfferClaim`, `OfferClaimStatus`, `IOfferClaimRepository`, `FoodRescueSummary`, `FoodRescueCalculator`), `Domain/PickupRecommendations/` (`PickupWindowRecommender`, `PickupWindowLoad`, `PickupRecommendation`, `PickupWindowUnavailableReason`).
+- Infrastructură: `Infrastructure/Configurations/OfferClaimConfiguration.cs` (tabel `OfferClaims`, index unic pe `SourceLineId`, `Version` ca jeton de concurență), `Infrastructure/SqliteOfferClaimRepository.cs` (încălcarea indexului unic → `OfferClaimConflict`/409), migrarea `20261209213041_AddOfferClaims`.
+- Feature-uri (CQRS, după skill-ul `cqrs`): `Features/Offers/*` (GetMyOffers, ClaimOffer, GetMyOfferClaims, GetKitchenOfferClaims, MarkOfferClaimPickedUp, GetFoodRescueSummary), `Features/PickupRecommendations/GetPickupRecommendation/*`, `Features/OfferFeatureExtensions.cs`, `Features/PickupRecommendationFeatureExtensions.cs`.
+- Teste unitare (skill `unit-testing`): `UnitTests/Domain/Offers/*`, `UnitTests/Domain/PickupRecommendations/*`, `UnitTests/Features/Offers/*`, `UnitTests/Features/PickupRecommendations/*`, `UnitTests/TestDoubles/FakeOffers.cs`.
+- Teste de integrare (skill `integration-testing`): `IntegrationTests/Features/Offers/*` (inclusiv `ConcurrentOfferClaimTests`), `IntegrationTests/Features/PickupRecommendations/*`, `IntegrationTests/Infrastructure/OfferClaimRepositoryTests.cs`, `IntegrationTests/Infrastructure/FileDatabaseWebApplicationFactory.cs`.
+- Web: `web/src/pages/student/LastMinuteOffers.tsx`, `web/src/pages/kitchen/OfferClaimsPanel.tsx`, `web/src/pages/admin/FoodSavedTile.tsx`.
+
+### Fișiere existente modificate (minim)
+- `Features/HandlerExtensions.cs`, `Features/EndpointExtensions.cs`: câte două linii de înregistrare.
+- `appsettings.json`: secțiunea `LastMinuteOffers` (`DiscountPercent` 50, `OfferDurationMinutes` 60).
+- `Infrastructure/Migrations/CampusCanteenDbContextModelSnapshot.cs`: regenerat de EF (doar adăugări).
+- `web/src/api/client.ts`, `types.ts`, `errors.ts`: apeluri, tipuri și mesaje în română pentru rutele noi.
+- `web/src/pages/student/StudentMenu.tsx` (secțiunea de oferte + recomandare și bară de încărcare la intervale), `web/src/pages/kitchen/KitchenBoard.tsx` (panoul de oferte rezervate), `web/src/pages/admin/DailyReport.tsx` (caseta „porții salvate”), `web/src/styles.css` (stiluri noi, adăugate la final).
+- Documentație: `README.md` (secțiune nouă în română), `docs/WEB_SETUP.md` (secțiunea 9), `web/README.md` (o notă).
+
+### Decizii
+- Ofertele **nu** sunt stocate: se derivă din comenzile NoShow, iar id-ul ofertei e id-ul liniei. Procesarea repetată nu poate dubla nimic. Se salvează doar rezervarea.
+- Atomicitatea vine din indexul unic din baza de date, nu dintr-un lacăt în proces. Verificarea dinainte de INSERT e doar pentru un mesaj clar.
+- Testul de concurență folosește un fișier SQLite temporar (fiecare cerere are conexiunea ei) în loc de conexiunea `:memory:` partajată, care ar serializa cererile. Cursa exactă e forțată determinist printr-un interceptor EF.
+
+### Rezultate
+- `dotnet build -c Release`: 0 avertismente. `dotnet test -c Release`: 476 unitare + 303 integrare + 4 (`tests/`), toate trec. `ConcurrentOfferClaimTests` 5/5 rulări.
+- Acoperirea codului nou: 811/815 linii (99,5%), 141/144 ramuri (97,9%). Neacoperite: ramurile de eroare imposibile din două endpoint-uri de citire și `menuItemIds ?? []`.
+- `web/`: `npm ci` + `npm run build` (inclusiv `tsc -b`) trec.

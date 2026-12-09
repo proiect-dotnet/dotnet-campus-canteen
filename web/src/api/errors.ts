@@ -108,6 +108,13 @@ const RULES: { match: RegExp; message: (m: RegExpMatchArray) => string }[] = [
     message: () => "Contul nu are nume și prenume. Completează-le în contul Keycloak și încearcă din nou.",
   },
   { match: /no student profile/i, message: () => "Completează-ți întâi profilul de student." },
+  { match: /already been claimed by another student/i, message: () => "Altcineva a rezervat-o deja." },
+  { match: /offer is no longer available/i, message: () => "Oferta a expirat." },
+  {
+    match: /your own uncollected order/i,
+    message: () => "Nu poți rezerva o ofertă făcută din propria comandă neridicată.",
+  },
+  { match: /Offer claim .* was already picked up/i, message: () => "Oferta a fost deja ridicată." },
   { match: /already has a student profile/i, message: () => "Profilul tău de student există deja." },
   { match: /MenuItem\.Name to a blank/i, message: () => "Scrie numele felului." },
   { match: /MenuItem\.Price to a negative/i, message: () => "Prețul nu poate fi negativ." },

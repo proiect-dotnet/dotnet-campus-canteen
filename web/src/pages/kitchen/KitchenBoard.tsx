@@ -6,6 +6,7 @@ import { OrderStatus, type Order } from "../../api/types";
 import { ErrorState, ListSkeleton, Notice } from "../../components/States";
 import { formatTime, friendlyDay, isCompleteDate, localDateOf, today } from "../../lib/dates";
 import { useAsync } from "../../lib/useAsync";
+import { OfferClaimsPanel } from "./OfferClaimsPanel";
 
 type Action = { label: string; run: (id: string) => Promise<unknown>; done: string };
 
@@ -109,6 +110,8 @@ export function KitchenBoard() {
           {notice.text}
         </Notice>
       )}
+
+      <OfferClaimsPanel />
 
       {data.state.kind === "loading" && <ListSkeleton rows={4} label="Se încarcă comenzile…" />}
       {data.state.kind === "error" && <ErrorState error={data.state.error} onRetry={data.reload} />}

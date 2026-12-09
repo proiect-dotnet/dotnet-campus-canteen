@@ -130,6 +130,8 @@ public static class HandlerExtensions
     services.AddScoped<IQueryHandler<GetStockNeedsQuery, GetStockNeedsResponse>, GetStockNeedsHandler>();
 
     services.AddAccountFeatures();
+    services.AddOfferFeatures();
+    services.AddPickupRecommendationFeatures();
 
     return services;
   }

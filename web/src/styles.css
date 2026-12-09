@@ -2237,3 +2237,220 @@ select[aria-invalid="true"] {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Oferte de ultim moment (student) ---------- */
+
+.offers {
+  display: grid;
+  gap: var(--s3);
+  margin: var(--s5) 0;
+  padding: var(--s4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.offers__head {
+  display: grid;
+  gap: var(--s1);
+}
+.offers .notice,
+.offers .state {
+  margin: 0;
+}
+.offer-list {
+  display: grid;
+  gap: var(--s2);
+}
+.offer-card {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.offer-card--gone {
+  border-left-color: var(--line-strong);
+  color: var(--muted);
+}
+.offer-card__main {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+}
+.offer-card__name {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: var(--fs-md);
+  line-height: 1.25;
+}
+.offer-card__prices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.offer-card__old {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.offer-card__side {
+  display: grid;
+  justify-items: end;
+  align-content: start;
+  gap: var(--s2);
+  flex-shrink: 0;
+}
+.offer-card__side .btn {
+  min-height: var(--tap);
+}
+.offer-reserved {
+  display: grid;
+  gap: var(--s1);
+  font-size: var(--fs-sm);
+}
+@media (max-width: 420px) {
+  .offer-card {
+    flex-direction: column;
+  }
+  .offer-card__side {
+    grid-auto-flow: column;
+    justify-content: space-between;
+    align-items: center;
+  }
+}
+
+/* ---------- Recomandarea de interval (student) ---------- */
+
+.slot-reco {
+  display: grid;
+  gap: 2px;
+  padding: var(--s2) var(--s3);
+  border-left: 3px solid var(--olive);
+  background: var(--olive-soft);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+}
+.slot-reco--none {
+  border-left-color: var(--amber);
+  background: var(--amber-soft);
+}
+.slot-reco__how {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.slot-card--recommended:not(.slot-card--chosen) {
+  border-color: var(--olive);
+  box-shadow: inset 3px 0 0 var(--olive);
+}
+.slot-card__reco {
+  justify-self: start;
+  align-self: flex-start;
+}
+.slot-load {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.slot-load__fill {
+  display: block;
+  height: 100%;
+  background: var(--muted);
+  border-radius: 3px;
+  transition: width var(--speed);
+}
+.slot-card--recommended .slot-load__fill {
+  background: var(--olive);
+}
+.slot-card--full .slot-load__fill {
+  background: var(--problem);
+}
+
+/* ---------- Oferte rezervate (bucătărie) ---------- */
+
+.offer-panel {
+  display: grid;
+  gap: var(--s2);
+  margin-bottom: var(--s5);
+  padding: var(--s4);
+  border: 1px solid var(--olive);
+  border-radius: var(--radius);
+  background: var(--olive-soft);
+}
+.offer-panel .notice {
+  margin: 0;
+}
+.offer-panel__list {
+  display: grid;
+  gap: var(--s2);
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+.offer-panel__list .ticket {
+  background: var(--surface);
+}
+
+/* ---------- Porții salvate (admin) ---------- */
+
+.food-saved {
+  display: grid;
+  gap: var(--s2);
+  margin-bottom: var(--s5);
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.food-saved .state {
+  margin: 0;
+}
+.food-saved__title {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: var(--fs-md);
+  line-height: 1.3;
+}
+.meter {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--line);
+  overflow: hidden;
+}
+.meter__fill {
+  display: block;
+  height: 100%;
+  background: var(--olive);
+}
+.food-saved__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s5);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.food-saved__legend strong {
+  color: var(--text);
+}
+.meter__key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--line);
+  vertical-align: middle;
+}
+.meter__key--saved {
+  background: var(--olive);
+}
+.offers__more {
+  justify-self: start;
+  min-height: var(--tap);
+}
+.offers .h2,
+.offer-panel .h2 {
+  margin: 0;
+}
