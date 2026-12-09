@@ -77,6 +77,34 @@ services:
     networks:
       - keycloak-net
 
+  # ---------------------------------------------------------------------------
+  # RabbitMQ — message broker for the transactional-outbox relay + consumer.
+  # Dev-only (management plugin enabled on :15672). Credentials are throwaway
+  # values matching appsettings "RabbitMq" defaults; never reuse for a real
+  # deployment. The app only connects when RabbitMq:Enabled is true.
+  # ---------------------------------------------------------------------------
+  rabbitmq:
+    image: rabbitmq:3-management # pinned major; 3.x with the management UI plugin
+    container_name: rabbitmq
+    # No restart policy (default "no"): throwaway local stack, see notes above.
+    environment:
+      # Dev-only credentials — see banner above. Do not reuse in production.
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    ports:
+      # 5672 = AMQP protocol (the app connects here).
+      # 15672 = management UI at http://localhost:15672 (guest/guest).
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - keycloak-net
+
 # Dedicated bridge network so Keycloak can reach Postgres by service name.
 networks:
   keycloak-net:

@@ -36,6 +36,10 @@ public class SqliteStudentRepository : IStudentRepository
       await _context.SaveChangesAsync();
       return Result.Success();
     }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("StudentConflict", "The student was modified by another request. Please retry with the latest version."));
+    }
     catch (Exception ex)
     {
       return Result.Failure(new Error("DatabaseError", ex.Message));
@@ -55,6 +59,10 @@ public class SqliteStudentRepository : IStudentRepository
       _context.Students.Remove(student);
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("StudentConflict", "The student was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {
@@ -114,6 +122,10 @@ public class SqliteStudentRepository : IStudentRepository
       _context.Entry(student).Property("PhoneNumberHash").CurrentValue = _encryptionService.ComputePhoneHash(student.PhoneNumber);
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("StudentConflict", "The student was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {

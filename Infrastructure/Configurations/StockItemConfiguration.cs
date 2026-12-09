@@ -22,6 +22,11 @@ public class StockItemConfiguration : IEntityTypeConfiguration<StockItem>
     builder.Property(s => s.Price)
       .IsRequired();
 
+    // Application-maintained optimistic concurrency token (SQLite has no native
+    // rowversion). Bumped in CampusCanteenDbContext.SaveChangesAsync for modified rows.
+    builder.Property(s => s.Version)
+      .IsConcurrencyToken();
+
     builder.HasData(
       new StockItem { Ingredient = Ingredient.Potato, Quantity = 100, Price = 2.50m },
       new StockItem { Ingredient = Ingredient.Bread, Quantity = 50, Price = 3.00m },

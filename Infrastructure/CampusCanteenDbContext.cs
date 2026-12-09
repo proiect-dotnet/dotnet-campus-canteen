@@ -28,7 +28,34 @@ public class CampusCanteenDbContext : DbContext
   public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
   {
     PopulatePhoneNumberHashes();
+    BumpConcurrencyTokens();
     return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+  }
+
+  // Increment the application-maintained "Version" concurrency token for every modified
+  // entity that has one (the Order shadow property and StockItem.Version). SQLite has no
+  // native rowversion, so bumping the int here is what makes optimistic concurrency work:
+  // a stale update carries the old Version in its WHERE clause and affects zero rows,
+  // which EF surfaces as DbUpdateConcurrencyException. Runs before base so the new value
+  // is part of the UPDATE.
+  private void BumpConcurrencyTokens()
+  {
+    foreach (var entry in ChangeTracker.Entries())
+    {
+      if (entry.State != EntityState.Modified)
+      {
+        continue;
+      }
+
+      var versionProperty = entry.Metadata.FindProperty("Version");
+      if (versionProperty is null || versionProperty.ClrType != typeof(int))
+      {
+        continue;
+      }
+
+      var member = entry.Property("Version");
+      member.CurrentValue = (int)(member.CurrentValue ?? 0) + 1;
+    }
   }
 
   private void PopulatePhoneNumberHashes()

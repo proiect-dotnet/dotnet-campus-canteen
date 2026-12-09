@@ -18,6 +18,7 @@ public static class ErrorExtensions
     }
 
     if (error.Code.EndsWith("AlreadyExists", StringComparison.Ordinal)
+        || error.Code.EndsWith("Conflict", StringComparison.Ordinal)
         || error.Code.StartsWith("Duplicate", StringComparison.Ordinal))
     {
       return ErrorKind.Conflict;

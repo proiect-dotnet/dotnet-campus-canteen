@@ -21,9 +21,18 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
     builder.HasIndex(o => o.Status);
 
     builder.Ignore(o => o.Total);
+    builder.Ignore(o => o.DomainEvents);
 
     builder.Property(o => o.StudentId)
       .IsRequired();
+
+    // Optimistic concurrency token. Backed by the real Order.Version property so the value
+    // round-trips through AsNoTracking loads and detached Update() calls (a shadow property
+    // would be lost on a detached POCO, making every update look stale). SQLite has no
+    // native rowversion, so this int is bumped in CampusCanteenDbContext.SaveChangesAsync
+    // for modified orders.
+    builder.Property(o => o.Version)
+      .IsConcurrencyToken();
 
     builder.Property(o => o.Status)
       .HasConversion<string>()

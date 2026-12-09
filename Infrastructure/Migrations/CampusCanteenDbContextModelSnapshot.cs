@@ -15,7 +15,7 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202210846_InitialCreate";
+    public override string LastMigrationId => "20261209181730_AddConcurrencyTokens";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -131,6 +131,10 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("StudentId")
                     .HasColumnType("TEXT");
 
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("_lines")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -202,6 +206,10 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Quantity")
                     .HasColumnType("INTEGER");
 
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("INTEGER");
+
                 b.HasKey("Ingredient");
 
                 b.ToTable("Stocks");
@@ -211,73 +219,85 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                     {
                         Ingredient = "Potato",
                         Price = 2.50m,
-                        Quantity = 100
+                        Quantity = 100,
+                        Version = 0
                     },
                     new
                     {
                         Ingredient = "Bread",
                         Price = 3.00m,
-                        Quantity = 50
+                        Quantity = 50,
+                        Version = 0
                     },
                     new
                     {
                         Ingredient = "Ketchup",
                         Price = 1.50m,
-                        Quantity = 200
+                        Quantity = 200,
+                        Version = 0
                     },
                     new
                     {
                         Ingredient = "Mayo",
                         Price = 1.50m,
-                        Quantity = 150
+                        Quantity = 150,
+                        Version = 0
                     },
                     new
                     {
                         Ingredient = "Chicken",
                         Price = 12.00m,
-                        Quantity = 40
+                        Quantity = 40,
+                        Version = 0
                     },
                     new
                     {
                         Ingredient = "Cheese",
                         Price = 5.00m,
-                        Quantity = 60
+                        Quantity = 60,
+                        Version = 0
                     },
                     new
                     {
                         Ingredient = "Lettuce",
                         Price = 2.00m,
-                        Quantity = 30
+                        Quantity = 30,
+                        Version = 0
                     },
                     new
                     {
                         Ingredient = "Tomato",
                         Price = 3.50m,
-                        Quantity = 45
+                        Quantity = 45,
+                        Version = 0
                     },
                     new
                     {
                         Ingredient = "Bun",
                         Price = 2.00m,
-                        Quantity = 80
+                        Quantity = 80,
+                        Version = 0
                     },
                     new
                     {
                         Ingredient = "BeefPatty",
                         Price = 10.00m,
-                        Quantity = 50
+                        Quantity = 50,
+                        Version = 0
                     },
                     new
                     {
                         Ingredient = "Egg",
                         Price = 1.50m,
-                        Quantity = 120
+                        Quantity = 120,
+                        Version = 0
                     },
                     new
                     {
                         Ingredient = "Rice",
                         Price = 4.00m,
-                        Quantity = 90
+                        Quantity = 90,
+                        Version = 0
                     });
             });
 

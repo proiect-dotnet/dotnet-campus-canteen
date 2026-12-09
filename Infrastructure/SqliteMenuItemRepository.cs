@@ -27,6 +27,10 @@ public class SqliteMenuItemRepository : IMenuItemRepository
       await _context.SaveChangesAsync();
       return Result.Success();
     }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("MenuItemConflict", "The menu item was modified by another request. Please retry with the latest version."));
+    }
     catch (Exception ex)
     {
       return Result.Failure(new Error("DatabaseError", ex.Message));
@@ -46,6 +50,10 @@ public class SqliteMenuItemRepository : IMenuItemRepository
       _context.MenuItems.Remove(item);
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("MenuItemConflict", "The menu item was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {
@@ -91,6 +99,10 @@ public class SqliteMenuItemRepository : IMenuItemRepository
 
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("MenuItemConflict", "The menu item was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {

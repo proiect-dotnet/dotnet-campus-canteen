@@ -1215,3 +1215,111 @@ Checklist outcome for the Task 14 scope:
 - **Completeness:** Covers all three efforts (SignalR notifications, ML resilience fallback, .NET 11 migration), the client hub contract, the package policy and held-package rationale (FluentAssertions 7.2.0 license, Swashbuckle/ML.NET held), the net11/EF11 fallout assessment (the pre-existing suggestion-endpoint 404, fixed), and a verification checklist.
 - **Honesty:** The one unverified item — a live `docker build` (daemon unavailable) — is called out explicitly as an open item, with the local publish/boot validation that stands in for it.
 - **No code impact:** documentation only; final `dotnet build -c Release` of the solution is 0 warnings / 0 errors on net11.
+
+---
+
+## Code Review: 2026-12-09 20:14:17 - Wave 0 (Outbox/RabbitMQ scaffolding)
+
+- **Scope:** `dotnet-campus-canteen.csproj`, `dotnet-campus-canteen.UnitTests/*.csproj`, `docker-compose.yaml`, `appsettings.json`, `appsettings.Testing.json`, `dotnet-campus-canteen.UnitTests/FsCheckSmokeTests.cs`
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Wave 0 adds packages (`RabbitMQ.Client` 7.3.0 to the app, `FsCheck.Xunit` 3.6.0 to the
+unit test project), a dev-only `rabbitmq:3-management` compose service on the existing
+`keycloak-net` bridge network, and `RabbitMq` / `Outbox` configuration sections (disabled
+in `appsettings.Testing.json`). No production code paths read these settings yet, so there
+is no behavior change. Verification: `dotnet build` 0/0, `docker compose config` valid, the
+FsCheck smoke property passes. Broker credentials are dev-only `guest/guest` matching the
+existing throwaway-stack convention documented at the top of the compose file.
+
+---
+
+## Code Review: 2026-12-09 20:19:42 - Wave 1 (Domain events)
+
+- **Scope:** `Domain/` (touched: `Domain/Common/IDomainEvent.cs`, `Domain/Common/AggregateRoot.cs`, `Domain/Orders/Events/OrderStatusChanged.cs`, `Domain/Orders/Order.cs`)
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+No issues. Notes from the checklist pass:
+
+- **Compilation:** `dotnet build` of the app is 0 warnings / 0 errors. Integration suite (253) green, proving EF still maps `Order` with the event list ignored.
+- **Invariant protection:** `Order` keeps its private constructors and `Create` factory; `AggregateRoot.Raise` is `protected`, so events can only be appended from inside the aggregate. `DomainEvents` is exposed as `IReadOnlyList` via `AsReadOnly()`, so callers cannot mutate the backing list.
+- **Transition safety:** every `Raise` call sits on the success path after the state mutation and before `return Result.Success()`; all guard-failure paths return before any `Raise`, so a failed transition raises nothing. `MarkAsNoShow` delegates to `MarkNoShow` and adds no second `Raise`, so no double-raise.
+- **Nullability:** `#nullable` is enabled project-wide. `IDomainEvent.OccurredAt` and `OrderStatusChanged.OccurredAt` are intentionally nullable (stamped at drain time, except `Confirm` which passes `confirmedAt`).
+- **Logging:** none — the domain layer does not log, so the structured-logging rule does not apply here.
+
+---
+
+## Code Review: 2026-12-09 20:45:00 - Wave 3 (Typed persistence + concurrency)
+
+- **Scope:** `Infrastructure/` and `Features/Common/` (touched: `Infrastructure/CampusCanteenDbContext.cs`, `Infrastructure/Configurations/OrderConfiguration.cs`, `Infrastructure/Configurations/StockItemConfiguration.cs`, `Infrastructure/StockItem.cs`, `Infrastructure/SqliteUnitOfWork.cs`, `Infrastructure/SqliteOrderRepository.cs`, `Infrastructure/SqliteStockRepository.cs`, `Infrastructure/SqliteDailyMenuRepository.cs`, `Infrastructure/SqliteMenuItemRepository.cs`, `Infrastructure/SqliteStudentRepository.cs`, `Infrastructure/SqliteStudentAccountRepository.cs`, `Features/Common/ErrorExtensions.cs`)
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+No issues. Notes from the checklist pass:
+
+- **Compilation:** `dotnet build` of the app is 0 warnings / 0 errors. Integration suite 255/256 green; the single failure (`ProcessExpiredOrdersTests.Given_ExpiredOrder`) is caused by concurrent Wave 1 domain edits (returns 200 with an empty `MarkedOrderIds`) and reproduces on the pristine pre-Wave-3 `SqliteUnitOfWork`, so it is not a Wave 3 regression.
+- **Data & Persistence:** SQLite has no native rowversion, so the optimistic token is an application-maintained `int Version` configured with `.IsConcurrencyToken()` (StockItem as a real property; Order as an EF shadow property so the domain class stays untouched) and incremented in `CampusCanteenDbContext.BumpConcurrencyTokens()` for every `Modified` entity before `base.SaveChangesAsync`. The bump runs after `PopulatePhoneNumberHashes()`, leaving the existing phone-hash logic intact. The `AddConcurrencyTokens` migration generates `AddColumn` for `Version` on `Orders` and `Stocks` and applies cleanly to a fresh SQLite DB; the app migrates on startup.
+- **Error Handling & Results:** every Sqlite repository now has a `catch (DbUpdateConcurrencyException)` before the generic `catch (Exception)`, returning a `*Conflict` code (`OrderConflict`, `StockConflict`, etc.). `ErrorExtensions.GetKind` maps a `Conflict` suffix to `ErrorKind.Conflict` (HTTP 409); the generic catch still returns `DatabaseError` (→ Internal → rethrow → 500/ProblemDetails) for genuinely unexpected failures, so the previous safety net is preserved while a concurrent write is now a 409 instead of a 500. Catch ordering is correct (specific before generic, both before `finally` in the stock repository).
+- **Performance & Async:** the process-wide write `SemaphoreSlim` in `SqliteUnitOfWork` was removed (see report for the decision); the transaction is retried a bounded number of times on `DbUpdateConcurrencyException` (ChangeTracker cleared between attempts). All awaits are proper; no sync-over-async introduced.
+- **Validation & Invariants:** repository method signatures and the `Result`/`Result<T>` contract are unchanged; the generic catch was narrowed, not broadened.
+- **Logging:** no new logging added in the touched infra files; the structured-logging convention is unaffected.
+
+---
+
+## Code Review: 2026-12-09 21:05:00 - Wave 1+3 reconciliation (orchestrator)
+
+- **Scope:** `Domain/Orders/Order.cs`, `Infrastructure/Configurations/OrderConfiguration.cs`, `Infrastructure/SqliteOrderRepository.cs` (integration between the two parallel waves)
+- **Total Issues Found:** 1 (1 High, 0 Medium, 0 Low) — **fixed**
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-shadow-concurrency-token-lost-on-detached-update) | `Infrastructure/Configurations/OrderConfiguration.cs:32` | High | Data & Persistence | Shadow concurrency token lost on detached update | Make `Version` a real `Order` property |
+
+### Detailed Findings
+
+#### Issue 1: Shadow concurrency token lost on detached update
+<a id="issue-1-shadow-concurrency-token-lost-on-detached-update"></a>
+- **File:Line:** `Infrastructure/Configurations/OrderConfiguration.cs:32`
+- **Severity:** High
+- **Category:** Data & Persistence
+- **Short Problem:** Shadow `Version` concurrency token is lost when an order is loaded `AsNoTracking` and re-attached via `Update()`, so every detached update's WHERE clause carries a stale token and matches zero rows, throwing `DbUpdateConcurrencyException`.
+- **Short Fix:** Promote the shadow `Version` to a real `Order.Version` property (private setter) so it round-trips through `AsNoTracking` loads and detached updates.
+- **Context & Impact:** Wave 3 added the token as an EF **shadow** property to avoid editing the `Order` domain class (which Wave 1 was editing in parallel). Shadow properties live only in the change tracker, not on the detached POCO, so after `GetAllAsync()` (AsNoTracking) the loaded order's token is gone; `Update()` then uses the default `0` as both current and original, EF's `BumpConcurrencyTokens` advances current, and the optimistic-concurrency WHERE matches nothing. This surfaced as `ProcessExpiredOrdersTests.Given_ExpiredOrder` failing (order never marked NoShow) and would have broken **every** status-transition handler that loads then updates. Once Wave 1 merged, the reason for the shadow property (avoiding a `Domain` edit) no longer applied.
+- **Current Code:**
+  ```csharp
+  // OrderConfiguration.cs
+  builder.Property<int>("Version").IsConcurrencyToken();
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // Order.cs — real property, round-trips through AsNoTracking + Update()
+  public int Version { get; private set; }
+
+  // OrderConfiguration.cs
+  builder.Property(o => o.Version).IsConcurrencyToken();
+  ```
+- **Resolution:** Applied. `Order.Version` is now a real property; `OrderConfiguration` maps it; the column name is unchanged so the `AddConcurrencyTokens` migration/snapshot still match. Full integration suite 256/256 and the Wave 3 concurrency + last-portion tests pass.

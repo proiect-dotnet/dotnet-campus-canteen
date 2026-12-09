@@ -27,6 +27,10 @@ public class SqliteDailyMenuRepository : IDailyMenuRepository
       await _context.SaveChangesAsync();
       return Result.Success();
     }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("DailyMenuConflict", "The daily menu was modified by another request. Please retry with the latest version."));
+    }
     catch (Exception ex)
     {
       return Result.Failure(new Error("DatabaseError", ex.Message));
@@ -46,6 +50,10 @@ public class SqliteDailyMenuRepository : IDailyMenuRepository
       _context.DailyMenus.Remove(item);
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("DailyMenuConflict", "The daily menu was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {
@@ -89,6 +97,10 @@ public class SqliteDailyMenuRepository : IDailyMenuRepository
 
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("DailyMenuConflict", "The daily menu was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {

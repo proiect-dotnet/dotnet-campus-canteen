@@ -1,11 +1,12 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
+using dotnet_campus_canteen.Domain.Orders.Events;
 using dotnet_campus_canteen.Domain.ReadyTimes;
 
 namespace dotnet_campus_canteen.Domain.Orders;
 
-public class Order
+public class Order : AggregateRoot
 {
   public Guid Id { get; init; }
 
@@ -22,6 +23,14 @@ public class Order
   public DateTimeOffset? EstimatedReadyTo { get; private set; }
 
   public DateTimeOffset? NoShowAt { get; private set; }
+
+  /// <summary>
+  /// Optimistic-concurrency token. SQLite has no native rowversion, so this integer is
+  /// bumped by <c>CampusCanteenDbContext</c> on every persisted modification and compared
+  /// in the UPDATE's WHERE clause. It is a real (not shadow) property so it round-trips
+  /// through <c>AsNoTracking</c> loads and detached updates; the domain never sets it.
+  /// </summary>
+  public int Version { get; private set; }
 
   private readonly List<OrderLine> _lines = [];
 
@@ -95,6 +104,7 @@ public class Order
     }
 
     Status = OrderStatus.Cooking;
+    Raise(new OrderStatusChanged(Id, StudentId, Status, EstimatedReadyFrom, EstimatedReadyTo, null));
     return Result.Success();
   }
   
@@ -114,6 +124,7 @@ public class Order
     ConfirmedAt = confirmedAt;
     EstimatedReadyFrom = confirmedAt.AddMinutes(estimate.FromMinutes);
     EstimatedReadyTo = confirmedAt.AddMinutes(estimate.ToMinutes);
+    Raise(new OrderStatusChanged(Id, StudentId, Status, EstimatedReadyFrom, EstimatedReadyTo, confirmedAt));
     return Result.Success();
   }
   
@@ -132,6 +143,7 @@ public class Order
     }
 
     Status = OrderStatus.AlmostReady;
+    Raise(new OrderStatusChanged(Id, StudentId, Status, EstimatedReadyFrom, EstimatedReadyTo, null));
     return Result.Success();
   }
 
@@ -143,6 +155,7 @@ public class Order
     }
 
     Status = OrderStatus.Ready;
+    Raise(new OrderStatusChanged(Id, StudentId, Status, EstimatedReadyFrom, EstimatedReadyTo, null));
     return Result.Success();
   }
   
@@ -156,6 +169,7 @@ public class Order
     }
 
     Status = OrderStatus.Cancelled;
+    Raise(new OrderStatusChanged(Id, StudentId, Status, EstimatedReadyFrom, EstimatedReadyTo, null));
     return Result.Success();
   }
 
@@ -167,6 +181,7 @@ public class Order
     }
 
     Status = OrderStatus.PickedUp;
+    Raise(new OrderStatusChanged(Id, StudentId, Status, EstimatedReadyFrom, EstimatedReadyTo, null));
     return Result.Success();
   }
 
@@ -179,6 +194,7 @@ public class Order
 
     Status = OrderStatus.NoShow;
     NoShowAt = noShowAt;
+    Raise(new OrderStatusChanged(Id, StudentId, Status, EstimatedReadyFrom, EstimatedReadyTo, null));
     return Result.Success();
   }
 

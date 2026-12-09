@@ -1725,3 +1725,100 @@ None. Deviation noted: the new Me handlers depend on existing handler interfaces
 
 ### Outcome
 Ownership is enforced server-side from the token; existing v1 routes stay anonymous by team decision.
+
+---
+
+## [2026-12-09] — Domain events + transactional outbox to RabbitMQ + typed persistence/concurrency
+
+### Prompt
+"go ahead and implement it, you're in default mode. you can dispatch as many agents as
+necessary... full permission... don't commit stuff though". Preceded by: add suggested
+improvements 1 (domain events) and 2 (typed persistence + optimistic concurrency), use
+RabbitMQ as the broker, and a detailed wave-based plan with per-task code review, per-wave
+tests (property-based where possible), a per-wave stop for user review, and a wave-by-wave
+implementation report.
+
+### Wave 0 — Infrastructure scaffolding
+- Files modified: `dotnet-campus-canteen.csproj` (+RabbitMQ.Client 7.3.0),
+  `dotnet-campus-canteen.UnitTests/dotnet-campus-canteen.UnitTests.csproj` (+FsCheck.Xunit 3.6.0),
+  `docker-compose.yaml` (+rabbitmq:3-management service), `appsettings.json` (+RabbitMq/Outbox
+  sections), `appsettings.Testing.json` (broker + relay/consumer disabled).
+- Files created: `dotnet-campus-canteen.UnitTests/FsCheckSmokeTests.cs` (property harness smoke test),
+  `docs/IMPLEMENTATION_REPORT.md` (report, Wave 0 section).
+- Review: appended "Wave 0" session to `REVIEW.md` — 0 issues.
+- Tests: `dotnet build` 0/0; `docker compose config` valid; FsCheck smoke property passes.
+
+### Wave 1 — Domain events
+- Files created: `Domain/Common/IDomainEvent.cs` (marker interface, nullable `OccurredAt`),
+  `Domain/Common/AggregateRoot.cs` (base class: `_domainEvents`, read-only `DomainEvents`,
+  `protected Raise`, `ClearDomainEvents`), `Domain/Orders/Events/OrderStatusChanged.cs`
+  (domain event `record : IDomainEvent`),
+  `dotnet-campus-canteen.UnitTests/Domain/Orders/OrderDomainEventsTests.cs`,
+  `dotnet-campus-canteen.UnitTests/Domain/Orders/OrderDomainEventsPropertyTests.cs` (FsCheck).
+- Files modified: `Domain/Orders/Order.cs` (inherit `AggregateRoot`; raise one
+  `OrderStatusChanged` on each transition's success path — `MarkCooking`, `Confirm`,
+  `MarkAlmostReady`, `MarkReady`, `Cancel`, `MarkPickedUp`, `MarkNoShow`; `MarkAsNoShow`
+  delegates without double-raising; failures raise nothing; `Confirm` stamps `confirmedAt`),
+  `Infrastructure/Configurations/OrderConfiguration.cs` (`builder.Ignore(o => o.DomainEvents)`),
+  `docs/IMPLEMENTATION_REPORT.md` (Wave 1 section), `REVIEW.md` (Wave 1 review).
+- Decisions: `MarkCooking` raises (it is a real transition); EF Ignore done on the
+  `DomainEvents` property in `OrderConfiguration` (not a model-level `Ignore<T>`), since EF's
+  convention would otherwise map the public `IReadOnlyList<IDomainEvent>` navigation.
+- Review: "Wave 1 (Domain events)" session appended to `REVIEW.md` — 0 issues.
+- Tests: app `dotnet build` 0/0; new unit tests 13 facts + 1 FsCheck property green
+  (71 `Domain/Orders` total); integration suite 253 passed. 24 ML.NET forecasting unit
+  tests fail in this environment (native `FftUtils` init) — pre-existing, confirmed on the
+  clean baseline, unrelated to Wave 1.
+
+### Wave 3 — Typed persistence + concurrency
+- Prompt: implement Wave 3 (typed persistence boundary + optimistic concurrency), independent
+  of Wave 1, no git commits.
+- Files created: `Infrastructure/Migrations/20261209181730_AddConcurrencyTokens.cs`
+  (+ `.Designer.cs`), `dotnet-tools.json` (local `dotnet-ef` 11.0.0 tool manifest),
+  `dotnet-campus-canteen.IntegrationTests/Infrastructure/ConcurrencyConflictTests.cs`
+  (3 facts: stale Order update → `OrderConflict`/409, stale StockItem save → Version token
+  raises `DbUpdateConcurrencyException`, unknown-order update → `OrderNotFound`/404),
+  `dotnet-campus-canteen.UnitTests/Features/Common/ErrorKindMappingPropertyTests.cs`
+  (2 FsCheck properties: any `*Conflict` → `ErrorKind.Conflict`, any `*NotFound` →
+  `ErrorKind.NotFound`).
+- Files modified: `Infrastructure/StockItem.cs` (`int Version`),
+  `Infrastructure/Configurations/StockItemConfiguration.cs` (`.IsConcurrencyToken()`),
+  `Infrastructure/Configurations/OrderConfiguration.cs` (shadow `Version` concurrency token),
+  `Infrastructure/CampusCanteenDbContext.cs` (`BumpConcurrencyTokens()` in `SaveChangesAsync`),
+  `Infrastructure/SqliteOrderRepository.cs`, `SqliteStockRepository.cs`,
+  `SqliteDailyMenuRepository.cs`, `SqliteMenuItemRepository.cs`, `SqliteStudentRepository.cs`,
+  `SqliteStudentAccountRepository.cs` (added `catch (DbUpdateConcurrencyException)` → `*Conflict`
+  before the generic `DatabaseError` catch), `Infrastructure/SqliteUnitOfWork.cs` (removed the
+  process-wide write `SemaphoreSlim`; bounded retry-on-conflict instead),
+  `Features/Common/ErrorExtensions.cs` (`Conflict` suffix → `ErrorKind.Conflict`),
+  `Infrastructure/Migrations/CampusCanteenDbContextModelSnapshot.cs` (regenerated),
+  `docs/IMPLEMENTATION_REPORT.md` (Wave 3 section), `REVIEW.md` (Wave 3 review).
+- Migration: `AddConcurrencyTokens` — `AddColumn` for `Version` on `Orders` and `Stocks`;
+  applies cleanly to a fresh SQLite DB; app migrates on startup.
+- Semaphore decision: removed (option a). The last-portion race stays correct via the stock
+  repository's own short `_stockLock` + `ReloadAsync` and the Version token; `ConcurrentOrderTests`
+  passed 5/5 and the full integration suite showed no lock flakiness.
+- Review: "Wave 3 (Typed persistence + concurrency)" session appended to `REVIEW.md` — 0 issues.
+- Tests: app `dotnet build` 0/0; new 3 integration facts + 2 FsCheck properties green;
+  integration suite 255/256 (the one failure, `ProcessExpiredOrders`, is caused by in-flight
+  Wave 1 domain edits and reproduces on the pristine pre-Wave-3 UnitOfWork). 24 ML.NET
+  forecasting unit tests fail in this environment (`MklImports.dylib` missing) — pre-existing,
+  unrelated to Wave 3.
+- Blocker: global `dotnet ef` was 10.0.14; installed a local tool pinned to EF 11.0.0 to scaffold
+  the migration.
+
+### Wave 1+3 reconciliation (orchestrator)
+- Found a High-severity defect in the merged Wave 3 output: the `Order` concurrency token was
+  an EF shadow property, which is lost on `AsNoTracking` + detached `Update()`, making every
+  status-transition update throw `DbUpdateConcurrencyException` (caught `ProcessExpiredOrdersTests`
+  failing; would have broken all load-then-update handlers).
+- Fix: promoted to a real `Order.Version` property (private setter) mapped with
+  `builder.Property(o => o.Version).IsConcurrencyToken()`. Column unchanged, so the
+  `AddConcurrencyTokens` migration/snapshot still match.
+- Files modified: `Domain/Orders/Order.cs`, `Infrastructure/Configurations/OrderConfiguration.cs`.
+- Review: appended "Wave 1+3 reconciliation" session to `REVIEW.md` (1 High, fixed).
+- Tests after fix: integration 256/256; unit 369 passed (24 ML.NET native-MKL failures are
+  pre-existing/environmental — `FftUtils`/`MklImports.dylib` type-init, unrelated to any wave).
+- Note: two stray root files (`FEATURES_EXPLAINED.md`, `MIGRATION_NET11.md`) were generated
+  off-target by a Wave 3 agent; they describe the earlier .NET 11 effort, not these waves.
+  Left in place for the user to review/delete (not committed).

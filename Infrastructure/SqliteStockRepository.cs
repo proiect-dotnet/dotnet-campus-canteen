@@ -125,6 +125,10 @@ public class SqliteStockRepository : IStockRepository
       await _context.SaveChangesAsync();
       return Result.Success();
     }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("StockConflict", "Stock was modified concurrently by another request. Please retry."));
+    }
     catch (Exception ex)
     {
       return Result.Failure(new Error("DatabaseError", ex.Message));

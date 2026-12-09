@@ -27,6 +27,10 @@ public class SqliteOrderRepository : IOrderRepository
       await _context.SaveChangesAsync();
       return Result.Success();
     }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("OrderConflict", "The order was modified by another request. Please retry with the latest version."));
+    }
     catch (Exception ex)
     {
       return Result.Failure(new Error("DatabaseError", ex.Message));
@@ -46,6 +50,10 @@ public class SqliteOrderRepository : IOrderRepository
       _context.Orders.Remove(order);
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("OrderConflict", "The order was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {
@@ -113,6 +121,10 @@ public class SqliteOrderRepository : IOrderRepository
 
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("OrderConflict", "The order was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {
