@@ -15,7 +15,7 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209185442_AddOutboxMessages";
+    public override string LastMigrationId => "20261209213041_AddOfferClaims";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -100,6 +100,65 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Name");
 
                 b.ToTable("MenuItems");
+            });
+
+        modelBuilder.Entity("dotnet_campus_canteen.Domain.Offers.OfferClaim", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset>("ClaimedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("ClaimedByStudentId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Currency")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("MenuItemId")
+                    .HasColumnType("TEXT");
+
+                b.Property<decimal>("OfferPrice")
+                    .HasColumnType("TEXT");
+
+                b.Property<decimal>("OriginalPrice")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset?>("PickedUpAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Quantity")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("SourceLineId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("SourceOrderId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ClaimedByStudentId");
+
+                b.HasIndex("SourceLineId")
+                    .IsUnique();
+
+                b.HasIndex("SourceOrderId");
+
+                b.HasIndex("Status");
+
+                b.ToTable("OfferClaims");
             });
 
         modelBuilder.Entity("dotnet_campus_canteen.Domain.Orders.Order", b =>
