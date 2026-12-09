@@ -7,6 +7,7 @@ import { fmt } from "../../components/charts/chartUtils";
 import { Empty, ErrorState } from "../../components/States";
 import { friendlyDay, isCompleteDate, today } from "../../lib/dates";
 import { useAsync } from "../../lib/useAsync";
+import { FoodSavedTile } from "./FoodSavedTile";
 
 /** Raportul zilnic: GET /api/v2/admin/reports/daily (doar rolul admin). */
 export function DailyReport() {
@@ -27,6 +28,8 @@ export function DailyReport() {
           </div>
         </div>
       </div>
+
+      <FoodSavedTile date={date} />
 
       {report.state.kind === "loading" && <ChartSkeleton label="Se încarcă raportul…" height={160} />}
       {report.state.kind === "error" && <ErrorState error={report.state.error} onRetry={report.reload} />}
