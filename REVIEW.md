@@ -1323,3 +1323,210 @@ No issues. Notes from the checklist pass:
   builder.Property(o => o.Version).IsConcurrencyToken();
   ```
 - **Resolution:** Applied. `Order.Version` is now a real property; `OrderConfiguration` maps it; the column name is unchanged so the `AddConcurrencyTokens` migration/snapshot still match. Full integration suite 256/256 and the Wave 3 concurrency + last-portion tests pass.
+
+---
+
+## Code Review: 2026-12-09 20:57:00 - Wave 2 (Outbox write path)
+
+- **Scope:** `Infrastructure/OutboxMessage.cs`, `Infrastructure/Configurations/OutboxMessageConfiguration.cs`, `Infrastructure/CampusCanteenDbContext.cs`, `Infrastructure/Migrations/*AddOutboxMessages*`, and the seven status handlers under `Features/Orders/` (ConfirmOrder, MarkOrderReady, MarkOrderPickedUp, MarkOrderNoShow, CancelOrder, MarkAlmostReadyOrders, ProcessExpiredOrders)
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+No issues found. Verification notes:
+- **Atomicity:** `DrainDomainEventsToOutbox()` runs before `base.SaveChangesAsync`, so outbox rows are `Add`ed to the same `DbContext` and committed in the same `SaveChanges`/transaction as the aggregate change. Single-order handlers wrap `UpdateAsync` in `IUnitOfWork.ExecuteAsync`; the loop handlers wrap each per-order update in its own `ExecuteAsync` so one conflict rolls back only that order and the batch continues (`continue` on failure).
+- **Concurrency token interaction:** new `OutboxMessage` rows are `Added`, not `Modified`, so `BumpConcurrencyTokens` (which only touches `Modified` entities with an int `Version`) skips them and the order's `Version` bump is unaffected.
+- **Re-enqueue safety:** `ClearDomainEvents()` is called per aggregate after draining, so a second `SaveChanges` on the same context does not duplicate rows. Aggregate entries are materialized with `.ToList()` before adding outbox entities to avoid collection-modified-during-enumeration.
+- **Serialization:** events are serialized via their runtime type (`domainEvent.GetType()`) so derived record fields are included; `Type = domainEvent.GetType().Name` selects the deserializer on the read path.
+- **Backward compatibility:** `TimeProvider? timeProvider = null` ctor default keeps existing test and `AesEncryptionService` DbContext construction sites compiling; `IUnitOfWork? unitOfWork = null` keeps handler unit tests that omit a UoW working (persist runs inline, drain still happens inside `SaveChangesAsync`).
+
+---
+
+## Code Review: 2026-12-09 21:17:00 - Wave 4 (RabbitMQ relay + consumer)
+
+- **Scope:** `Infrastructure/Messaging/`, `Program.cs`, `Infrastructure/Notifications/` (group/method usage mirrored)
+- **Total Issues Found:** 2 (0 High, 0 Medium, 2 Low)
+- **Status:** Reviewed; no High/Medium to fix. Low items noted with rationale.
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-consumer-uses-datetimeoffset-utcnow-fallback) | `Infrastructure/Messaging/OrderEventConsumerBackgroundService.cs:128` | Low | Code Style & Logging | Fallback OccurredAt uses `DateTimeOffset.UtcNow` not injected `TimeProvider` | Acceptable on delivery boundary; event almost always carries OccurredAt |
+| [Issue 2](#issue-2-relay-orders-client-side-under-sqlite) | `Infrastructure/Messaging/OutboxRelayBackgroundService.cs:81` | Low | Data & Persistence | Oldest-first ordering applied client-side (SQLite cannot ORDER BY DateTimeOffset) | Documented; read is capped and backlog is drained each tick |
+
+### Detailed Findings
+
+#### Issue 1: Consumer uses DateTimeOffset.UtcNow fallback
+<a id="issue-1-consumer-uses-datetimeoffset-utcnow-fallback"></a>
+- **File:Line:** `Infrastructure/Messaging/OrderEventConsumerBackgroundService.cs:128`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Fallback `OccurredAt` reads the ambient clock rather than the injected `TimeProvider`.
+- **Short Fix:** Left as-is intentionally.
+- **Context & Impact:** The domain event's `OccurredAt` is nullable; the transport DTO's is not, so the consumer supplies a fallback when (rarely) absent. The DbContext stamps `OccurredAt` at enqueue time, so the payload almost always carries a value and the fallback is a defensive default. The consumer is a broker-driven delivery component with no `TimeProvider` dependency; injecting one only to stamp a near-impossible fallback adds coupling for no test value. Flagged for transparency, not changed.
+- **Current Code:**
+  ```csharp
+  evt.OccurredAt ?? DateTimeOffset.UtcNow);
+  ```
+- **Proposed Fix:** None required; documented decision.
+
+#### Issue 2: Relay orders client-side under SQLite
+<a id="issue-2-relay-orders-client-side-under-sqlite"></a>
+- **File:Line:** `Infrastructure/Messaging/OutboxRelayBackgroundService.cs:81`
+- **Severity:** Low
+- **Category:** Data & Persistence
+- **Short Problem:** `OrderBy(OccurredAt)` and the `NextAttemptAt <= now` gate run in memory, not in SQL.
+- **Short Fix:** Documented; read is bounded (`BatchSize * 4`) and the ProcessedAt filter stays in SQL.
+- **Context & Impact:** The SQLite EF provider throws `NotSupportedException` for ORDER BY / comparison on `DateTimeOffset` (stored as TEXT). The relay therefore filters the translatable `ProcessedAt == null` predicate in SQL, caps the read, then orders oldest-first and applies the backoff gate client-side. The unprocessed backlog is small because each tick drains it, so the cap rarely bites; if it ever did, ordering would still be correct within the capped window. The alternative — a value conversion to a sortable column — would change the stored format and the existing migration, which is out of scope for Wave 4.
+- **Current Code:**
+  ```csharp
+  var candidates = await dbContext.OutboxMessages
+    .Where(m => m.ProcessedAt == null)
+    .Take(readCap)
+    .ToListAsync(cancellationToken);
+  var due = candidates
+    .Where(m => m.NextAttemptAt == null || m.NextAttemptAt <= now)
+    .OrderBy(m => m.OccurredAt)
+    .Take(Math.Max(1, _options.BatchSize))
+    .ToList();
+  ```
+- **Proposed Fix:** None for Wave 4; a future schema change could add a sortable column.
+
+---
+
+## Code Review: 2026-12-09 22:40:00 - Wave 4 live-broker verification (orchestrator)
+
+- **Scope:** `Infrastructure/Messaging/MessagingExtensions.cs`, `RabbitMqConnectionProvider.cs`, `OutboxRelayBackgroundService.cs` (found by running the broker-gated e2e test against a live RabbitMQ)
+- **Total Issues Found:** 2 (2 High, 0 Medium, 0 Low) — **both fixed**
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-publisher-selected-at-registration-time-silently-drops-events) | `Infrastructure/Messaging/MessagingExtensions.cs` | High | Error Handling & Results | No-op publisher chosen under layered config → all events silently dropped | Register real publisher unconditionally; gate on IOptions at runtime |
+| [Issue 2](#issue-2-publish-before-bind-race-on-topic-exchange) | `Infrastructure/Messaging/RabbitMqConnectionProvider.cs` | High | Data & Persistence | Topic exchange drops messages published before the consumer binds its queue | Declare the durable queue + binding eagerly at connection open |
+
+### Detailed Findings
+
+#### Issue 1: Publisher selected at registration time silently drops events
+<a id="issue-1-publisher-selected-at-registration-time-silently-drops-events"></a>
+- **File:Line:** `Infrastructure/Messaging/MessagingExtensions.cs`
+- **Severity:** High
+- **Category:** Error Handling & Results
+- **Short Problem:** `AddMessaging` read `RabbitMq:Enabled` at registration time to pick `RabbitMqEventBusPublisher` vs `NoOpEventBusPublisher`. Under layered configuration (a host that adds config sources after the app's own, e.g. a test host, or any ordering where the section is not yet final) the read returned the wrong value and registered the **no-op** publisher. The relay then "published" to nothing, marked every outbox row processed, and **no event ever reached the broker** — a silent, total loss of delivery with green logs.
+- **Short Fix:** Register `RabbitMqEventBusPublisher` unconditionally; make `IOptions<RabbitMqOptions>` the single runtime source of truth (the relay and consumer already self-disable from it). Caught only because the live broker test showed `publish_in = 0` on every exchange while the relay reported success.
+- **Context & Impact:** The consumer self-disabled correctly from `IOptions` at runtime (it saw `Enabled = true`), but the publisher was chosen from a stale registration-time read — the two disagreed. This is exactly the class of bug a unit test with a fake publisher cannot catch; it needed the end-to-end path against a real broker.
+- **Current Code:**
+  ```csharp
+  var rabbitOptions = configuration.GetSection(RabbitMqOptions.SectionName).Get<RabbitMqOptions>() ?? new();
+  if (rabbitOptions.Enabled)
+    services.AddSingleton<IEventBusPublisher, RabbitMqEventBusPublisher>();
+  else
+    services.AddSingleton<IEventBusPublisher, NoOpEventBusPublisher>();
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // One runtime source of truth (IOptions). The relay only publishes when the broker is
+  // enabled; the consumer self-disables otherwise, so nothing touches the broker when off.
+  services.AddSingleton<RabbitMqConnectionProvider>();
+  services.AddSingleton<IEventBusPublisher, RabbitMqEventBusPublisher>();
+  ```
+  Plus: `OutboxRelayBackgroundService` now also gates on `IOptions<RabbitMqOptions>.Enabled` so it stays idle when the broker is off.
+- **Resolution:** Applied. Live e2e test passes; `publish_in` > 0 observed; normal suite still green (relay idle when disabled).
+
+#### Issue 2: Publish-before-bind race on topic exchange
+<a id="issue-2-publish-before-bind-race-on-topic-exchange"></a>
+- **File:Line:** `Infrastructure/Messaging/RabbitMqConnectionProvider.cs`
+- **Severity:** High
+- **Category:** Data & Persistence
+- **Short Problem:** Only the exchange was declared eagerly; the durable queue and its binding were declared inside the consumer's `ExecuteAsync`. A topic exchange discards any message whose routing key matches no **currently bound** queue, so an event the relay published during the window before the consumer bound its queue was lost (confirmed by the broker, because `mandatory: false`).
+- **Short Fix:** Declare the durable queue and bind it to the exchange in the connection provider's one-time topology setup, so the queue exists and is bound before the first publish; messages then wait durably in the queue even if the consumer has not started consuming yet.
+- **Context & Impact:** Durable-queue semantics are the whole point of the outbox-to-broker hop: the broker must hold the message until a consumer is ready. Declaring the binding only on the consumer side defeats that for the cold-start window.
+- **Current Code:**
+  ```csharp
+  await channel.ExchangeDeclareAsync(_options.Exchange, ExchangeType.Topic, durable: true, ...);
+  // queue + binding were only in the consumer
+  ```
+- **Proposed Fix:**
+  ```csharp
+  await channel.ExchangeDeclareAsync(_options.Exchange, ExchangeType.Topic, durable: true, ...);
+  await channel.QueueDeclareAsync(_options.Queue, durable: true, exclusive: false, autoDelete: false, ...);
+  await channel.QueueBindAsync(_options.Queue, _options.Exchange, OrderNotificationGroups.OrderStatusChangedMethod, ...);
+  ```
+- **Resolution:** Applied. E2e test stable across repeated runs (no flakiness). The consumer keeps its own idempotent declare/bind for reconnect resilience.
+
+---
+
+## Code Review: 2026-12-09 23:10:00 - Wave 5 (cutover + cleanup)
+
+- **Scope:** `Infrastructure/Notifications/NotificationExtensions.cs`, `Features/HandlerExtensions.cs`, `Features/Orders/Notifications/OrderStatusChangedNotification.cs`, deletions under `Features/Orders/Notifications` + `Infrastructure/Notifications` + `UnitTests/TestDoubles`, `Program.cs`
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Wave 5 retires the inline fire-and-forget notifier now that delivery flows through the
+outbox → RabbitMQ → consumer → SignalR path. Deleted as dead code: `IOrderStatusNotifier`,
+`NoOpOrderStatusNotifier`, `SignalROrderStatusNotifier`, `OrderStatusNotifierExtensions`
+(the swallow-exceptions helper), and the `FakeOrderStatusNotifier` test double — all
+orphaned once the seven handlers stopped depending on the port in Wave 2. `AddOrderNotifications`
+now only registers `AddSignalR()` (the hub is still mapped and the consumer pushes to it via
+`IHubContext<OrderStatusHub>`); the no-op registration was removed from `AddFeatureHandlers`.
+Kept deliberately: `OrderStatusChangedNotification` (the transport DTO clients listen for,
+which the consumer maps to and unit tests still cover via `From`), `OrderStatusHub`, and
+`OrderNotificationGroups`. The two hosted services (relay + consumer) were already registered
+in `Program.cs` in Wave 4. Verification: `dotnet build` 0/0; integration 261/261; unit 363
+passing (24 pre-existing ML native failures); live broker e2e still green — confirming the
+consumer is now the sole delivery mechanism and no inline path remains.
+
+---
+
+## Code Review: 2026-12-09 23:55:00 - Wave 6 (hardening + docs)
+
+- **Scope:** `Infrastructure/Messaging/OutboxRetentionBackgroundService.cs`, `OutboxMetrics.cs`, `OutboxOptions.cs`, `OutboxRelayBackgroundService.cs`, `OrderEventConsumerBackgroundService.cs`, `Program.cs`, `appsettings.json`, `appsettings.Testing.json`, `HOWTORUN.md`, `README.md`, and the new retention unit/property tests + second broker-gated resilience test
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Wave 6 adds the outbox retention sweep, minimal metrics, per-tick summary logging, and the
+real-time-notifications documentation. `OutboxRetentionBackgroundService` mirrors the relay
+and `AlmostReadyBackgroundService` exactly: scoped resolution per tick, a `PeriodicTimer`
+driven by the injected `TimeProvider`, a per-tick try/catch, and a self-disable guard
+(`Outbox:RetentionEnabled`, off in `appsettings.Testing.json`). The sweep work lives in an
+internal `SweepAsync` (covered by `InternalsVisibleTo`) so unit tests drive it over a real
+SQLite `CampusCanteenDbContext`. It respects the SQLite `DateTimeOffset` limitation the same
+way the relay does: the SQL `WHERE` uses only the translatable `ProcessedAt != null` predicate
+and caps the read with `Take(RetentionBatchSize)`, then the `ProcessedAt < cutoff` comparison
+runs client-side — verified against real SQLite by the unit/property tests (a SQL-side
+`DateTimeOffset` comparison would throw, so passing confirms it runs in memory). The delete is
+batched so a large backlog drains over several ticks instead of loading everything.
+
+Observability is kept proportionate: one Information summary line per relay tick
+(`published {Count}`) and per sweep (`pruned {Count}`), with failures/dead-letters/nacks
+already at Warning/Error — no per-row info logs in the hot path. A single
+`System.Diagnostics.Metrics.Meter` (`CampusCanteen.Outbox`) exposes allocation-cheap counters
+(`published`, `dead_lettered`, `consumed`, `nacked`, `pruned`); the static meter lives for the
+process lifetime (standard pattern, no disposal needed) and adds nothing when no exporter
+listens. `Program.cs` registers the retention service unconditionally next to the relay and
+consumer; it self-disables via options, matching the established convention. Docs
+(`HOWTORUN.md`, `README.md`) follow the existing tone/format and cross-link. Verification:
+`dotnet build` 0/0; retention unit 7/7 + FsCheck property 1/1; both broker-gated e2e tests pass
+live; integration 262/262 normal; unit 371 passing + 24 pre-existing ML.NET native failures.

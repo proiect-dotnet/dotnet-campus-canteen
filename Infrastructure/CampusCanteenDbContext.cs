@@ -1,3 +1,5 @@
+using System.Text.Json;
+using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.DailyMenus;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
@@ -10,13 +12,18 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class CampusCanteenDbContext : DbContext
 {
+  private static readonly JsonSerializerOptions OutboxSerializerOptions = new(JsonSerializerDefaults.Web);
+
   private readonly IEncryptionService _encryptionService;
+  private readonly TimeProvider _timeProvider;
 
   public CampusCanteenDbContext(
     DbContextOptions<CampusCanteenDbContext> options,
-    IEncryptionService? encryptionService = null) : base(options)
+    IEncryptionService? encryptionService = null,
+    TimeProvider? timeProvider = null) : base(options)
   {
     _encryptionService = encryptionService ?? AesEncryptionService.Instance;
+    _timeProvider = timeProvider ?? TimeProvider.System;
   }
 
   public DbSet<MenuItem> MenuItems => Set<MenuItem>();
@@ -24,12 +31,52 @@ public class CampusCanteenDbContext : DbContext
   public DbSet<Student> Students => Set<Student>();
   public DbSet<Order> Orders => Set<Order>();
   public DbSet<StockItem> Stocks => Set<StockItem>();
+  public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
   public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
   {
+    DrainDomainEventsToOutbox();
     PopulatePhoneNumberHashes();
     BumpConcurrencyTokens();
     return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+  }
+
+  // Serialize every pending domain event on each tracked aggregate into an OutboxMessage
+  // row. Running here, before base.SaveChangesAsync, writes the outbox rows in the SAME
+  // SaveChanges/transaction as the aggregate change, so the event is persisted atomically
+  // with the state that produced it — it cannot be lost by a crash between the two writes.
+  // The new OutboxMessage rows are Added (not Modified), so BumpConcurrencyTokens below
+  // leaves them alone and only bumps the aggregate's Version. Events are cleared after
+  // draining so a second SaveChanges on the same context does not re-enqueue them.
+  private void DrainDomainEventsToOutbox()
+  {
+    // Materialize first: adding OutboxMessage entities to the change tracker below mutates
+    // the tracked-entries collection, which would break enumeration of a lazy sequence.
+    var aggregates = ChangeTracker.Entries<AggregateRoot>()
+      .Select(entry => entry.Entity)
+      .Where(entity => entity.DomainEvents.Count > 0)
+      .ToList();
+
+    foreach (var aggregate in aggregates)
+    {
+      foreach (var domainEvent in aggregate.DomainEvents)
+      {
+        var message = new OutboxMessage
+        {
+          Id = Guid.NewGuid(),
+          Type = domainEvent.GetType().Name,
+          Payload = JsonSerializer.Serialize(domainEvent, domainEvent.GetType(), OutboxSerializerOptions),
+          OccurredAt = domainEvent.OccurredAt ?? _timeProvider.GetUtcNow(),
+          Attempts = 0,
+          ProcessedAt = null,
+          NextAttemptAt = null,
+        };
+
+        OutboxMessages.Add(message);
+      }
+
+      aggregate.ClearDomainEvents();
+    }
   }
 
   // Increment the application-maintained "Version" concurrency token for every modified

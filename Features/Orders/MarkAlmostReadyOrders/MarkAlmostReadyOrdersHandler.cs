@@ -1,7 +1,6 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
-using dotnet_campus_canteen.Features.Orders.Notifications;
 using Microsoft.Extensions.Options;
 
 namespace dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
@@ -17,20 +16,20 @@ public class MarkAlmostReadyOrdersHandler : ICommandHandler<MarkAlmostReadyOrder
   private readonly TimeProvider _timeProvider;
   private readonly TimeSpan _threshold;
   private readonly ILogger<MarkAlmostReadyOrdersHandler> _logger;
-  private readonly IOrderStatusNotifier _notifier;
+  private readonly IUnitOfWork? _unitOfWork;
 
   public MarkAlmostReadyOrdersHandler(
       IOrderRepository repo,
       TimeProvider timeProvider,
       IOptions<ReadyTimeOptions> options,
       ILogger<MarkAlmostReadyOrdersHandler> logger,
-      IOrderStatusNotifier notifier)
+      IUnitOfWork? unitOfWork = null)
   {
     _repo = repo;
     _timeProvider = timeProvider;
     _threshold = TimeSpan.FromMinutes(Math.Max(0, options.Value.AlmostReadyThresholdMinutes));
     _logger = logger;
-    _notifier = notifier;
+    _unitOfWork = unitOfWork;
   }
 
   public async Task<Result<MarkAlmostReadyOrdersResponse>> HandleAsync(MarkAlmostReadyOrdersCommand command)
@@ -51,15 +50,29 @@ public class MarkAlmostReadyOrdersHandler : ICommandHandler<MarkAlmostReadyOrder
         continue;
       }
 
-      var updateResult = await _repo.UpdateAsync(order);
-      if (updateResult.IsFailure)
+      // Wrap each order's update in its own transaction so one order's conflict rolls back
+      // only that order (update + outbox drain together) and does not abort the batch.
+      async Task<Result<Guid>> PersistAsync()
       {
-        _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", order.Id, updateResult.Error!.Message);
+        var updateResult = await _repo.UpdateAsync(order);
+        if (updateResult.IsFailure)
+        {
+          return Result.Failure<Guid>(updateResult.Error!);
+        }
+
+        return Result.Success(order.Id);
+      }
+
+      var persistenceResult = _unitOfWork is null
+          ? await PersistAsync()
+          : await _unitOfWork.ExecuteAsync(PersistAsync);
+      if (persistenceResult.IsFailure)
+      {
+        _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", order.Id, persistenceResult.Error!.Message);
         continue;
       }
 
       marked.Add(order.Id);
-      await _notifier.NotifyStatusChangedSafelyAsync(order, _timeProvider, _logger);
     }
 
     _logger.LogInformation("Marked {Count} orders as AlmostReady", marked.Count);

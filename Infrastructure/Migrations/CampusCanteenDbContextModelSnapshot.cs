@@ -15,7 +15,7 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209181730_AddConcurrencyTokens";
+    public override string LastMigrationId => "20261209185442_AddOutboxMessages";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -193,6 +193,42 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("PhoneNumberHash");
 
                 b.ToTable("Students");
+            });
+
+        modelBuilder.Entity("dotnet_campus_canteen.Infrastructure.OutboxMessage", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("LastError")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset?>("NextAttemptAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset>("OccurredAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset?>("ProcessedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ProcessedAt", "NextAttemptAt");
+
+                b.ToTable("OutboxMessages");
             });
 
         modelBuilder.Entity("dotnet_campus_canteen.Infrastructure.StockItem", b =>

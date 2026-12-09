@@ -13,7 +13,6 @@ public class CancelOrderHandlerTests
     private readonly FakeOrderRepository _orderRepo = new();
     private readonly FakeMenuItemRepository _menuItemRepo = new();
     private readonly FakeStockRepository _stockRepo = new();
-    private readonly FakeOrderStatusNotifier _notifier = new();
 
     private CancelOrderHandler CreateHandler(FakeTimeProvider? tp = null)
     {
@@ -22,8 +21,7 @@ public class CancelOrderHandlerTests
             _menuItemRepo,
             _stockRepo,
             NullLogger<CancelOrderHandler>.Instance,
-            tp ?? FakeTimeProvider.BeforeCutoff(),
-            _notifier
+            tp ?? FakeTimeProvider.BeforeCutoff()
         );
     }
 

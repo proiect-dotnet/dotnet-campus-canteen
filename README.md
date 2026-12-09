@@ -98,6 +98,33 @@ security scheme and a security requirement on the operations. A generated client
 No frontend exists in this repo yet — this is guidance only.
 
 
+## Real-time order notifications (outbox + RabbitMQ)
+
+Order status changes are delivered to the owning student in real time over SignalR, and
+delivery is **durable**: the event is written to a transactional **outbox** table in the same
+transaction as the status change, a background **relay** publishes it to a RabbitMQ topic
+exchange (`order.events`), and a background **consumer** reads the durable queue and pushes
+it to the student's SignalR group on the hub `/hubs/orders`.
+
+```
+status transition ─(same tx)→ outbox row → relay → RabbitMQ (order.events) → consumer → SignalR → student
+```
+
+- **At-least-once, idempotent:** a crash or broker redelivery can re-send an event; each
+  payload is the full current status, so a duplicate push is harmless on the client.
+- **Dead-lettering:** after `Outbox:MaxAttempts` failed publishes a row is marked processed
+  (not retried forever), with the last error kept for diagnostics.
+- **Retention:** a background sweep prunes processed rows older than `Outbox:RetentionHours`.
+- **Off by default:** the broker hop is `RabbitMq:Enabled=false` by default and fully disabled
+  in the test environment, so the app and tests run with no broker — transitions still persist
+  their outbox rows durably and wait for the relay to be enabled.
+
+The architecture, the `RabbitMq`/`Outbox` config keys, the management UI, how to run it
+locally, the observability (structured logs + `CampusCanteen.Outbox` metrics), and the
+command for the broker-gated end-to-end test are documented in
+[`HOWTORUN.md`](HOWTORUN.md#real-time-order-notifications-outbox--rabbitmq).
+
+
 ## Running Tests
 
 Run these commands from the repository root.

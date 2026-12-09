@@ -4,8 +4,10 @@ namespace dotnet_campus_canteen.Features.Orders.Notifications;
 
 /// <summary>
 /// Immutable payload describing a single order status transition, pushed to the
-/// owning student in real time (see <see cref="IOrderStatusNotifier"/>). It carries
-/// only what a client needs to react to the change; it is not a persistence model.
+/// owning student in real time by <c>OrderEventConsumerBackgroundService</c> after the
+/// event is relayed through RabbitMQ. It carries only what a client needs to react to the
+/// change; it is not a persistence model and not the domain event (see
+/// <c>Domain/Orders/Events/OrderStatusChanged</c>).
 /// </summary>
 public record OrderStatusChangedNotification(
   Guid OrderId,

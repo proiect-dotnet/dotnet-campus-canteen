@@ -1,7 +1,6 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
-using dotnet_campus_canteen.Features.Orders.Notifications;
 
 namespace dotnet_campus_canteen.Features.Orders.MarkOrderNoShow;
 
@@ -10,18 +9,18 @@ public class MarkOrderNoShowHandler : ICommandHandler<MarkOrderNoShowCommand, Ma
   private readonly IOrderRepository _repo;
   private readonly ILogger<MarkOrderNoShowHandler> _logger;
   private readonly TimeProvider _timeProvider;
-  private readonly IOrderStatusNotifier _notifier;
+  private readonly IUnitOfWork? _unitOfWork;
 
   public MarkOrderNoShowHandler(
       IOrderRepository repo,
       ILogger<MarkOrderNoShowHandler> logger,
-      IOrderStatusNotifier notifier,
-      TimeProvider? timeProvider = null)
+      TimeProvider? timeProvider = null,
+      IUnitOfWork? unitOfWork = null)
   {
     _repo = repo;
     _logger = logger;
-    _notifier = notifier;
     _timeProvider = timeProvider ?? TimeProvider.System;
+    _unitOfWork = unitOfWork;
   }
 
   public async Task<Result<MarkOrderNoShowResponse>> HandleAsync(MarkOrderNoShowCommand command)
@@ -42,15 +41,27 @@ public class MarkOrderNoShowHandler : ICommandHandler<MarkOrderNoShowCommand, Ma
       return Result.Failure<MarkOrderNoShowResponse>(transitionResult.Error!);
     }
 
-    var updateResult = await _repo.UpdateAsync(order);
-    if (updateResult.IsFailure)
+    async Task<Result<MarkOrderNoShowResponse>> PersistAsync()
     {
-      _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", command.Id, updateResult.Error!.Message);
-      return Result.Failure<MarkOrderNoShowResponse>(updateResult.Error!);
+      var updateResult = await _repo.UpdateAsync(order);
+      if (updateResult.IsFailure)
+      {
+        _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", command.Id, updateResult.Error!.Message);
+        return Result.Failure<MarkOrderNoShowResponse>(updateResult.Error!);
+      }
+
+      return Result.Success(new MarkOrderNoShowResponse(order.Id, order.Status));
+    }
+
+    var persistenceResult = _unitOfWork is null
+        ? await PersistAsync()
+        : await _unitOfWork.ExecuteAsync(PersistAsync);
+    if (persistenceResult.IsFailure)
+    {
+      return persistenceResult;
     }
 
     _logger.LogInformation("Successfully marked Order with ID {Id} as NoShow", command.Id);
-    await _notifier.NotifyStatusChangedSafelyAsync(order, _timeProvider, _logger);
-    return Result.Success(new MarkOrderNoShowResponse(order.Id, order.Status));
+    return persistenceResult;
   }
 }

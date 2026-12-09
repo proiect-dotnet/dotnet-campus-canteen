@@ -10,10 +10,9 @@ namespace dotnet_campus_canteen.Tests.Features.Orders;
 public sealed class ProcessExpiredOrdersHandlerTests
 {
     private readonly FakeOrderRepository _repo = new();
-    private readonly FakeOrderStatusNotifier _notifier = new();
 
     private ProcessExpiredOrdersHandler CreateHandler(FakeTimeProvider clock) =>
-        new(_repo, clock, NullLogger<ProcessExpiredOrdersHandler>.Instance, _notifier);
+        new(_repo, clock, NullLogger<ProcessExpiredOrdersHandler>.Instance);
 
     private static Order CreateOrderWithWindow(DateTime start, DateTime end)
     {
@@ -44,11 +43,6 @@ public sealed class ProcessExpiredOrdersHandlerTests
         result.Value.MarkedOrderIds.Should().ContainSingle().Which.Should().Be(expiredOrder.Id);
         expiredOrder.Status.Should().Be(OrderStatus.NoShow);
         futureOrder.Status.Should().Be(OrderStatus.Placed);
-
-        // Only the expired order triggers a notification.
-        _notifier.Notifications.Should().ContainSingle();
-        _notifier.Notifications[0].OrderId.Should().Be(expiredOrder.Id);
-        _notifier.Notifications[0].Status.Should().Be(OrderStatus.NoShow);
     }
 
     [Fact]
@@ -69,7 +63,6 @@ public sealed class ProcessExpiredOrdersHandlerTests
         result.IsSuccess.Should().BeTrue();
         result.Value.MarkedOrderIds.Should().BeEmpty();
         futureOrder.Status.Should().Be(OrderStatus.Placed);
-        _notifier.Notifications.Should().BeEmpty();
     }
 
     [Fact]
@@ -97,11 +90,10 @@ public sealed class ProcessExpiredOrdersHandlerTests
         result.Value.MarkedOrderIds.Should().BeEmpty();
         cancelledOrder.Status.Should().Be(OrderStatus.Cancelled);
         pickedUpOrder.Status.Should().Be(OrderStatus.PickedUp);
-        _notifier.Notifications.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Given_MultipleExpiredOrders_When_ProcessingExpired_Then_NotifiesOncePerMarkedOrder()
+    public async Task Given_MultipleExpiredOrders_When_ProcessingExpired_Then_MarksEachOnce()
     {
         // Arrange: two expired orders.
         var baseTime = new DateTime(2026, 11, 3, 12, 0, 0);
@@ -117,13 +109,12 @@ public sealed class ProcessExpiredOrdersHandlerTests
 
         // Assert
         result.Value.MarkedOrderIds.Should().BeEquivalentTo([expired1.Id, expired2.Id]);
-        _notifier.Notifications.Should().HaveCount(2);
-        _notifier.Notifications.Select(n => n.OrderId).Should().BeEquivalentTo([expired1.Id, expired2.Id]);
-        _notifier.Notifications.Should().OnlyContain(n => n.Status == OrderStatus.NoShow);
+        expired1.Status.Should().Be(OrderStatus.NoShow);
+        expired2.Status.Should().Be(OrderStatus.NoShow);
     }
 
     [Fact]
-    public async Task Given_UpdateFails_When_ProcessingExpired_Then_DoesNotNotify()
+    public async Task Given_UpdateFails_When_ProcessingExpired_Then_MarksNothing()
     {
         // Arrange
         var baseTime = new DateTime(2026, 11, 3, 12, 0, 0);
@@ -138,6 +129,5 @@ public sealed class ProcessExpiredOrdersHandlerTests
 
         // Assert
         result.Value.MarkedOrderIds.Should().BeEmpty();
-        _notifier.Notifications.Should().BeEmpty();
     }
 }

@@ -14,13 +14,12 @@ public sealed class MarkAlmostReadyOrdersHandlerTests
 {
     private readonly FakeOrderRepository _orderRepo = new();
     private readonly FakeTimeProvider _clock = new(Noon);
-    private readonly FakeOrderStatusNotifier _notifier = new();
     private readonly MarkAlmostReadyOrdersHandler _handler;
 
     public MarkAlmostReadyOrdersHandlerTests()
     {
         var options = Options.Create(new ReadyTimeOptions { AlmostReadyThresholdMinutes = 3 });
-        _handler = new MarkAlmostReadyOrdersHandler(_orderRepo, _clock, options, NullLogger<MarkAlmostReadyOrdersHandler>.Instance, _notifier);
+        _handler = new MarkAlmostReadyOrdersHandler(_orderRepo, _clock, options, NullLogger<MarkAlmostReadyOrdersHandler>.Instance);
     }
 
     [Fact]
@@ -56,14 +55,12 @@ public sealed class MarkAlmostReadyOrdersHandlerTests
         result.Value.CheckedAt.Should().Be(Noon.AddMinutes(7));
         result.Value.MarkedOrderIds.Should().ContainSingle().Which.Should().Be(order.Id);
         order.Status.Should().Be(OrderStatus.AlmostReady);
-        _notifier.Notifications.Should().ContainSingle()
-            .Which.Status.Should().Be(OrderStatus.AlmostReady);
     }
 
     [Fact]
-    public async Task Given_MultipleDueOrders_When_Checking_Then_NotifiesOncePerMarkedOrder()
+    public async Task Given_MultipleDueOrders_When_Checking_Then_MarksEachOnce()
     {
-        // Arrange: two due Cooking orders, plus a Placed order that must not be touched/notified.
+        // Arrange: two due Cooking orders, plus a Placed order that must not be touched.
         var due1 = ACookingOrder(readyFromMinutes: 10);
         var due2 = ACookingOrder(readyFromMinutes: 10);
         var placed = APlacedOrder();
@@ -75,13 +72,13 @@ public sealed class MarkAlmostReadyOrdersHandlerTests
 
         // Assert
         result.Value.MarkedOrderIds.Should().BeEquivalentTo([due1.Id, due2.Id]);
-        _notifier.Notifications.Should().HaveCount(2);
-        _notifier.Notifications.Select(n => n.OrderId).Should().BeEquivalentTo([due1.Id, due2.Id]);
-        _notifier.Notifications.Should().OnlyContain(n => n.Status == OrderStatus.AlmostReady);
+        due1.Status.Should().Be(OrderStatus.AlmostReady);
+        due2.Status.Should().Be(OrderStatus.AlmostReady);
+        placed.Status.Should().Be(OrderStatus.Placed);
     }
 
     [Fact]
-    public async Task Given_UpdateFails_When_Checking_Then_DoesNotNotify()
+    public async Task Given_UpdateFails_When_Checking_Then_MarksNothing()
     {
         // Arrange
         var order = ACookingOrder(readyFromMinutes: 10);
@@ -94,7 +91,6 @@ public sealed class MarkAlmostReadyOrdersHandlerTests
 
         // Assert
         result.Value.MarkedOrderIds.Should().BeEmpty();
-        _notifier.Notifications.Should().BeEmpty();
     }
 
     [Fact]

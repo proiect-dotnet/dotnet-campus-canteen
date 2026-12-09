@@ -4,7 +4,6 @@ using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Features.Common;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
-using dotnet_campus_canteen.Features.Orders.Notifications;
 
 namespace dotnet_campus_canteen.Features.Orders.CancelOrder;
 
@@ -15,7 +14,6 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
   private readonly IStockRepository _stockRepo;
   private readonly ILogger<CancelOrderHandler> _logger;
   private readonly TimeProvider _timeProvider;
-  private readonly IOrderStatusNotifier _notifier;
   private readonly IUnitOfWork? _unitOfWork;
 
   public CancelOrderHandler(
@@ -24,7 +22,6 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
       IStockRepository stockRepo,
       ILogger<CancelOrderHandler> logger,
       TimeProvider timeProvider,
-      IOrderStatusNotifier notifier,
       IUnitOfWork? unitOfWork = null)
   {
     _orderRepo = orderRepo;
@@ -32,7 +29,6 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
     _stockRepo = stockRepo;
     _logger = logger;
     _timeProvider = timeProvider;
-    _notifier = notifier;
     _unitOfWork = unitOfWork;
   }
 
@@ -109,7 +105,6 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
     }
 
     _logger.LogInformation("Successfully cancelled Order with ID {Id}", command.Id);
-    await _notifier.NotifyStatusChangedSafelyAsync(order, _timeProvider, _logger);
     return persistenceResult;
   }
 

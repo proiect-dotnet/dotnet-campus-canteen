@@ -1,7 +1,6 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
-using dotnet_campus_canteen.Features.Orders.Notifications;
 
 namespace dotnet_campus_canteen.Features.Orders.ProcessExpiredOrders;
 
@@ -14,18 +13,18 @@ public class ProcessExpiredOrdersHandler : ICommandHandler<ProcessExpiredOrdersC
   private readonly IOrderRepository _repo;
   private readonly TimeProvider _timeProvider;
   private readonly ILogger<ProcessExpiredOrdersHandler> _logger;
-  private readonly IOrderStatusNotifier _notifier;
+  private readonly IUnitOfWork? _unitOfWork;
 
   public ProcessExpiredOrdersHandler(
       IOrderRepository repo,
       TimeProvider timeProvider,
       ILogger<ProcessExpiredOrdersHandler> logger,
-      IOrderStatusNotifier notifier)
+      IUnitOfWork? unitOfWork = null)
   {
     _repo = repo;
     _timeProvider = timeProvider;
     _logger = logger;
-    _notifier = notifier;
+    _unitOfWork = unitOfWork;
   }
 
   public async Task<Result<ProcessExpiredOrdersResponse>> HandleAsync(ProcessExpiredOrdersCommand command)
@@ -46,15 +45,29 @@ public class ProcessExpiredOrdersHandler : ICommandHandler<ProcessExpiredOrdersC
         continue;
       }
 
-      var updateResult = await _repo.UpdateAsync(order);
-      if (updateResult.IsFailure)
+      // Wrap each order's update in its own transaction so one order's conflict rolls back
+      // only that order (update + outbox drain together) and does not abort the batch.
+      async Task<Result<Guid>> PersistAsync()
       {
-        _logger.LogWarning("Failed to update Order {Id} in database: {Message}", order.Id, updateResult.Error!.Message);
+        var updateResult = await _repo.UpdateAsync(order);
+        if (updateResult.IsFailure)
+        {
+          return Result.Failure<Guid>(updateResult.Error!);
+        }
+
+        return Result.Success(order.Id);
+      }
+
+      var persistenceResult = _unitOfWork is null
+          ? await PersistAsync()
+          : await _unitOfWork.ExecuteAsync(PersistAsync);
+      if (persistenceResult.IsFailure)
+      {
+        _logger.LogWarning("Failed to update Order {Id} in database: {Message}", order.Id, persistenceResult.Error!.Message);
         continue;
       }
 
       marked.Add(order.Id);
-      await _notifier.NotifyStatusChangedSafelyAsync(order, _timeProvider, _logger);
     }
 
     _logger.LogInformation("Marked {Count} expired orders as NoShow", marked.Count);

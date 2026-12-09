@@ -1822,3 +1822,150 @@ implementation report.
 - Note: two stray root files (`FEATURES_EXPLAINED.md`, `MIGRATION_NET11.md`) were generated
   off-target by a Wave 3 agent; they describe the earlier .NET 11 effort, not these waves.
   Left in place for the user to review/delete (not committed).
+
+### Wave 2 — Outbox write path
+- Prompt: implement Wave 2 (transactional outbox write path) per `docs/OUTBOX_PLAN.md` — drain
+  domain events into an outbox table inside the same SaveChanges/transaction as the aggregate
+  change, and route the seven status handlers through `IUnitOfWork` while dropping the inline
+  fire-and-forget notifier. No git commits.
+- Files created: `Infrastructure/OutboxMessage.cs`,
+  `Infrastructure/Configurations/OutboxMessageConfiguration.cs`,
+  `Infrastructure/Migrations/20261209185442_AddOutboxMessages.cs` (+ `.Designer.cs`),
+  `dotnet-campus-canteen.IntegrationTests/Features/Orders/OutboxWritePathTests.cs` (4 facts),
+  `dotnet-campus-canteen.UnitTests/Infrastructure/OutboxDrainPropertyTests.cs` (1 FsCheck property).
+- Files modified: `Infrastructure/CampusCanteenDbContext.cs` (optional `TimeProvider` ctor param,
+  `DbSet<OutboxMessage>`, `DrainDomainEventsToOutbox()` before `base.SaveChangesAsync`),
+  `Infrastructure/Migrations/CampusCanteenDbContextModelSnapshot.cs` (regenerated),
+  the seven handlers `Features/Orders/{ConfirmOrder,MarkOrderReady,MarkOrderPickedUp,
+  MarkOrderNoShow,CancelOrder}/*Handler.cs` and
+  `{MarkAlmostReadyOrders,ProcessExpiredOrders}/*Handler.cs` (wrap update in
+  `IUnitOfWork.ExecuteAsync`, optional `IUnitOfWork? = null` ctor param, notifier removed; loop
+  handlers wrap each per-order update in its own `ExecuteAsync`),
+  `dotnet-campus-canteen.UnitTests/Features/Orders/{ConfirmOrderHandlerTests,CancelOrderHandlerTests,
+  OrderStatusHandlersTests,ProcessExpiredOrdersHandlerTests,MarkAlmostReadyOrdersHandlerTests}.cs`
+  (dropped the fake notifier; replaced notifier assertions with marked-order/state assertions),
+  `dotnet-campus-canteen.IntegrationTests/Features/Notifications/OrderStatusNotificationDeliveryTests.cs`
+  (retargeted from inline SignalR receipt to the Wave 2 outbox-row contract),
+  `docs/IMPLEMENTATION_REPORT.md` (Wave 2 section), `REVIEW.md` (Wave 2 review).
+- Files deleted: `dotnet-campus-canteen.UnitTests/Features/Orders/OrderStatusNotificationTests.cs`
+  (it only tested the removed inline-notifier behavior).
+- Migration: `AddOutboxMessages` — `CreateTable "OutboxMessages"` + composite index on
+  `(ProcessedAt, NextAttemptAt)`; applies cleanly to a fresh SQLite DB; app migrates on startup.
+- Atomic-drain guarantee: `DrainDomainEventsToOutbox()` runs before `base.SaveChangesAsync`, so
+  outbox rows are `Added` in the same `SaveChanges`; `IUnitOfWork.ExecuteAsync` puts that save in
+  one transaction, so the order UPDATE and outbox INSERTs commit together. Added rows are skipped
+  by `BumpConcurrencyTokens` (not `Modified`, no `Version`), so the order's token bump is intact.
+- Review: "Wave 2 (Outbox write path)" session appended to `REVIEW.md` — 0 issues (High/Medium: 0).
+- Tests: build 0/0; no notifier references remain in the seven handlers; integration 260/260
+  (incl. 4 new outbox facts); unit 355 pass + the 24 known ML.NET `MklImports.dylib`/`FftUtils`
+  native failures (environmental, pre-existing, untouched); new FsCheck property green.
+- Note: `IOrderStatusNotifier`/`NoOpOrderStatusNotifier`/`SignalROrderStatusNotifier`/
+  `AddOrderNotifications` left in place (Wave 5). The background dispatcher that delivers outbox
+  rows over SignalR is Wave 4; until then rows accumulate unprocessed by design.
+
+### Wave 4 — RabbitMQ relay + consumer
+- Files created (all under `Infrastructure/Messaging/`): `RabbitMqOptions.cs`, `OutboxOptions.cs`,
+  `IEventBusPublisher.cs` (transport-agnostic port), `RabbitMqConnectionProvider.cs` (singleton,
+  lazy recovery-enabled connection, declares durable topic exchange once, `IAsyncDisposable`),
+  `RabbitMqEventBusPublisher.cs` (persistent publish with publisher confirms), `NoOpEventBusPublisher.cs`,
+  `MessagingExtensions.cs` (`AddMessaging`: options + provider + publisher selection by `RabbitMq:Enabled`),
+  `OutboxRelayBackgroundService.cs` (polls outbox, publishes, capped-exponential backoff, dead-letters
+  at `MaxAttempts`; batch logic extracted to internal `ProcessBatchAsync`),
+  `OrderEventConsumerBackgroundService.cs` (durable queue bound with routing key `OrderStatusChanged`,
+  `AsyncEventingBasicConsumer`, maps domain event → transport DTO, pushes via `IHubContext<OrderStatusHub>`
+  to `student:{StudentId}`, ack on success / nack-no-requeue on failure).
+- Files modified: `Program.cs` (`AddMessaging` + two `AddHostedService` registrations after
+  `AddOrderNotifications`), `dotnet-campus-canteen.csproj` (`InternalsVisibleTo` for the unit test assembly).
+- Tests created: `dotnet-campus-canteen.UnitTests/TestDoubles/FakeEventBusPublisher.cs`,
+  `dotnet-campus-canteen.UnitTests/Infrastructure/OutboxRelayBackgroundServiceTests.cs` (8 unit tests:
+  success→processed, failure→attempts+backoff, growing backoff to cap, future-gate skip, dead-letter at
+  MaxAttempts, one bad row doesn't abort batch, BatchSize limit),
+  `dotnet-campus-canteen.UnitTests/Infrastructure/OutboxRelayPropertyTests.cs` (FsCheck: Attempts
+  monotonic, never republished after ProcessedAt, NextAttemptAt strictly increasing until cap),
+  `dotnet-campus-canteen.IntegrationTests/Features/Messaging/OutboxRabbitMqRelayTests.cs` (broker-gated
+  end-to-end publish→consume→SignalR, skips cleanly unless `RABBITMQ_TEST=1`).
+- Decisions: RabbitMQ.Client v7 async API; durable topic exchange + specific routing key; publisher
+  confirms (awaited ack → failed publish throws → relay retries); at-least-once with harmless duplicate
+  pushes; dead-letter after `MaxAttempts`; broker-optional no-op publisher; consumer re-maps the domain
+  event to the transport DTO at the delivery boundary. SQLite's EF provider cannot ORDER BY / compare
+  `DateTimeOffset`, so the relay filters `ProcessedAt == null` in SQL (capped read) and orders/gates
+  client-side.
+- Review: appended "Wave 4" session to `REVIEW.md` — 0 High, 0 Medium, 2 Low (both documented decisions).
+- Tests run: `dotnet build` 0/0; unit 363 passed + 24 pre-existing ML.NET native failures (ignored),
+  0 new failures; integration 261 passed / 0 failed / 0 skipped (gated broker test returns cleanly
+  without a broker). Live broker test not run here (Docker unavailable in this environment).
+
+### Wave 4 live-broker verification (orchestrator)
+- User confirmed Docker was up; ran the broker-gated e2e test (`OutboxRabbitMqRelayTests`)
+  against a live `rabbitmq:3-management` container (`docker compose up -d rabbitmq`,
+  `RABBITMQ_TEST=1`). It FAILED initially — the SignalR push never arrived.
+- Diagnosed two High-severity production bugs the unit tests could not catch:
+  1. `MessagingExtensions` picked the publisher implementation from a registration-time
+     config read; under layered config the no-op publisher was registered, so the relay
+     marked every outbox row processed while `publish_in = 0` on the broker (silent total
+     event loss). Fix: register `RabbitMqEventBusPublisher` unconditionally, make
+     `IOptions<RabbitMqOptions>` the single runtime source of truth, and gate the relay on
+     `RabbitMq:Enabled` too.
+  2. Publish-before-bind race: only the exchange was declared eagerly; the durable queue +
+     binding lived in the consumer, so the topic exchange dropped the event published during
+     the consumer's startup window. Fix: declare the queue + binding in the connection
+     provider's one-time topology setup.
+- Files modified: `Infrastructure/Messaging/MessagingExtensions.cs`,
+  `RabbitMqConnectionProvider.cs`, `OutboxRelayBackgroundService.cs` (+ ctor arg), and the
+  two relay unit/property test files (new ctor arg). `NoOpEventBusPublisher` left in place,
+  now unused (Wave 6 cleanup decision).
+- Review: appended "Wave 4 live-broker verification" session to `REVIEW.md` (2 High, both fixed).
+- Tests after fix: live e2e PASSES, stable across 3 runs (~1s each); integration 261/261
+  (broker test skips in normal mode); unit 363 passing + 24 known ML native failures; relay
+  unit/property tests 8/8.
+
+### Wave 5 — cutover + cleanup (orchestrator)
+- Retired the inline notifier path now that the outbox→RabbitMQ→consumer→SignalR path is
+  verified end-to-end. Deleted (dead code): `Features/Orders/Notifications/IOrderStatusNotifier.cs`,
+  `NoOpOrderStatusNotifier.cs`, `OrderStatusNotifierExtensions.cs`,
+  `Infrastructure/Notifications/SignalROrderStatusNotifier.cs`, and
+  `UnitTests/TestDoubles/FakeOrderStatusNotifier.cs`.
+- Rewired `AddOrderNotifications` to register only `AddSignalR()` (hub still mapped; consumer
+  pushes via IHubContext). Removed the no-op notifier registration from `AddFeatureHandlers`.
+  Updated the `OrderStatusChangedNotification` doc comment (dangling `IOrderStatusNotifier`
+  reference). Kept the DTO, hub, and groups.
+- Hosted services (relay + consumer) were already registered in `Program.cs` (Wave 4).
+- Review: appended "Wave 5 (cutover + cleanup)" session to `REVIEW.md` — 0 issues.
+- Tests: integration 261/261; unit 363 passing + 24 known ML native failures; live broker
+  e2e still green (consumer is now the sole delivery mechanism).
+
+### Wave 6 — Hardening + docs
+- Final wave: outbox retention sweep, observability, and the real-time-notifications docs.
+- Retention: added `OutboxRetentionBackgroundService : BackgroundService` modeled on the
+  relay/`AlmostReadyBackgroundService` (scoped per tick, `PeriodicTimer` on the injected
+  `TimeProvider`, per-tick try/catch). On an hourly timer it deletes processed rows
+  (`ProcessedAt != null`) older than `now - Outbox:RetentionHours`. Honours the SQLite
+  `DateTimeOffset` limitation like the relay: SQL filters only the translatable
+  `ProcessedAt != null` and `Take(RetentionBatchSize)`, then the `ProcessedAt < cutoff`
+  comparison runs CLIENT-SIDE; delete is batched. Work lives in internal `SweepAsync`
+  (covered by the existing `InternalsVisibleTo`) so it is unit-testable directly.
+- Options: added `RetentionEnabled` (default true), `RetentionSweepIntervalMinutes` (60),
+  `RetentionBatchSize` (500) to `OutboxOptions`; added the keys to `appsettings.json` and
+  disabled the sweep in `appsettings.Testing.json`. Registered the service in `Program.cs`
+  next to the relay/consumer (self-disables via options).
+- Observability: added `OutboxMetrics` — one `System.Diagnostics.Metrics.Meter`
+  (`CampusCanteen.Outbox`) with counters `published`, `dead_lettered`, `consumed`, `nacked`,
+  `pruned`. Added one per-tick Information summary log to the relay
+  (`published {Count} rows this tick`) and the sweep (`pruned {Count}`); failures already
+  logged at Warning/Error. No per-row info logs in the hot path.
+- Docs: added a "Real-time order notifications (outbox + RabbitMQ)" section to `HOWTORUN.md`
+  (architecture diagram, run steps, `RabbitMq`/`Outbox` config-key table, management UI,
+  at-least-once/duplicates, dead-lettering, retention, off-by-default, observability, and the
+  broker-gated e2e command) and a shorter summary + cross-link in `README.md`.
+- Tests: new `OutboxRetentionBackgroundServiceTests` (7 facts over real SQLite: old-processed
+  deleted; recent/unprocessed/exactly-at-cutoff kept; mixed set; batching; empty) and
+  `OutboxRetentionPropertyTests` (1 FsCheck property: after a sweep every survivor is
+  unprocessed OR newer than cutoff, every deleted row was processed AND older). Added a second
+  broker-gated resilience test (`Given_ManyOutboxRows_When_Relayed_Then_AllAreReceived`, 25
+  rows drain) to `OutboxRabbitMqRelayTests`, gated on `RABBITMQ_TEST=1`.
+- Review: appended "Wave 6 (hardening + docs)" session to `REVIEW.md` — 0 issues.
+- Verification: `dotnet build` 0/0. Retention unit 7/7 + property 1/1. Both broker-gated e2e
+  tests PASS live against the running `rabbitmq:3-management` container (`RABBITMQ_TEST=1`,
+  ~2s). Integration 262/262 normal (broker-gated tests return cleanly without the env var).
+  Unit 371 passing + 24 pre-existing ML.NET `MklImports.dylib`/`FftUtils` native failures
+  (unchanged, environmental). No domain or handler code touched.

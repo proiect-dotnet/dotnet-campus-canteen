@@ -1,30 +1,32 @@
-using System.Collections.Concurrent;
 using System.Net.Http.Json;
+using System.Text.Json;
 using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Domain.Orders.Events;
 using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
 using dotnet_campus_canteen.Features.Students.CreateStudent;
 using dotnet_campus_canteen.Infrastructure;
-using dotnet_campus_canteen.Infrastructure.Authentication;
 using dotnet_campus_canteen.Tests.Infrastructure;
 using FluentAssertions;
-using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace dotnet_campus_canteen.Tests.Features.Notifications;
 
 /// <summary>
-/// End-to-end delivery (Task 5): a connected student receives one OrderStatusChanged
-/// event per kitchen-driven transition, and a different student receives none of them.
+/// Wave 2 write-path contract: each kitchen-driven transition no longer pushes over SignalR
+/// inline. Instead it durably enqueues one OrderStatusChanged outbox row (in the same
+/// transaction as the state change), carrying the owning student's id. Actual SignalR
+/// delivery of those rows is the job of the Wave 4 background dispatcher; this test pins the
+/// write path those later waves read from. Previously this asserted inline SignalR receipt;
+/// that behavior was retired when the handlers stopped calling the notifier.
 /// </summary>
 public sealed class OrderStatusNotificationDeliveryTests
 {
-    // The received notification shape (SignalR deserializes the server record into this).
-    private sealed record ReceivedNotification(Guid OrderId, Guid StudentId, OrderStatus Status);
+    private static readonly JsonSerializerOptions PayloadOptions = new(JsonSerializerDefaults.Web);
 
     [Fact]
-    public async Task Given_ConnectedStudent_When_KitchenAdvancesOrder_Then_ReceivesOneEventPerTransition()
+    public async Task Given_PlacedOrder_When_KitchenAdvancesOrder_Then_OneOutboxRowPerTransition()
     {
         // Arrange: a host where pickup is allowed (after the 10:00 cutoff).
         await using var factory = new CanteenWebApplicationFactory(timeOfDay: TimeSpan.FromHours(11));
@@ -34,34 +36,20 @@ public sealed class OrderStatusNotificationDeliveryTests
         var orderId = await CreatePlacedOrderAsync(client);
         var studentId = await GetStudentIdForOrderAsync(factory, orderId);
 
-        var received = new ConcurrentQueue<ReceivedNotification>();
-        var signal = new SemaphoreSlim(0);
-
-        await using var connection = factory.CreateHubConnection(KeycloakRealmRoles.Student, subject: studentId.ToString());
-        connection.On<ReceivedNotification>("OrderStatusChanged", n =>
-        {
-            received.Enqueue(n);
-            signal.Release();
-        });
-        await connection.StartAsync();
-
         // Act: confirm -> ready -> picked-up.
         (await client.PostAsync($"/api/v1/kitchen/orders/{orderId}/confirm", null)).EnsureSuccessStatusCode();
-        await WaitForAsync(signal);
         (await client.PostAsync($"/api/v1/kitchen/orders/{orderId}/ready", null)).EnsureSuccessStatusCode();
-        await WaitForAsync(signal);
         (await client.PostAsync($"/api/v1/kitchen/orders/{orderId}/picked-up", null)).EnsureSuccessStatusCode();
-        await WaitForAsync(signal);
 
-        // Assert
-        var events = received.ToArray();
+        // Assert: one unprocessed outbox row per transition, each addressed to the owner.
+        var events = await LoadOutboxEventsForOrderAsync(factory, orderId);
         events.Should().HaveCount(3);
         events.Select(e => e.Status).Should().ContainInOrder(OrderStatus.Cooking, OrderStatus.Ready, OrderStatus.PickedUp);
         events.Should().OnlyContain(e => e.OrderId == orderId && e.StudentId == studentId);
     }
 
     [Fact]
-    public async Task Given_DifferentStudentConnected_When_OrderAdvances_Then_ReceivesNothing()
+    public async Task Given_OrderAdvances_Then_OutboxRowsCarryOnlyTheOwningStudent()
     {
         // Arrange
         await using var factory = new CanteenWebApplicationFactory(timeOfDay: TimeSpan.FromHours(11));
@@ -73,26 +61,28 @@ public sealed class OrderStatusNotificationDeliveryTests
         var otherStudentId = Guid.NewGuid();
         otherStudentId.Should().NotBe(ownerId);
 
-        var received = new ConcurrentQueue<ReceivedNotification>();
-        await using var connection = factory.CreateHubConnection(KeycloakRealmRoles.Student, subject: otherStudentId.ToString());
-        connection.On<ReceivedNotification>("OrderStatusChanged", received.Enqueue);
-        await connection.StartAsync();
-
         // Act: advance the owner's order.
         (await client.PostAsync($"/api/v1/kitchen/orders/{orderId}/confirm", null)).EnsureSuccessStatusCode();
         (await client.PostAsync($"/api/v1/kitchen/orders/{orderId}/ready", null)).EnsureSuccessStatusCode();
 
-        // Give any (incorrect) delivery a chance to arrive before asserting none did.
-        await Task.Delay(500);
-
-        // Assert
-        received.Should().BeEmpty();
+        // Assert: every row is addressed to the owner, none to any other student.
+        var events = await LoadOutboxEventsForOrderAsync(factory, orderId);
+        events.Should().NotBeEmpty();
+        events.Should().OnlyContain(e => e.StudentId == ownerId);
+        events.Should().NotContain(e => e.StudentId == otherStudentId);
     }
 
-    private static async Task WaitForAsync(SemaphoreSlim signal)
+    private static async Task<IReadOnlyList<OrderStatusChanged>> LoadOutboxEventsForOrderAsync(
+        CanteenWebApplicationFactory factory, Guid orderId)
     {
-        var entered = await signal.WaitAsync(TimeSpan.FromSeconds(5));
-        entered.Should().BeTrue("a notification should have been delivered within the timeout");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CampusCanteenDbContext>();
+        var rows = await db.OutboxMessages.AsNoTracking().ToListAsync();
+        return rows
+            .Where(m => m.Type == "OrderStatusChanged" && m.ProcessedAt == null)
+            .Select(m => JsonSerializer.Deserialize<OrderStatusChanged>(m.Payload, PayloadOptions)!)
+            .Where(e => e.OrderId == orderId)
+            .ToList();
     }
 
     private static async Task EnsureSchemaAsync(CanteenWebApplicationFactory factory)

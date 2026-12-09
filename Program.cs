@@ -7,6 +7,7 @@ using dotnet_campus_canteen.Infrastructure.Authentication;
 using dotnet_campus_canteen.Infrastructure.Forecasting;
 using dotnet_campus_canteen.Infrastructure.MenuSuggestions;
 using dotnet_campus_canteen.Infrastructure.Notifications;
+using dotnet_campus_canteen.Infrastructure.Messaging;
 using dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
 using dotnet_campus_canteen.Infrastructure.ReadyTimes;
 using Microsoft.OpenApi;
@@ -89,7 +90,15 @@ builder.Services.Configure<ReadyTimeOptions>(builder.Configuration.GetSection(Re
 builder.Services.AddReadyTimeEstimation();
 builder.Services.AddDailyMenuSuggestions();
 builder.Services.AddOrderNotifications(builder.Configuration);
+builder.Services.AddMessaging(builder.Configuration);
 builder.Services.AddHostedService<AlmostReadyBackgroundService>();
+// Outbox relay + order-event consumer. Both self-disable via Outbox/RabbitMq options
+// (they no-op in Testing), so registering them unconditionally is safe.
+builder.Services.AddHostedService<OutboxRelayBackgroundService>();
+builder.Services.AddHostedService<OrderEventConsumerBackgroundService>();
+// Prunes processed outbox rows older than Outbox:RetentionHours. Self-disables via
+// Outbox:RetentionEnabled (off in Testing), so unconditional registration is safe.
+builder.Services.AddHostedService<OutboxRetentionBackgroundService>();
 
 var app = builder.Build();
 

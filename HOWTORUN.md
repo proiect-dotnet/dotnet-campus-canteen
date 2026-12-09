@@ -162,3 +162,112 @@ Seed users (dev-only, non-temporary passwords): `student1` / `student1` (role
 `student`), `kitchen1` / `kitchen1` (role `kitchen-staff`).
 
 Postman Collection > `CampusCanteenAPI.postman_collection.json`
+
+## Real-time order notifications (outbox + RabbitMQ)
+
+Order status changes (confirmed, almost ready, ready, picked up, no-show, cancelled) are
+delivered to the owning student in real time over SignalR. Delivery is **durable**: the
+event is persisted in the same database transaction as the status change, so it is never
+lost if the process crashes or SignalR is briefly unavailable.
+
+### Architecture
+
+```
+status transition  ──(same transaction)──►  OutboxMessage row
+                                                   │
+                        OutboxRelayBackgroundService (polls due rows)
+                                                   │ publish (confirmed)
+                                   RabbitMQ topic exchange "order.events"
+                                                   │ routing key OrderStatusChanged
+                                      durable queue "order.events.signalr"
+                                                   │
+                      OrderEventConsumerBackgroundService (consumes, manual ack)
+                                                   │ IHubContext push
+                                     SignalR hub  /hubs/orders  (student group)
+                                                   │
+                                               student client
+```
+
+- **Outbox write path:** a transition raises a domain event; `CampusCanteenDbContext`
+  drains it into an `OutboxMessages` row inside the same `SaveChanges`/transaction. The DB
+  is the durable queue.
+- **Relay** (`OutboxRelayBackgroundService`): polls unprocessed rows, publishes each to
+  RabbitMQ with publisher confirms, marks the row processed only once confirmed. Failures
+  retry with capped exponential backoff; after `Outbox:MaxAttempts` a row is **dead-lettered**
+  (marked processed with `LastError` kept, logged at Error) so it is not retried forever.
+- **Consumer** (`OrderEventConsumerBackgroundService`): binds a durable queue, consumes with
+  manual ack, maps the domain event to the transport DTO, and pushes to the student's SignalR
+  group. An unprocessable delivery is nacked without requeue (no poison-message loop).
+- **At-least-once + harmless duplicates:** a crash after a confirmed publish but before the
+  row is marked processed, or a broker redelivery, can re-send the event. This is safe — each
+  payload carries the full current status, so a duplicate push is idempotent on the client.
+  No dedup table.
+- **Retention** (`OutboxRetentionBackgroundService`): on a timer, deletes processed rows
+  (published or dead-lettered) older than `Outbox:RetentionHours`, keeping the table bounded.
+  Unprocessed and recent rows are never touched.
+
+### Off by default
+
+The whole pipeline is **off by default** (`RabbitMq:Enabled=false`) and fully disabled in
+the test environment (`appsettings.Testing.json` sets `RabbitMq:Enabled=false` and
+`Outbox:RelayEnabled/ConsumerEnabled/RetentionEnabled=false`), so the app and the test suite
+run with no broker. With the broker off, transitions still persist their outbox rows durably;
+they simply wait until the relay is enabled.
+
+### Run it locally
+
+1. Start the broker (dev-only `rabbitmq:3-management` service in `docker-compose.yaml`):
+   ```bash
+   docker compose up -d rabbitmq
+   ```
+   Management UI: `http://localhost:15672` (user `guest`, password `guest`). AMQP is on
+   `5672`. Watch the `order.events` exchange and the `order.events.signalr` queue there.
+
+2. Enable the pipeline. Either flip the config keys in `appsettings.json` /
+   `appsettings.Development.json`, or pass them as environment variables:
+   ```bash
+   RabbitMq__Enabled=true dotnet run
+   ```
+
+   Relevant keys (see `appsettings.json`):
+
+   | Key | Default | Meaning |
+   |---|---|---|
+   | `RabbitMq:Enabled` | `false` | Master switch for the broker hop. |
+   | `RabbitMq:HostName` / `Port` | `localhost` / `5672` | Broker address. |
+   | `RabbitMq:UserName` / `Password` | `guest` / `guest` | Dev credentials. |
+   | `RabbitMq:Exchange` / `Queue` | `order.events` / `order.events.signalr` | Topology. |
+   | `Outbox:RelayEnabled` | `true` | Relay polls and publishes (also gated on `RabbitMq:Enabled`). |
+   | `Outbox:ConsumerEnabled` | `true` | Consumer reads the queue and pushes over SignalR. |
+   | `Outbox:PollIntervalSeconds` | `5` | How often the relay polls. |
+   | `Outbox:BatchSize` | `50` | Rows processed per relay tick. |
+   | `Outbox:MaxAttempts` | `8` | Publish attempts before dead-lettering. |
+   | `Outbox:BaseBackoffSeconds` / `MaxBackoffSeconds` | `2` / `300` | Capped exponential backoff. |
+   | `Outbox:RetentionHours` | `72` | Age after which processed rows are pruned. |
+   | `Outbox:RetentionEnabled` | `true` | Master switch for the retention sweep. |
+   | `Outbox:RetentionSweepIntervalMinutes` | `60` | How often the sweep runs. |
+   | `Outbox:RetentionBatchSize` | `500` | Rows deleted per sweep pass (batched). |
+
+3. A student client connects to the SignalR hub at `/hubs/orders` (e.g.
+   `http://localhost:5119/hubs/orders`) with a `student` token; status changes for that
+   student arrive on the `OrderStatusChanged` method.
+
+### Observability
+
+The pipeline emits structured logs (one summary line per relay tick:
+`Outbox relay published {Count} rows this tick`; the retention sweep logs
+`Outbox retention sweep pruned {Count} processed rows`; failures/dead-letters/nacks log at
+Warning/Error) and a small set of `System.Diagnostics.Metrics` counters on the meter
+`CampusCanteen.Outbox` (`published`, `dead_lettered`, `consumed`, `nacked`, `pruned`) that
+any metrics exporter can subscribe to.
+
+### Run the broker-gated end-to-end test
+
+The outbox→RabbitMQ→SignalR round-trip is covered by a broker-gated integration test. It is
+skipped unless `RABBITMQ_TEST=1` is set, so the normal suite never needs a broker:
+
+```bash
+docker compose up -d rabbitmq
+RABBITMQ_TEST=1 dotnet test dotnet-campus-canteen.IntegrationTests \
+  --filter FullyQualifiedName~OutboxRabbitMqRelayTests
+```

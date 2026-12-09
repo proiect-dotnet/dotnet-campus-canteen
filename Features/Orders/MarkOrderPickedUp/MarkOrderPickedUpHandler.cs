@@ -2,7 +2,6 @@ using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
-using dotnet_campus_canteen.Features.Orders.Notifications;
 
 namespace dotnet_campus_canteen.Features.Orders.MarkOrderPickedUp;
 
@@ -11,18 +10,18 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
   private readonly IOrderRepository _repo;
   private readonly ILogger<MarkOrderPickedUpHandler> _logger;
   private readonly TimeProvider _timeProvider;
-  private readonly IOrderStatusNotifier _notifier;
+  private readonly IUnitOfWork? _unitOfWork;
 
   public MarkOrderPickedUpHandler(
     IOrderRepository repo,
     ILogger<MarkOrderPickedUpHandler> logger,
     TimeProvider timeProvider,
-    IOrderStatusNotifier notifier)
+    IUnitOfWork? unitOfWork = null)
   {
     _repo = repo;
     _logger = logger;
     _timeProvider = timeProvider;
-    _notifier = notifier;
+    _unitOfWork = unitOfWork;
   }
 
   public async Task<Result<MarkOrderPickedUpResponse>> HandleAsync(MarkOrderPickedUpCommand command)
@@ -55,15 +54,27 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
       return Result.Failure<MarkOrderPickedUpResponse>(transitionResult.Error!);
     }
 
-    var updateResult = await _repo.UpdateAsync(order);
-    if (updateResult.IsFailure)
+    async Task<Result<MarkOrderPickedUpResponse>> PersistAsync()
     {
-      _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", command.Id, updateResult.Error!.Message);
-      return Result.Failure<MarkOrderPickedUpResponse>(updateResult.Error!);
+      var updateResult = await _repo.UpdateAsync(order);
+      if (updateResult.IsFailure)
+      {
+        _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", command.Id, updateResult.Error!.Message);
+        return Result.Failure<MarkOrderPickedUpResponse>(updateResult.Error!);
+      }
+
+      return Result.Success(new MarkOrderPickedUpResponse(order.Id, order.Status));
+    }
+
+    var persistenceResult = _unitOfWork is null
+        ? await PersistAsync()
+        : await _unitOfWork.ExecuteAsync(PersistAsync);
+    if (persistenceResult.IsFailure)
+    {
+      return persistenceResult;
     }
 
     _logger.LogInformation("Successfully marked Order with ID {Id} as PickedUp", command.Id);
-    await _notifier.NotifyStatusChangedSafelyAsync(order, _timeProvider, _logger);
-    return Result.Success(new MarkOrderPickedUpResponse(order.Id, order.Status));
+    return persistenceResult;
   }
 }
