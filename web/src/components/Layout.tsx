@@ -15,6 +15,7 @@ const NAV: Record<Role, NavItem[][]> = {
     [
       { to: "/student", label: "Meniu", end: true },
       { to: "/student/comenzi", label: "Comenzile mele" },
+      { to: "/student/profil", label: "Profil" },
     ],
   ],
   [ROLE.kitchen]: [KITCHEN_NAV],

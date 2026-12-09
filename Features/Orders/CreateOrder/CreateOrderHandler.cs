@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.Allergens;
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
@@ -151,10 +152,9 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
           return Result.Failure<CreateOrderResponse>(lineResult.Error!);
         }
 
-        if (student.Allergies.Count > 0 && !command.AcknowledgeAllergens)
+        if ((student.Allergies.Count > 0 || student.CustomAllergies.Count > 0) && !command.AcknowledgeAllergens)
         {
-          var itemAllergens = menuItem.GetAllergens(line.RemovedIngredients);
-          var conflicts = itemAllergens.Where(student.Allergies.Contains).ToList();
+          var conflicts = AllergenMatcher.FindConflicts(student, menuItem, line.RemovedIngredients);
           if (conflicts.Count > 0)
           {
             var conflictError = new Error(

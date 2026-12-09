@@ -21,7 +21,8 @@ public class CreateMyProfileEndpoint
       user.GetFirstName() ?? request.FirstName ?? string.Empty,
       user.GetLastName() ?? request.LastName ?? string.Empty,
       request.PhoneNumber,
-      request.Allergies));
+      request.Allergies,
+      request.CustomAllergies));
     if (result.IsFailure)
     {
       return result.Error!.ToHttpResult<Created<CreateMyProfileResponse>>();

@@ -19,7 +19,7 @@ public class CreateStudentHandler : ICommandHandler<CreateStudentCommand, Create
   {
     _logger.LogInformation("Creating new Student with Name: {FirstName} {LastName}", command.FirstName, command.LastName);
     var newId = Guid.NewGuid();
-    var result = Student.Create(newId, command.FirstName, command.LastName, command.PhoneNumber, command.Allergies);
+    var result = Student.Create(newId, command.FirstName, command.LastName, command.PhoneNumber, command.Allergies, command.CustomAllergies);
     if (result.IsFailure)
     {
       _logger.LogWarning("Failed to create Student with Name {FirstName} {LastName} due to validation error: {Message}", command.FirstName, command.LastName, result.Error!.Message);

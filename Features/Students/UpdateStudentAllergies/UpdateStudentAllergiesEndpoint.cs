@@ -16,7 +16,7 @@ public class UpdateStudentAllergiesEndpoint
       UpdateStudentAllergiesRequest request,
       [FromServices] ICommandHandler<UpdateStudentAllergiesCommand, UpdateStudentAllergiesResponse> handler)
   {
-    var result = await handler.HandleAsync(new UpdateStudentAllergiesCommand(id, request.Allergies));
+    var result = await handler.HandleAsync(new UpdateStudentAllergiesCommand(id, request.Allergies, request.CustomAllergies));
     if (result.IsFailure)
     {
       return result.Error!.ToHttpResult<Ok<UpdateStudentAllergiesResponse>>();

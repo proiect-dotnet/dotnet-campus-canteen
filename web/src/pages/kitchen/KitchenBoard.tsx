@@ -4,6 +4,7 @@ import { errorMessage } from "../../api/errors";
 import { STATUS } from "../../api/labels";
 import { OrderStatus, type Order } from "../../api/types";
 import { ErrorState, ListSkeleton, Notice } from "../../components/States";
+import { RecentFeedbackPanel } from "../../components/RecentFeedbackPanel";
 import { formatTime, friendlyDay, isCompleteDate, localDateOf, today } from "../../lib/dates";
 import { useAsync } from "../../lib/useAsync";
 import { OfferClaimsPanel } from "./OfferClaimsPanel";
@@ -224,6 +225,8 @@ export function KitchenBoard() {
           </div>
         </>
       )}
+
+      <RecentFeedbackPanel limit={5} />
     </section>
   );
 }

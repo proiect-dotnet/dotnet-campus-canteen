@@ -42,7 +42,15 @@ public class UpdateMenuItemHandler : ICommandHandler<UpdateMenuItemCommand, Upda
       ingredients = MenuItem.ExpandIngredientCounts(command.IngredientCounts);
     }
 
-    var updateResult = item.UpdateDetails(command.Name, price, command.Description, command.ImgUrl, ingredients, command.ExplicitAllergens);
+    var updateResult = item.UpdateDetails(
+      command.Name,
+      price,
+      command.Description,
+      command.ImgUrl,
+      ingredients,
+      command.ExplicitAllergens,
+      command.CustomAllergens,
+      command.DietaryTags);
     if (updateResult.IsFailure)
     {
       _logger.LogWarning("Failed to update MenuItem with ID {Id} due to validation error: {Message}", command.Id, updateResult.Error!.Message);
@@ -66,7 +74,10 @@ public class UpdateMenuItemHandler : ICommandHandler<UpdateMenuItemCommand, Upda
         item.ImgUrl,
         item.Description,
         item.Ingredients,
-        item.IngredientCounts);
+        item.IngredientCounts,
+        item.ExplicitAllergens,
+        item.CustomAllergens,
+        item.DietaryTags);
 
     return Result.Success(response);
   }

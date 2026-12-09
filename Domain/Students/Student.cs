@@ -22,11 +22,21 @@ public class Student
 
   public IReadOnlyCollection<Allergen> Allergies => _allergies.AsReadOnly();
 
+  private readonly List<string> _customAllergies = [];
+
+  public IReadOnlyCollection<string> CustomAllergies => _customAllergies.AsReadOnly();
+
   private Student()
   {
   }
 
-  private Student(Guid id, string firstName, string lastName, string phoneNumber, IEnumerable<Allergen>? allergies = null)
+  private Student(
+    Guid id,
+    string firstName,
+    string lastName,
+    string phoneNumber,
+    IEnumerable<Allergen>? allergies = null,
+    IEnumerable<string>? customAllergies = null)
   {
     Id = id;
     FirstName = firstName;
@@ -36,6 +46,10 @@ public class Student
     {
       _allergies.AddRange(allergies.Distinct());
     }
+    if (customAllergies is not null)
+    {
+      _customAllergies.AddRange(customAllergies);
+    }
   }
 
   public static Result<Student> Create(
@@ -43,7 +57,8 @@ public class Student
     string firstName,
     string lastName,
     string phoneNumber,
-    IReadOnlyCollection<Allergen>? allergies = null)
+    IReadOnlyCollection<Allergen>? allergies = null,
+    IReadOnlyCollection<string>? customAllergies = null)
   {
     var fnValidation = ValidateFirstName(firstName);
     if (fnValidation.IsFailure)
@@ -72,7 +87,13 @@ public class Student
       }
     }
 
-    return Result.Success(new Student(id, firstName, lastName, phoneNumber, allergies));
+    var customValidation = CustomAllergenRules.NormalizeAndValidate(customAllergies);
+    if (customValidation.IsFailure)
+    {
+      return Result.Failure<Student>(customValidation.Error!);
+    }
+
+    return Result.Success(new Student(id, firstName, lastName, phoneNumber, allergies, customValidation.Value));
   }
 
   public Result SetFirstName(string firstName)
@@ -142,6 +163,19 @@ public class Student
   public bool RemoveAllergy(Allergen allergy)
   {
     return _allergies.Remove(allergy);
+  }
+
+  public Result SetCustomAllergies(IEnumerable<string>? customAllergies)
+  {
+    var validation = CustomAllergenRules.NormalizeAndValidate(customAllergies);
+    if (validation.IsFailure)
+    {
+      return validation;
+    }
+
+    _customAllergies.Clear();
+    _customAllergies.AddRange(validation.Value);
+    return Result.Success();
   }
 
   public static Result ValidateAllergies(IEnumerable<Allergen>? allergies)

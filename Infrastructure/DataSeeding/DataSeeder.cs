@@ -53,22 +53,22 @@ public class DataSeeder : IDataSeeder
     private static readonly int[] DefaultDinnerHours = [17, 18];
     private static readonly int[] DefaultSlotMinutes = [0, 15, 30, 45];
 
-    private static readonly (string Name, string Description, decimal Price, Ingredient[] Ingredients, string Slug)[] CatalogTemplates =
+    private static readonly (string Name, string Description, decimal Price, Ingredient[] Ingredients, string Slug, string[] DietaryTags)[] CatalogTemplates =
     [
-        ("Classic Cheeseburger", "Juicy beef patty with melted cheese, lettuce, tomato, and ketchup on a soft bun.", 7.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Ketchup], "cheeseburger"),
-        ("Double Beef Burger", "Two hearty beef patties, double cheese, and mayo on a toasted bun.", 10.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Mayo], "double-beef-burger"),
-        ("Crispy Chicken Burger", "Tender chicken breast with crisp lettuce and creamy mayo on a bun.", 8.25m, [Ingredient.Bun, Ingredient.Chicken, Ingredient.Lettuce, Ingredient.Mayo], "chicken-burger"),
-        ("Campus Club Sandwich", "Layered sandwich with chicken, lettuce, tomato, cheese, and mayo on sliced bread.", 6.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Mayo], "club-sandwich"),
-        ("Bacon & Egg Sandwich", "Hearty fried egg with cheese and ketchup on toasted bread.", 5.25m, [Ingredient.Bread, Ingredient.Egg, Ingredient.Cheese, Ingredient.Ketchup], "egg-sandwich"),
-        ("Grilled Chicken Rice Bowl", "Steamed white rice topped with seasoned chicken breast, egg, and fresh lettuce.", 9.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Lettuce], "chicken-rice-bowl"),
-        ("Canteen Fried Rice", "Wok-fried rice tossed with egg, potato cubes, and ketchup.", 7.00m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Potato, Ingredient.Ketchup], "fried-rice"),
-        ("Loaded French Fries", "Crispy golden potato fries topped with melted cheese, ketchup, and mayo.", 4.50m, [Ingredient.Potato, Ingredient.Cheese, Ingredient.Ketchup, Ingredient.Mayo], "loaded-fries"),
-        ("Classic French Fries", "Golden crispy salted potato fries served with ketchup.", 3.50m, [Ingredient.Potato, Ingredient.Ketchup], "classic-fries"),
-        ("Garden Fresh Salad", "Crisp lettuce, diced tomatoes, shredded cheese, and mayo dressing.", 5.50m, [Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Cheese, Ingredient.Mayo], "garden-salad"),
-        ("Chicken & Tomato Wrap", "Grilled chicken, ripe tomato slices, lettuce, and mayo wrapped in flatbread.", 7.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Tomato, Ingredient.Lettuce, Ingredient.Mayo], "chicken-wrap"),
-        ("Cheesy Potato Wedges", "Seasoned baked potato wedges drizzled with warm melted cheese.", 4.75m, [Ingredient.Potato, Ingredient.Cheese], "potato-wedges"),
-        ("Protein Power Bowl", "Double portion of chicken and eggs over seasoned rice with lettuce.", 11.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Egg, Ingredient.Lettuce], "protein-bowl"),
-        ("Egg & Rice Breakfast", "Steamed rice served with two sunny-side eggs and ketchup.", 5.75m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Egg, Ingredient.Ketchup], "egg-rice")
+        ("Classic Cheeseburger", "Juicy beef patty with melted cheese, lettuce, tomato, and ketchup on a soft bun.", 7.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Ketchup], "cheeseburger", []),
+        ("Double Beef Burger", "Two hearty beef patties, double cheese, and mayo on a toasted bun.", 10.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Mayo], "double-beef-burger", []),
+        ("Crispy Chicken Burger", "Tender chicken breast with crisp lettuce and creamy mayo on a bun.", 8.25m, [Ingredient.Bun, Ingredient.Chicken, Ingredient.Lettuce, Ingredient.Mayo], "chicken-burger", [DietaryTags.DairyFree]),
+        ("Campus Club Sandwich", "Layered sandwich with chicken, lettuce, tomato, cheese, and mayo on sliced bread.", 6.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Mayo], "club-sandwich", []),
+        ("Bacon & Egg Sandwich", "Hearty fried egg with cheese and ketchup on toasted bread.", 5.25m, [Ingredient.Bread, Ingredient.Egg, Ingredient.Cheese, Ingredient.Ketchup], "egg-sandwich", []),
+        ("Grilled Chicken Rice Bowl", "Steamed white rice topped with seasoned chicken breast, egg, and fresh lettuce.", 9.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Lettuce], "chicken-rice-bowl", [DietaryTags.DairyFree]),
+        ("Canteen Fried Rice", "Wok-fried rice tossed with egg, potato cubes, and ketchup.", 7.00m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Potato, Ingredient.Ketchup], "fried-rice", [DietaryTags.Vegetarian, DietaryTags.DairyFree]),
+        ("Loaded French Fries", "Crispy golden potato fries topped with melted cheese, ketchup, and mayo.", 4.50m, [Ingredient.Potato, Ingredient.Cheese, Ingredient.Ketchup, Ingredient.Mayo], "loaded-fries", [DietaryTags.Vegetarian]),
+        ("Classic French Fries", "Golden crispy salted potato fries served with ketchup.", 3.50m, [Ingredient.Potato, Ingredient.Ketchup], "classic-fries", [DietaryTags.Post, DietaryTags.Vegan, DietaryTags.Vegetarian, DietaryTags.DairyFree]),
+        ("Garden Fresh Salad", "Crisp lettuce, diced tomatoes, shredded cheese, and mayo dressing.", 5.50m, [Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Cheese, Ingredient.Mayo], "garden-salad", [DietaryTags.Vegetarian]),
+        ("Chicken & Tomato Wrap", "Grilled chicken, ripe tomato slices, lettuce, and mayo wrapped in flatbread.", 7.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Tomato, Ingredient.Lettuce, Ingredient.Mayo], "chicken-wrap", [DietaryTags.DairyFree]),
+        ("Cheesy Potato Wedges", "Seasoned baked potato wedges drizzled with warm melted cheese.", 4.75m, [Ingredient.Potato, Ingredient.Cheese], "potato-wedges", [DietaryTags.Vegetarian]),
+        ("Protein Power Bowl", "Double portion of chicken and eggs over seasoned rice with lettuce.", 11.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Egg, Ingredient.Lettuce], "protein-bowl", [DietaryTags.DairyFree]),
+        ("Egg & Rice Breakfast", "Steamed rice served with two sunny-side eggs and ketchup.", 5.75m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Egg, Ingredient.Ketchup], "egg-rice", [DietaryTags.Vegetarian, DietaryTags.DairyFree])
     ];
 
     private static readonly string[] FirstNames =
@@ -126,7 +126,8 @@ public class DataSeeder : IDataSeeder
                 name: name,
                 imgUrl: imgUrl,
                 description: template.Description,
-                ingredients: template.Ingredients
+                ingredients: template.Ingredients,
+                dietaryTags: template.DietaryTags
             );
 
             if (itemResult.IsSuccess)

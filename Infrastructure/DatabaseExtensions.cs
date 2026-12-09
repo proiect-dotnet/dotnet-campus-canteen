@@ -26,6 +26,7 @@ public static class DatabaseExtensions
     services.AddScoped<IDailyMenuRepository, SqliteDailyMenuRepository>();
     services.AddScoped<IStudentRepository, SqliteStudentRepository>();
     services.AddScoped<IOrderRepository, SqliteOrderRepository>();
+    services.AddScoped<IOrderFeedbackRepository, SqliteOrderFeedbackRepository>();
     services.AddScoped<IStockRepository, SqliteStockRepository>();
     services.AddScoped<IUnitOfWork, SqliteUnitOfWork>();
     services.AddScoped<IDataSeeder, DataSeeder>();

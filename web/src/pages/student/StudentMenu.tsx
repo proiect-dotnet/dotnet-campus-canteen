@@ -10,7 +10,7 @@ import {
   isStudentSuspendedError,
 } from "../../api/errors";
 import { ACTIVE_STATUSES, STATUS, allergenLabel, money } from "../../api/labels";
-import type { MenuItem, PickupRecommendation, PickupWindowCapacity, PickupWindowLoad } from "../../api/types";
+import { DIETARY_FILTER_TAGS, type MenuItem, type PickupRecommendation, type PickupWindowCapacity, type PickupWindowLoad } from "../../api/types";
 import { Empty, ErrorState, Loading, Notice } from "../../components/States";
 import {
   friendlyDay,
@@ -55,10 +55,13 @@ export function StudentMenu() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [slotNotice, setSlotNotice] = useState<string | null>(null);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   // Devine true după ce backend-ul a refuzat comanda din cauza alergenilor; următorul click o trimite
   // cu acknowledgeAllergens = true (backend-ul decide, interfața doar cere confirmarea).
   const [needsAck, setNeedsAck] = useState(false);
   const myAllergies = new Set(student.allergies ?? []);
+  const myAllergyNames = new Set((student.allergies ?? []).map((a) => allergenLabel(a).toLowerCase()));
+  const myCustomAllergies = new Set((student.customAllergies ?? []).map((a) => a.toLowerCase()));
 
   // Meniul zilei dă doar ID-uri; numele și prețurile vin din catalog.
   const menu = useAsync(async () => {
@@ -134,6 +137,17 @@ export function StudentMenu() {
   }, [slot, slotOptions]);
 
   const items = menu.state.kind === "ready" ? menu.state.data : [];
+  const filteredItems = useMemo(() => {
+    if (selectedTags.length === 0) return items;
+    return items.filter((item) => {
+      const tags = new Set((item.dietaryTags ?? []).map((t) => t.toLowerCase()));
+      return selectedTags.every((t) => tags.has(t.toLowerCase()));
+    });
+  }, [items, selectedTags]);
+
+  function toggleDietaryTag(tag: string) {
+    setSelectedTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+  }
   const chosen = items.filter((i) => (lines[i.id]?.quantity ?? 0) > 0);
   const total = chosen.reduce((sum, i) => sum + i.price * lines[i.id].quantity, 0);
   const portions = chosen.reduce((sum, i) => sum + lines[i.id].quantity, 0);
@@ -258,48 +272,117 @@ export function StudentMenu() {
 
       {items.length > 0 && (
         <>
-          <ul className="dish-list">
-            {items.map((item) => {
-              const qty = lines[item.id]?.quantity ?? 0;
+          <div className="dietary-filter" role="group" aria-label="Filtrare după etichete dietetice">
+            <button
+              type="button"
+              className={`filter-pill ${selectedTags.length === 0 ? "is-active" : ""}`}
+              onClick={() => setSelectedTags([])}
+              aria-pressed={selectedTags.length === 0}
+            >
+              Toate
+            </button>
+            {DIETARY_FILTER_TAGS.map((tag) => {
+              const activeTag = selectedTags.includes(tag);
               return (
-                <li key={item.id} className={`dish ${qty > 0 ? "dish--chosen" : ""}`}>
-                  <div className="dish__main">
-                    <h2 className="dish__name">{item.name}</h2>
-                    {item.description && <p className="dish__desc">{item.description}</p>}
-                    {item.allergens && item.allergens.length > 0 && (
-                      <p className="dish__allergens">
-                        Conține:{" "}
-                        {item.allergens.map((a, idx) => (
-                          <span key={a}>
-                            {idx > 0 && ", "}
-                            {myAllergies.has(a) ? (
-                              <strong className="dish__allergen--mine">
-                                {allergenLabel(a).toLowerCase()} (alergia ta)
-                              </strong>
-                            ) : (
-                              allergenLabel(a).toLowerCase()
-                            )}
-                          </span>
-                        ))}
-                      </p>
-                    )}
-                  </div>
-                  <div className="dish__side">
-                    <span className="price">{money(item.price, item.currency)}</span>
-                    <div className="stepper" role="group" aria-label={`Porții ${item.name}`}>
-                      <button type="button" onClick={() => setQuantity(item.id, qty - 1)} disabled={qty === 0} aria-label={`Scade o porție de ${item.name}`}>
-                        −
-                      </button>
-                      <output aria-live="polite">{qty}</output>
-                      <button type="button" onClick={() => setQuantity(item.id, qty + 1)} disabled={qty >= MAX_PORTIONS} aria-label={`Adaugă o porție de ${item.name}`}>
-                        +
-                      </button>
-                    </div>
-                  </div>
-                </li>
+                <button
+                  key={tag}
+                  type="button"
+                  className={`filter-pill ${activeTag ? "is-active" : ""}`}
+                  onClick={() => toggleDietaryTag(tag)}
+                  aria-pressed={activeTag}
+                >
+                  {tag}
+                </button>
               );
             })}
-          </ul>
+          </div>
+
+          {filteredItems.length === 0 ? (
+            <Empty title="Niciun preparat nu corespunde filtrelor selectate.">
+              <button type="button" className="link" onClick={() => setSelectedTags([])}>
+                Resetează filtrele
+              </button>
+            </Empty>
+          ) : (
+            <ul className="dish-list">
+              {filteredItems.map((item) => {
+                const qty = lines[item.id]?.quantity ?? 0;
+                const standardAllergens = item.allergens ?? [];
+                const customAllergens = item.customAllergens ?? [];
+                const hasAllergens = standardAllergens.length > 0 || customAllergens.length > 0;
+                return (
+                  <li key={item.id} className={`dish ${qty > 0 ? "dish--chosen" : ""}`}>
+                    <div className="dish__main">
+                      <div className="dish__title-row">
+                        <h2 className="dish__name">{item.name}</h2>
+                        {item.ratingCount != null && item.ratingCount > 0 && item.averageRating != null && (
+                          <span className="badge badge--soon num" title="Rating mediu de la studenți">
+                            ★ {item.averageRating.toFixed(1)} ({item.ratingCount})
+                          </span>
+                        )}
+                      </div>
+                      {item.description && <p className="dish__desc">{item.description}</p>}
+                      {item.dietaryTags && item.dietaryTags.length > 0 && (
+                        <div className="dish__tags" aria-label="Etichete dietetice">
+                          {item.dietaryTags.map((tag) => (
+                            <span key={tag} className="badge badge--done">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {hasAllergens && (
+                        <p className="dish__allergens">
+                          Conține:{" "}
+                          {standardAllergens.map((a, idx) => {
+                            const label = allergenLabel(a).toLowerCase();
+                            const isMine = myAllergies.has(a) || myCustomAllergies.has(label);
+                            return (
+                              <span key={`std-${a}`}>
+                                {idx > 0 && ", "}
+                                {isMine ? (
+                                  <strong className="dish__allergen--mine">{label} (alergia ta)</strong>
+                                ) : (
+                                  label
+                                )}
+                              </span>
+                            );
+                          })}
+                          {customAllergens.map((custom, idx) => {
+                            const lower = custom.toLowerCase();
+                            const isMine = myCustomAllergies.has(lower) || myAllergyNames.has(lower);
+                            const needsComma = standardAllergens.length > 0 || idx > 0;
+                            return (
+                              <span key={`cst-${lower}`}>
+                                {needsComma && ", "}
+                                {isMine ? (
+                                  <strong className="dish__allergen--mine">{custom} (alergia ta)</strong>
+                                ) : (
+                                  custom
+                                )}
+                              </span>
+                            );
+                          })}
+                        </p>
+                      )}
+                    </div>
+                    <div className="dish__side">
+                      <span className="price">{money(item.price, item.currency)}</span>
+                      <div className="stepper" role="group" aria-label={`Porții ${item.name}`}>
+                        <button type="button" onClick={() => setQuantity(item.id, qty - 1)} disabled={qty === 0} aria-label={`Scade o porție de ${item.name}`}>
+                          −
+                        </button>
+                        <output aria-live="polite">{qty}</output>
+                        <button type="button" onClick={() => setQuantity(item.id, qty + 1)} disabled={qty >= MAX_PORTIONS} aria-label={`Adaugă o porție de ${item.name}`}>
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
           <fieldset className="slot-picker" aria-describedby="slot-picker-hint">
             <legend className="label">Când vii să ridici?</legend>

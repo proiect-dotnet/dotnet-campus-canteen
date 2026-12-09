@@ -63,6 +63,10 @@ export interface PenaltyStatus {
   restrictedUntil: string | null;
 }
 
+export const DIETARY_TAGS = ["Post", "Vegan", "Vegetarian", "Fără lactoză", "Fără gluten"] as const;
+export const DIETARY_FILTER_TAGS = ["Post", "Vegan", "Vegetarian", "Fără lactoză"] as const;
+export type DietaryTag = (typeof DIETARY_TAGS)[number];
+
 export interface MenuItem {
   id: Guid;
   price: number;
@@ -74,6 +78,10 @@ export interface MenuItem {
   ingredientCounts?: Record<IngredientName, number> | null;
   /** Calculați de backend din ingrediente + alergenii declarați explicit. */
   allergens?: Allergen[] | null;
+  customAllergens?: string[] | null;
+  dietaryTags?: string[] | null;
+  averageRating?: number | null;
+  ratingCount?: number;
 }
 
 export interface DailyMenu {
@@ -89,7 +97,14 @@ export interface Me {
   firstName: string | null;
   lastName: string | null;
   roles: string[];
-  student: { id: Guid; firstName: string; lastName: string; phoneNumber: string; allergies: Allergen[] } | null;
+  student: {
+    id: Guid;
+    firstName: string;
+    lastName: string;
+    phoneNumber: string;
+    allergies: Allergen[];
+    customAllergies?: string[] | null;
+  } | null;
 }
 
 export interface PickupWindow {
@@ -115,6 +130,34 @@ export interface OrderLine {
   removedIngredients?: Ingredient[] | null;
 }
 
+export interface OrderFeedbackSummary {
+  id: Guid;
+  score: number;
+  comment: string | null;
+  createdAt: string;
+}
+
+export interface OrderFeedbackResponse extends OrderFeedbackSummary {
+  orderId: Guid;
+}
+
+export interface KitchenFeedbackItem {
+  id: Guid;
+  orderId: Guid;
+  studentId: Guid;
+  studentName: string;
+  score: number;
+  comment: string | null;
+  createdAt: string;
+  menuItemNames: string[];
+}
+
+export interface KitchenFeedbackResponse {
+  averageScore: number | null;
+  totalCount: number;
+  items: KitchenFeedbackItem[];
+}
+
 export interface Order {
   id: Guid;
   studentId: Guid;
@@ -122,6 +165,8 @@ export interface Order {
   status: OrderStatus;
   lines: OrderLine[];
   total: { value: number; currency: Currency };
+  hasFeedback?: boolean;
+  feedback?: OrderFeedbackSummary | null;
 }
 
 export interface ReadyTime {

@@ -6,4 +6,5 @@ public record CreateStudentRequest(
     string FirstName,
     string LastName,
     string PhoneNumber,
-    IReadOnlyCollection<Allergen>? Allergies = null);
+    IReadOnlyCollection<Allergen>? Allergies = null,
+    IReadOnlyCollection<string>? CustomAllergies = null);

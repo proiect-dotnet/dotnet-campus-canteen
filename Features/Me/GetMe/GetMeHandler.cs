@@ -32,7 +32,7 @@ public class GetMeHandler : IQueryHandler<GetMeQuery, GetMeResponse>
       if (studentResult.IsSuccess)
       {
         var s = studentResult.Value;
-        student = new MeStudentDto(s.Id, s.FirstName, s.LastName, s.PhoneNumber, s.Allergies ?? []);
+        student = new MeStudentDto(s.Id, s.FirstName, s.LastName, s.PhoneNumber, s.Allergies ?? [], s.CustomAllergies ?? []);
       }
       else
       {

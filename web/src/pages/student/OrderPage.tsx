@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { errorMessage } from "../../api/errors";
@@ -32,6 +32,9 @@ export function OrderPage() {
   const justPlaced = (location.state as { justPlaced?: boolean } | null)?.justPlaced ?? false;
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [fbScore, setFbScore] = useState(5);
+  const [fbComment, setFbComment] = useState("");
+  const [fbBusy, setFbBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(
     justPlaced ? { tone: "success", text: "Comanda a fost plasată." } : null,
   );
@@ -57,6 +60,20 @@ export function OrderPage() {
       setConfirming(false);
       setBusy(false);
       await data.refresh();
+    }
+  }
+
+  async function submitFeedback(e: FormEvent) {
+    e.preventDefault();
+    setFbBusy(true);
+    try {
+      await api.student.submitFeedback(id, fbScore, fbComment);
+      setNotice({ tone: "success", text: "Mulțumim! Evaluarea ta a fost trimisă." });
+      await data.refresh();
+    } catch (err) {
+      setNotice({ tone: "error", text: errorMessage(err) });
+    } finally {
+      setFbBusy(false);
     }
   }
 
@@ -127,6 +144,52 @@ export function OrderPage() {
           <span className="num">{money(order.total.value, order.total.currency)}</span>
         </li>
       </ul>
+
+      {status === OrderStatus.PickedUp && (
+        <section className="secondary-actions panel" aria-label="Evaluare comandă">
+          {order.hasFeedback && order.feedback ? (
+            <div className="order-feedback order-feedback--done">
+              <span className="order-feedback__stars" aria-label={`Evaluare: ${order.feedback.score} din 5 stele`}>
+                {"★".repeat(order.feedback.score) + "☆".repeat(5 - order.feedback.score)}
+              </span>
+              <span className="num order-feedback__score">{order.feedback.score}/5</span>
+              {order.feedback.comment && <span className="order-feedback__comment">„{order.feedback.comment}”</span>}
+            </div>
+          ) : (
+            <form className="order-feedback-form" onSubmit={submitFeedback} noValidate>
+              <h2 className="h3">Evaluează comanda</h2>
+              <div className="star-picker" role="group" aria-label="Alege nota de la 1 la 5 stele">
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`star-btn ${value <= fbScore ? "is-active" : ""}`}
+                    aria-label={`${value} ${value === 1 ? "stea" : "stele"}`}
+                    aria-pressed={fbScore === value}
+                    onClick={() => setFbScore(value)}
+                  >
+                    ★
+                  </button>
+                ))}
+                <span className="num star-picker__label">{fbScore}/5</span>
+              </div>
+              <input
+                type="text"
+                value={fbComment}
+                maxLength={500}
+                placeholder="Comentariu opțional..."
+                aria-label="Comentariu opțional"
+                onChange={(e) => setFbComment(e.target.value)}
+              />
+              <div className="order-feedback-form__actions">
+                <button type="submit" className="btn btn--primary btn--small" disabled={fbBusy}>
+                  {fbBusy ? "Se trimite…" : "Trimite evaluarea"}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
 
       {status === OrderStatus.Placed && (
         <div className="secondary-actions">

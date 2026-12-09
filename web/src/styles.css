@@ -2454,3 +2454,186 @@ select[aria-invalid="true"] {
 .offer-panel .h2 {
   margin: 0;
 }
+
+/* ---------- Alergeni custom, etichete dietetice & feedback ---------- */
+
+.custom-allergen-row {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+}
+.custom-allergen-row input {
+  flex: 1;
+}
+.custom-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.custom-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+}
+.custom-tag__remove {
+  background: none;
+  border: 0;
+  padding: 0 2px;
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 700;
+  line-height: 1;
+}
+.custom-tag__remove:hover {
+  color: var(--problem);
+}
+
+.dietary-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: var(--s4) 0 0;
+}
+.filter-pill {
+  min-height: 36px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition: background-color var(--speed), border-color var(--speed);
+}
+.filter-pill:hover {
+  border-color: var(--text);
+}
+.filter-pill.is-active {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.dish__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.dish__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  margin-top: 2px;
+}
+
+.order-item {
+  border-bottom: 1px solid var(--line);
+}
+.order-item .order-row {
+  border-bottom: 0;
+}
+.order-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 0 var(--s3) 0;
+  font-size: var(--fs-sm);
+}
+.order-feedback--done {
+  color: var(--text);
+}
+.order-feedback__stars,
+.feedback-stars {
+  color: var(--amber);
+  letter-spacing: 1px;
+}
+.order-feedback__score {
+  font-weight: 600;
+}
+.order-feedback__comment {
+  color: var(--muted);
+}
+.order-feedback-form {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3);
+  margin-bottom: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.order-feedback-form__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.star-picker {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.star-btn {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  width: 36px;
+  height: 36px;
+  font-size: 1.125rem;
+  color: var(--line-strong);
+  cursor: pointer;
+}
+.star-btn.is-active {
+  color: var(--amber);
+  border-color: var(--amber);
+  background: var(--amber-soft);
+}
+.star-picker__label {
+  margin-left: var(--s2);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.row--stack-edit {
+  display: grid;
+  gap: var(--s3);
+}
+.row__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s4);
+}
+.row-tags-editor {
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.feedback-panel {
+  margin-top: var(--s6);
+}
+.feedback-row__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.feedback-row__dishes {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.feedback-row__comment {
+  font-size: var(--fs-sm);
+  color: var(--text);
+}

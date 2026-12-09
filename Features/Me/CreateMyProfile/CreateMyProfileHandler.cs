@@ -56,7 +56,7 @@ public class CreateMyProfileHandler : ICommandHandler<CreateMyProfileCommand, Cr
   private async Task<Result<CreateMyProfileResponse>> CreateAndLinkAsync(CreateMyProfileCommand command)
   {
     var created = await _createStudent.HandleAsync(
-      new CreateStudentCommand(command.FirstName, command.LastName, command.PhoneNumber, command.Allergies));
+      new CreateStudentCommand(command.FirstName, command.LastName, command.PhoneNumber, command.Allergies, command.CustomAllergies));
     if (created.IsFailure)
     {
       _logger.LogWarning("Failed to create student profile: {Message}", created.Error!.Message);

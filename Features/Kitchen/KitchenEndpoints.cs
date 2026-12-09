@@ -33,6 +33,7 @@ using dotnet_campus_canteen.Features.Stocks.UpdateStockCount;
 using dotnet_campus_canteen.Features.Forecasting.GetMenuItemForecast;
 using dotnet_campus_canteen.Features.Forecasting.GetOrderForecast;
 using dotnet_campus_canteen.Features.Forecasting.GetStockNeeds;
+using dotnet_campus_canteen.Features.Kitchen.GetKitchenFeedback;
 using dotnet_campus_canteen.Infrastructure.Authentication;
 
 namespace dotnet_campus_canteen.Features.Kitchen;
@@ -139,6 +140,9 @@ public static class KitchenEndpoints
         GetOrderForecastEndpoint.Map(forecastGroup);
         GetMenuItemForecastEndpoint.Map(forecastGroup);
         GetStockNeedsEndpoint.Map(forecastGroup);
+
+        var feedbackGroup = root.MapGroup("").RequireAuthorization(AuthorizationPolicies.KitchenStaff);
+        GetKitchenFeedbackEndpoint.Map(feedbackGroup);
       }
     }
   }

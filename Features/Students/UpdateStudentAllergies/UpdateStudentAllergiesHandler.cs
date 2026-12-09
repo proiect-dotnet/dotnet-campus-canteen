@@ -33,6 +33,16 @@ public class UpdateStudentAllergiesHandler : ICommandHandler<UpdateStudentAllerg
       return Result.Failure<UpdateStudentAllergiesResponse>(result.Error!);
     }
 
+    if (command.CustomAllergies is not null)
+    {
+      var customResult = student.SetCustomAllergies(command.CustomAllergies);
+      if (customResult.IsFailure)
+      {
+        _logger.LogWarning("Failed to update CustomAllergies for Student with ID {Id} due to validation error: {Message}", command.Id, customResult.Error!.Message);
+        return Result.Failure<UpdateStudentAllergiesResponse>(customResult.Error!);
+      }
+    }
+
     var updateResult = await _repo.UpdateAsync(student);
     if (updateResult.IsFailure)
     {
@@ -41,6 +51,6 @@ public class UpdateStudentAllergiesHandler : ICommandHandler<UpdateStudentAllerg
     }
 
     _logger.LogInformation("Successfully updated Allergies for Student with ID {Id}", command.Id);
-    return Result.Success(new UpdateStudentAllergiesResponse(student.Id, student.Allergies));
+    return Result.Success(new UpdateStudentAllergiesResponse(student.Id, student.Allergies, student.CustomAllergies));
   }
 }

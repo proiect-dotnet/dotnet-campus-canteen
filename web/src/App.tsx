@@ -16,6 +16,7 @@ import { MyOrders } from "./pages/student/MyOrders";
 import { OrderPage } from "./pages/student/OrderPage";
 import { StudentArea } from "./pages/student/StudentArea";
 import { StudentMenu } from "./pages/student/StudentMenu";
+import { StudentProfile } from "./pages/student/StudentProfile";
 
 /** „/" trimite fiecare cont în zona rolului lui; fără sesiune, la pagina de intrare. */
 function Home() {
@@ -41,6 +42,7 @@ export function App() {
                   <Route index element={<StudentMenu />} />
                   <Route path="comenzi" element={<MyOrders />} />
                   <Route path="comanda/:id" element={<OrderPage />} />
+                  <Route path="profil" element={<StudentProfile />} />
                   <Route path="*" element={<Navigate to="/student" replace />} />
                 </Routes>
               </StudentArea>

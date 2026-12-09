@@ -28,6 +28,7 @@ public static class DailyMenusEndpoints
 
     var menusV2 = app.MapGroup("/api/v2/menus")
         .RequireAuthorization(AuthorizationPolicies.Authenticated);
+    GetDailyMenuByDateEndpoint.MapAsMenuRoot(menusV2);
     GetPickupWindowsEndpoint.Map(menusV2);
   }
 }

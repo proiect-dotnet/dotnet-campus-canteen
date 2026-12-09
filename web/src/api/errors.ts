@@ -47,6 +47,30 @@ const RULES: { match: RegExp; message: (m: RegExpMatchArray) => string }[] = [
   },
   { match: /Invalid allergen/i, message: () => "Unul dintre alergenii aleși nu e recunoscut." },
   {
+    match: /Custom allergen .* must be between/i,
+    message: () => "Alergenul personalizat trebuie să aibă între 2 și 40 de caractere.",
+  },
+  {
+    match: /Invalid dietary tag/i,
+    message: () => "Una dintre etichetele dietetice nu este validă.",
+  },
+  {
+    match: /Feedback for Order .* has already been submitted/i,
+    message: () => "Ai evaluat deja această comandă.",
+  },
+  {
+    match: /Feedback can only be submitted for PickedUp orders/i,
+    message: () => "Poți evalua doar comenzile care au fost ridicate.",
+  },
+  {
+    match: /Feedback score must be between/i,
+    message: () => "Alege un rating între 1 și 5 stele.",
+  },
+  {
+    match: /Feedback comment cannot exceed/i,
+    message: () => "Comentariul nu poate depăși 500 de caractere.",
+  },
+  {
     match: /Orders close at/i,
     message: () => "Comenzile pentru azi se închid la 10:00. Poți comanda pentru mâine.",
   },
@@ -167,7 +191,7 @@ const PICKUP_WINDOW_CROWDED = /Pickup window is too crowded|PickupWindowCrowded/
 
 /** Backend-ul refuză comanda până când studentul confirmă că a văzut alergenii (acknowledgeAllergens). */
 export function isAllergenConflict(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 400 && ALLERGEN_CONFLICT.test(error.serverMessage);
+  return error instanceof ApiError && (error.status === 400 || error.status === 409) && ALLERGEN_CONFLICT.test(error.serverMessage);
 }
 
 /** Backend-ul blochează comanda când studentul are cel puțin 3 abateri NoShow în ultimele 30 de zile. */

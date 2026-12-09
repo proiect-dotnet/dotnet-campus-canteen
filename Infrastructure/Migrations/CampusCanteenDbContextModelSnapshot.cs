@@ -15,7 +15,7 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209213041_AddOfferClaims";
+    public override string LastMigrationId => "20261209222351_AddOrderFeedbackAndMenuEnhancements";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -67,9 +67,21 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("CustomAllergens")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'[]'");
+
                 b.Property<string>("Description")
                     .HasMaxLength(1000)
                     .HasColumnType("TEXT");
+
+                b.Property<string>("DietaryTags")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'[]'");
 
                 b.Property<string>("ExplicitAllergens")
                     .IsRequired()
@@ -209,6 +221,40 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Orders");
             });
 
+        modelBuilder.Entity("dotnet_campus_canteen.Domain.Orders.OrderFeedback", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Comment")
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Score")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("StudentId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CreatedAt");
+
+                b.HasIndex("OrderId")
+                    .IsUnique();
+
+                b.HasIndex("StudentId");
+
+                b.ToTable("OrderFeedbacks");
+            });
+
         modelBuilder.Entity("dotnet_campus_canteen.Domain.Students.Student", b =>
             {
                 b.Property<Guid>("Id")
@@ -218,6 +264,12 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Allergies")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<string>("CustomAllergies")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT")
+                    .HasDefaultValueSql("'[]'");
 
                 b.Property<string>("FirstName")
                     .IsRequired()
@@ -401,6 +453,15 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("dotnet_campus_canteen.Domain.Students.Student", null)
                     .WithMany()
                     .HasForeignKey("StudentId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("dotnet_campus_canteen.Domain.Orders.OrderFeedback", b =>
+            {
+                b.HasOne("dotnet_campus_canteen.Domain.Orders.Order", null)
+                    .WithMany()
+                    .HasForeignKey("OrderId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

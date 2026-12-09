@@ -11,6 +11,11 @@ public class GetDailyMenuByDateEndpoint
     group.MapGet("/date/{date}", Handle);
   }
 
+  public static void MapAsMenuRoot(RouteGroupBuilder group)
+  {
+    group.MapGet("/{date}", Handle);
+  }
+
   private static async Task<Results<Ok<GetDailyMenuByDateResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       DateOnly date,
       [FromServices] IQueryHandler<GetDailyMenuByDateQuery, GetDailyMenuByDateResponse> handler)

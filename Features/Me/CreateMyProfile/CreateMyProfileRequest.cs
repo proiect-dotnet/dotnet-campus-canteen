@@ -7,4 +7,5 @@ public record CreateMyProfileRequest(
     string PhoneNumber,
     IReadOnlyCollection<Allergen>? Allergies = null,
     string? FirstName = null,
-    string? LastName = null);
+    string? LastName = null,
+    IReadOnlyCollection<string>? CustomAllergies = null);

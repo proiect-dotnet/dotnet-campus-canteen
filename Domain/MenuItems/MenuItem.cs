@@ -20,6 +20,10 @@ public class MenuItem
 
   public IReadOnlyCollection<Allergen> ExplicitAllergens { get; private set; } = [];
 
+  public IReadOnlyCollection<string> CustomAllergens { get; private set; } = [];
+
+  public IReadOnlyCollection<string> DietaryTags { get; private set; } = [];
+
   public IReadOnlyCollection<Allergen> GetAllergens() =>
     IngredientAllergens.GetAllergens(Ingredients, ExplicitAllergens);
 
@@ -67,7 +71,9 @@ public class MenuItem
     string imgUrl = "",
     string? description = null,
     IReadOnlyCollection<Ingredient>? ingredients = null,
-    IReadOnlyCollection<Allergen>? explicitAllergens = null)
+    IReadOnlyCollection<Allergen>? explicitAllergens = null,
+    IReadOnlyCollection<string>? customAllergens = null,
+    IReadOnlyCollection<string>? dietaryTags = null)
   {
     Id = id;
     Price = price;
@@ -76,6 +82,8 @@ public class MenuItem
     Description = description;
     Ingredients = ingredients ?? [];
     ExplicitAllergens = explicitAllergens?.Distinct().ToList().AsReadOnly() ?? [];
+    CustomAllergens = customAllergens ?? [];
+    DietaryTags = dietaryTags ?? [];
   }
 
   public static Result<MenuItem> Create(
@@ -85,7 +93,9 @@ public class MenuItem
     string imgUrl = "",
     string? description = null,
     IReadOnlyCollection<Ingredient>? ingredients = null,
-    IReadOnlyCollection<Allergen>? explicitAllergens = null)
+    IReadOnlyCollection<Allergen>? explicitAllergens = null,
+    IReadOnlyCollection<string>? customAllergens = null,
+    IReadOnlyCollection<string>? dietaryTags = null)
   {
     var priceValidation = ValidatePrice(price);
     if (priceValidation.IsFailure)
@@ -117,7 +127,28 @@ public class MenuItem
       }
     }
 
-    return Result.Success(new MenuItem(id, price, name, imgUrl, description, ingredients, explicitAllergens));
+    var customValidation = CustomAllergenRules.NormalizeAndValidate(customAllergens);
+    if (customValidation.IsFailure)
+    {
+      return Result.Failure<MenuItem>(customValidation.Error!);
+    }
+
+    var dietaryValidation = MenuItems.DietaryTags.NormalizeAndValidate(dietaryTags);
+    if (dietaryValidation.IsFailure)
+    {
+      return Result.Failure<MenuItem>(dietaryValidation.Error!);
+    }
+
+    return Result.Success(new MenuItem(
+      id,
+      price,
+      name,
+      imgUrl,
+      description,
+      ingredients,
+      explicitAllergens,
+      customValidation.Value,
+      dietaryValidation.Value));
   }
 
   public Result SetPrice(Price price)
@@ -162,7 +193,9 @@ public class MenuItem
     string? description = null,
     string? imgUrl = null,
     IReadOnlyCollection<Ingredient>? ingredients = null,
-    IReadOnlyCollection<Allergen>? explicitAllergens = null)
+    IReadOnlyCollection<Allergen>? explicitAllergens = null,
+    IReadOnlyCollection<string>? customAllergens = null,
+    IReadOnlyCollection<string>? dietaryTags = null)
   {
     var nameValidation = ValidateName(name);
     if (nameValidation.IsFailure)
@@ -194,6 +227,28 @@ public class MenuItem
       }
     }
 
+    IReadOnlyCollection<string>? normalizedCustom = null;
+    if (customAllergens is not null)
+    {
+      var customValidation = CustomAllergenRules.NormalizeAndValidate(customAllergens);
+      if (customValidation.IsFailure)
+      {
+        return customValidation;
+      }
+      normalizedCustom = customValidation.Value;
+    }
+
+    IReadOnlyCollection<string>? normalizedDietary = null;
+    if (dietaryTags is not null)
+    {
+      var dietaryValidation = MenuItems.DietaryTags.NormalizeAndValidate(dietaryTags);
+      if (dietaryValidation.IsFailure)
+      {
+        return dietaryValidation;
+      }
+      normalizedDietary = dietaryValidation.Value;
+    }
+
     Name = name;
     Price = price;
     if (description is not null)
@@ -212,6 +267,14 @@ public class MenuItem
     {
       ExplicitAllergens = explicitAllergens.Distinct().ToList().AsReadOnly();
     }
+    if (normalizedCustom is not null)
+    {
+      CustomAllergens = normalizedCustom;
+    }
+    if (normalizedDietary is not null)
+    {
+      DietaryTags = normalizedDietary;
+    }
 
     return Result.Success();
   }
@@ -222,9 +285,35 @@ public class MenuItem
     string? description = null,
     string? imgUrl = null,
     IReadOnlyCollection<Ingredient>? ingredients = null,
-    IReadOnlyCollection<Allergen>? explicitAllergens = null)
+    IReadOnlyCollection<Allergen>? explicitAllergens = null,
+    IReadOnlyCollection<string>? customAllergens = null,
+    IReadOnlyCollection<string>? dietaryTags = null)
   {
-    return Update(name, price, description, imgUrl, ingredients, explicitAllergens);
+    return Update(name, price, description, imgUrl, ingredients, explicitAllergens, customAllergens, dietaryTags);
+  }
+
+  public Result SetCustomAllergens(IEnumerable<string>? customAllergens)
+  {
+    var validation = CustomAllergenRules.NormalizeAndValidate(customAllergens);
+    if (validation.IsFailure)
+    {
+      return validation;
+    }
+
+    CustomAllergens = validation.Value;
+    return Result.Success();
+  }
+
+  public Result SetDietaryTags(IEnumerable<string>? dietaryTags)
+  {
+    var validation = MenuItems.DietaryTags.NormalizeAndValidate(dietaryTags);
+    if (validation.IsFailure)
+    {
+      return validation;
+    }
+
+    DietaryTags = validation.Value;
+    return Result.Success();
   }
 
   public Result SetExplicitAllergens(IReadOnlyCollection<Allergen> explicitAllergens)

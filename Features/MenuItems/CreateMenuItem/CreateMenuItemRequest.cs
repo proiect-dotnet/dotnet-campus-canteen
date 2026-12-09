@@ -12,4 +12,6 @@ public record class CreateMenuItemRequest(
     string? Description = null,
     IReadOnlyCollection<Ingredient>? Ingredients = null,
     IReadOnlyDictionary<Ingredient, int>? IngredientCounts = null,
-    IReadOnlyCollection<Allergen>? ExplicitAllergens = null);
+    IReadOnlyCollection<Allergen>? ExplicitAllergens = null,
+    IReadOnlyCollection<string>? CustomAllergens = null,
+    IReadOnlyCollection<string>? DietaryTags = null);

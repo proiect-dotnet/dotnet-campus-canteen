@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { allergenLabel } from "../../api/labels";
 import { ALLERGEN_NAMES, type Allergen, type Me } from "../../api/types";
+import { CustomAllergensInput } from "../../components/CustomAllergensInput";
 import { Notice } from "../../components/States";
 
 const PHONE = /^\+?[0-9][0-9 .-]{5,19}$/;
@@ -12,6 +13,7 @@ export function ProfileSetup({ me, onDone }: { me: Me; onDone: () => void }) {
   const [phone, setPhone] = useState("");
   const [touched, setTouched] = useState(false);
   const [allergies, setAllergies] = useState<Allergen[]>([]);
+  const [customAllergies, setCustomAllergies] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,7 +30,7 @@ export function ProfileSetup({ me, onDone }: { me: Me; onDone: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await api.student.createProfile(phone.trim(), allergies);
+      await api.student.createProfile(phone.trim(), allergies, customAllergies);
       onDone();
     } catch (err) {
       setError(errorMessage(err));
@@ -79,6 +81,8 @@ export function ProfileSetup({ me, onDone }: { me: Me; onDone: () => void }) {
         <p id="allergies-hint" className="hint">
           Te avertizăm înainte să comanzi un fel care conține unul dintre ei.
         </p>
+
+        <CustomAllergensInput id="setup-custom-allergens" value={customAllergies} onChange={setCustomAllergies} />
 
         {error && <Notice tone="error">{error}</Notice>}
         <button className="btn btn--primary btn--block" disabled={busy}>

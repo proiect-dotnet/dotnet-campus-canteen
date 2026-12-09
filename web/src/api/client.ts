@@ -11,6 +11,7 @@ import type {
   Guid,
   Ingredient,
   IngredientName,
+  KitchenFeedbackResponse,
   KitchenOfferClaim,
   LastMinuteOffer,
   Me,
@@ -19,6 +20,7 @@ import type {
   MenuSuggestion,
   OfferClaim,
   Order,
+  OrderFeedbackResponse,
   OrderForecastDay,
   OrderHistoryDay,
   PenaltyStatus,
@@ -117,6 +119,18 @@ export interface NewMenuItem {
   currency: Currency;
   description?: string;
   ingredients: Ingredient[];
+  customAllergens?: string[];
+  dietaryTags?: string[];
+}
+
+export interface UpdateMenuItemInput {
+  name: string;
+  price: number;
+  currency?: Currency;
+  description?: string | null;
+  ingredients?: Ingredient[];
+  customAllergens?: string[];
+  dietaryTags?: string[];
 }
 
 export const api = {
@@ -124,12 +138,21 @@ export const api = {
   me: () => get<Me>(`/me`),
 
   student: {
-    createProfile: (phoneNumber: string, allergies: Allergen[]) => post<{ studentId: Guid }>(`/me/profile`, { phoneNumber, allergies }),
+    createProfile: (phoneNumber: string, allergies: Allergen[], customAllergies: string[] = []) =>
+      post<{ studentId: Guid }>(`/me/profile`, { phoneNumber, allergies, customAllergies }),
+    updateProfile: (phoneNumber: string, allergies: Allergen[], customAllergies: string[]) =>
+      put<{ studentId: Guid; phoneNumber: string; allergies: Allergen[]; customAllergies: string[] }>(`/me/profile`, {
+        phoneNumber,
+        allergies,
+        customAllergies,
+      }),
     penaltyStatus: () => get<PenaltyStatus>(`/me/penalty-status`),
     orders: () => get<Order[]>(`/me/orders`),
     order: (id: Guid) => get<Order>(`/me/orders/${id}`),
     readyTime: (id: Guid) => get<ReadyTime>(`/me/orders/${id}/ready-time`),
     cancel: (id: Guid) => post<Order>(`/me/orders/${id}/cancel`),
+    submitFeedback: (orderId: Guid, score: number, comment?: string) =>
+      post<OrderFeedbackResponse>(`/me/orders/${orderId}/feedback`, { score, comment: comment?.trim() || null }),
     placeOrder: (order: NewOrder) => post<Order>(`/me/orders`, order),
     menuItems: () => get<MenuItem[]>(`/student/menuitem`),
     dailyMenuByDate: (date: string) => get<DailyMenu>(`/student/dailymenus/date/${date}`),
@@ -163,6 +186,7 @@ export const api = {
     removeFromMenu: (menuId: Guid, menuItemId: Guid) => del<void>(`/kitchen/dailymenus/${menuId}/menuitems/${menuItemId}`),
     offerClaims: () => get<KitchenOfferClaim[]>(`/kitchen/offer-claims`),
     offerClaimPickedUp: (claimId: Guid) => post<unknown>(`/kitchen/offer-claims/${claimId}/picked-up`),
+    feedback: (limit = 10) => get<KitchenFeedbackResponse>(`/kitchen/feedback?limit=${limit}`),
   },
 
   /** Prognozele sunt pe grupul de bucătărie (KitchenStaff, iar adminul e inclus). */
@@ -180,6 +204,7 @@ export const api = {
     setStock: (ingredient: IngredientName, quantity: number) =>
       put<{ ingredient: number; quantity: number }>(`/kitchen/stocks/${ingredient}`, { quantity }),
     createMenuItem: (item: NewMenuItem) => post<{ id: Guid }>(`/kitchen/menuitem`, { ...item, imgUrl: "" }),
+    updateMenuItem: (id: Guid, item: UpdateMenuItemInput) => put<unknown>(`/kitchen/menuitem/${id}`, item),
     setMenuItemPrice: (id: Guid, price: number, currency: Currency) =>
       patch<unknown>(`/kitchen/menuitem/${id}/price`, { price, currency }),
     deleteMenuItem: (id: Guid) => del<void>(`/kitchen/menuitem/${id}`),

@@ -15,13 +15,25 @@ public record class UpdateMenuItemRequest
   public IReadOnlyCollection<Ingredient>? Ingredients { get; init; }
   public IReadOnlyDictionary<Ingredient, int>? IngredientCounts { get; init; }
   public IReadOnlyCollection<Allergen>? ExplicitAllergens { get; init; }
+  public IReadOnlyCollection<string>? CustomAllergens { get; init; }
+  public IReadOnlyCollection<string>? DietaryTags { get; init; }
 
   public UpdateMenuItemRequest()
   {
   }
 
   [JsonConstructor]
-  public UpdateMenuItemRequest(string name, decimal price, string? description = null, Currency? currency = null, string? imgUrl = null, IReadOnlyCollection<Ingredient>? ingredients = null, IReadOnlyDictionary<Ingredient, int>? ingredientCounts = null, IReadOnlyCollection<Allergen>? explicitAllergens = null)
+  public UpdateMenuItemRequest(
+    string name,
+    decimal price,
+    string? description = null,
+    Currency? currency = null,
+    string? imgUrl = null,
+    IReadOnlyCollection<Ingredient>? ingredients = null,
+    IReadOnlyDictionary<Ingredient, int>? ingredientCounts = null,
+    IReadOnlyCollection<Allergen>? explicitAllergens = null,
+    IReadOnlyCollection<string>? customAllergens = null,
+    IReadOnlyCollection<string>? dietaryTags = null)
   {
     Name = name;
     Price = price;
@@ -31,9 +43,21 @@ public record class UpdateMenuItemRequest
     Ingredients = ingredients;
     IngredientCounts = ingredientCounts;
     ExplicitAllergens = explicitAllergens;
+    CustomAllergens = customAllergens;
+    DietaryTags = dietaryTags;
   }
 
-  public UpdateMenuItemRequest(decimal price, Currency currency, string name, string? imgUrl = null, string? description = null, IReadOnlyCollection<Ingredient>? ingredients = null, IReadOnlyDictionary<Ingredient, int>? ingredientCounts = null, IReadOnlyCollection<Allergen>? explicitAllergens = null)
+  public UpdateMenuItemRequest(
+    decimal price,
+    Currency currency,
+    string name,
+    string? imgUrl = null,
+    string? description = null,
+    IReadOnlyCollection<Ingredient>? ingredients = null,
+    IReadOnlyDictionary<Ingredient, int>? ingredientCounts = null,
+    IReadOnlyCollection<Allergen>? explicitAllergens = null,
+    IReadOnlyCollection<string>? customAllergens = null,
+    IReadOnlyCollection<string>? dietaryTags = null)
   {
     Price = price;
     Currency = currency;
@@ -43,5 +67,7 @@ public record class UpdateMenuItemRequest
     Ingredients = ingredients;
     IngredientCounts = ingredientCounts;
     ExplicitAllergens = explicitAllergens;
+    CustomAllergens = customAllergens;
+    DietaryTags = dietaryTags;
   }
 }

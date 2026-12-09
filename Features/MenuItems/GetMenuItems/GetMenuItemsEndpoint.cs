@@ -15,6 +15,7 @@ public class GetMenuItemsEndpoint
   private static async Task<Results<Ok<IReadOnlyList<GetMenuItemsResponse>>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       bool? onlyAvailable,
       string? excludeAllergens,
+      string? dietaryTag,
       [FromServices] IQueryHandler<GetMenuItemsQuery, IReadOnlyList<GetMenuItemsResponse>> handler
       )
   {
@@ -32,7 +33,7 @@ public class GetMenuItemsEndpoint
       }
     }
 
-    var result = await handler.HandleAsync(new GetMenuItemsQuery(onlyAvailable, parsedAllergens));
+    var result = await handler.HandleAsync(new GetMenuItemsQuery(onlyAvailable, parsedAllergens, dietaryTag));
     if (result.IsFailure)
     {
       return result.Error!.ToHttpResult<Ok<IReadOnlyList<GetMenuItemsResponse>>>();

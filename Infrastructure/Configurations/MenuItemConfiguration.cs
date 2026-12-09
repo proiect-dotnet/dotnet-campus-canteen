@@ -60,6 +60,32 @@ public class MenuItemConfiguration : IEntityTypeConfiguration<MenuItem>
       .HasColumnType("TEXT")
       .Metadata.SetValueComparer(allergensComparer);
 
+    var stringListComparer = new ValueComparer<IReadOnlyCollection<string>>(
+      (c1, c2) => (c1 == null && c2 == null) || (c1 != null && c2 != null && c1.SequenceEqual(c2)),
+      c => c.Aggregate(0, (a, v) => HashCode.Combine(a, StringComparer.Ordinal.GetHashCode(v))),
+      c => c.ToList().AsReadOnly()
+    );
+
+    builder.Property(m => m.CustomAllergens)
+      .HasConversion(
+        allergens => JsonSerializer.Serialize(allergens, jsonOptions),
+        json => string.IsNullOrWhiteSpace(json)
+          ? new List<string>()
+          : JsonSerializer.Deserialize<List<string>>(json, jsonOptions) ?? new List<string>())
+      .HasColumnType("TEXT")
+      .HasDefaultValueSql("'[]'")
+      .Metadata.SetValueComparer(stringListComparer);
+
+    builder.Property(m => m.DietaryTags)
+      .HasConversion(
+        tags => JsonSerializer.Serialize(tags, jsonOptions),
+        json => string.IsNullOrWhiteSpace(json)
+          ? new List<string>()
+          : JsonSerializer.Deserialize<List<string>>(json, jsonOptions) ?? new List<string>())
+      .HasColumnType("TEXT")
+      .HasDefaultValueSql("'[]'")
+      .Metadata.SetValueComparer(stringListComparer);
+
     builder.Property(m => m.Name)
       .IsRequired()
       .HasMaxLength(200);

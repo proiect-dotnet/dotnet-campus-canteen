@@ -88,5 +88,24 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
       )
       .HasColumnType("TEXT")
       .Metadata.SetValueComparer(allergiesComparer);
+
+    var customAllergiesComparer = new ValueComparer<IReadOnlyCollection<string>>(
+      (c1, c2) => (c1 == null && c2 == null) || (c1 != null && c2 != null && c1.SequenceEqual(c2)),
+      c => c.Aggregate(0, (a, v) => HashCode.Combine(a, StringComparer.Ordinal.GetHashCode(v))),
+      c => c.ToList().AsReadOnly()
+    );
+
+    builder.Property(s => s.CustomAllergies)
+      .HasField("_customAllergies")
+      .UsePropertyAccessMode(PropertyAccessMode.Field)
+      .HasConversion(
+        v => JsonSerializer.Serialize(v, jsonOptions),
+        v => string.IsNullOrWhiteSpace(v)
+          ? new List<string>()
+          : JsonSerializer.Deserialize<List<string>>(v, jsonOptions) ?? new List<string>()
+      )
+      .HasColumnType("TEXT")
+      .HasDefaultValueSql("'[]'")
+      .Metadata.SetValueComparer(customAllergiesComparer);
   }
 }

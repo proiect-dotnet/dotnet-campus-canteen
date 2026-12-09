@@ -1,4 +1,5 @@
 using dotnet_campus_canteen.Domain.Accounts;
+using dotnet_campus_canteen.Domain.Allergens;
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Offers;
@@ -84,9 +85,9 @@ public class ClaimOfferHandler : ICommandHandler<ClaimOfferCommand, OfferClaimRe
       return Result.Failure<OfferClaimResponse>(error);
     }
 
-    if (student.Allergies.Count > 0 && !command.AcknowledgeAllergens)
+    if ((student.Allergies.Count > 0 || student.CustomAllergies.Count > 0) && !command.AcknowledgeAllergens)
     {
-      var conflicts = menuItem.GetAllergens(offer.RemovedIngredients).Where(student.Allergies.Contains).ToList();
+      var conflicts = AllergenMatcher.FindConflicts(student, menuItem, offer.RemovedIngredients);
       if (conflicts.Count > 0)
       {
         var error = new Error(

@@ -8,4 +8,5 @@ public record class GetStudentByIdResponse(
     string LastName,
     string PhoneNumber,
     List<Guid> OrderHistory,
-    IReadOnlyCollection<Allergen>? Allergies = null);
+    IReadOnlyCollection<Allergen>? Allergies = null,
+    IReadOnlyCollection<string>? CustomAllergies = null);

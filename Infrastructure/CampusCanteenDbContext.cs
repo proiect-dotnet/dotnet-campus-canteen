@@ -30,6 +30,7 @@ public class CampusCanteenDbContext : DbContext
   public DbSet<DailyMenu> DailyMenus => Set<DailyMenu>();
   public DbSet<Student> Students => Set<Student>();
   public DbSet<Order> Orders => Set<Order>();
+  public DbSet<OrderFeedback> OrderFeedbacks => Set<OrderFeedback>();
   public DbSet<StockItem> Stocks => Set<StockItem>();
   public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 

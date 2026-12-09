@@ -5,6 +5,7 @@ import { BarList } from "../../components/charts/BarList";
 import { ChartFrame, ChartSkeleton } from "../../components/charts/ChartFrame";
 import { fmt } from "../../components/charts/chartUtils";
 import { Empty, ErrorState } from "../../components/States";
+import { RecentFeedbackPanel } from "../../components/RecentFeedbackPanel";
 import { friendlyDay, isCompleteDate, today } from "../../lib/dates";
 import { useAsync } from "../../lib/useAsync";
 import { FoodSavedTile } from "./FoodSavedTile";
@@ -103,6 +104,8 @@ export function DailyReport() {
             </>
           );
         })()}
+
+      <RecentFeedbackPanel limit={5} />
     </section>
   );
 }

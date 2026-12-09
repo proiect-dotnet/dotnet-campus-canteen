@@ -9,6 +9,8 @@ using dotnet_campus_canteen.Features.Me.GetMyOrderById;
 using dotnet_campus_canteen.Features.Me.GetMyOrderReadyTime;
 using dotnet_campus_canteen.Features.Me.GetMyOrders;
 using dotnet_campus_canteen.Features.Me.GetMyPenaltyStatus;
+using dotnet_campus_canteen.Features.Me.SubmitOrderFeedback;
+using dotnet_campus_canteen.Features.Me.UpdateMyProfile;
 using dotnet_campus_canteen.Features.Orders.CancelOrder;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
 using dotnet_campus_canteen.Features.Orders.GetOrderById;
@@ -37,11 +39,13 @@ public static class AccountFeatureExtensions
     // Me
     services.AddScoped<IQueryHandler<GetMeQuery, GetMeResponse>, GetMeHandler>();
     services.AddScoped<ICommandHandler<CreateMyProfileCommand, CreateMyProfileResponse>, CreateMyProfileHandler>();
+    services.AddScoped<ICommandHandler<UpdateMyProfileCommand, UpdateMyProfileResponse>, UpdateMyProfileHandler>();
     services.AddScoped<IQueryHandler<GetMyOrdersQuery, IReadOnlyList<GetOrdersResponse>>, GetMyOrdersHandler>();
     services.AddScoped<ICommandHandler<CreateMyOrderCommand, CreateOrderResponse>, CreateMyOrderHandler>();
     services.AddScoped<IQueryHandler<GetMyOrderByIdQuery, GetOrderByIdResponse>, GetMyOrderByIdHandler>();
     services.AddScoped<IQueryHandler<GetMyOrderReadyTimeQuery, GetOrderReadyTimeResponse>, GetMyOrderReadyTimeHandler>();
     services.AddScoped<ICommandHandler<CancelMyOrderCommand, CancelOrderResponse>, CancelMyOrderHandler>();
+    services.AddScoped<ICommandHandler<SubmitOrderFeedbackCommand, SubmitOrderFeedbackResponse>, SubmitOrderFeedbackHandler>();
     services.AddScoped<IQueryHandler<GetMyPenaltyStatusQuery, GetStudentPenaltyStatusResponse>, GetMyPenaltyStatusHandler>();
 
     // Forecasting
@@ -60,11 +64,13 @@ public static class AccountFeatureExtensions
 
     var meStudent = me.MapGroup("").RequireAuthorization(AuthorizationPolicies.StudentOnly);
     CreateMyProfileEndpoint.Map(meStudent);
+    UpdateMyProfileEndpoint.Map(meStudent);
     GetMyOrdersEndpoint.Map(meStudent);
     CreateMyOrderEndpoint.Map(meStudent);
     GetMyOrderByIdEndpoint.Map(meStudent);
     GetMyOrderReadyTimeEndpoint.Map(meStudent);
     CancelMyOrderEndpoint.Map(meStudent);
+    SubmitOrderFeedbackEndpoint.Map(meStudent);
     GetMyPenaltyStatusEndpoint.Map(meStudent);
 
     var adminReports = app.MapGroup("/api/v2/admin/reports").RequireAuthorization(AuthorizationPolicies.Admin);

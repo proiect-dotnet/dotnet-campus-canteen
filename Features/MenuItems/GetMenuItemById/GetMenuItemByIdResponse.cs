@@ -13,4 +13,8 @@ public record class GetMenuItemByIdResponse(
     string? Description = null,
     IReadOnlyCollection<Ingredient>? Ingredients = null,
     IReadOnlyDictionary<Ingredient, int>? IngredientCounts = null,
-    IReadOnlyCollection<Allergen>? Allergens = null);
+    IReadOnlyCollection<Allergen>? Allergens = null,
+    IReadOnlyCollection<string>? CustomAllergens = null,
+    IReadOnlyCollection<string>? DietaryTags = null,
+    double? AverageRating = null,
+    int RatingCount = 0);

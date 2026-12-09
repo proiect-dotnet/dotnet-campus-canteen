@@ -13,4 +13,6 @@ public record UpdateMenuItemCommand(
     string? ImgUrl,
     IReadOnlyCollection<Ingredient>? Ingredients,
     IReadOnlyDictionary<Ingredient, int>? IngredientCounts = null,
-    IReadOnlyCollection<Allergen>? ExplicitAllergens = null);
+    IReadOnlyCollection<Allergen>? ExplicitAllergens = null,
+    IReadOnlyCollection<string>? CustomAllergens = null,
+    IReadOnlyCollection<string>? DietaryTags = null);

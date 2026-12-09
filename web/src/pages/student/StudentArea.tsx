@@ -14,6 +14,7 @@ export interface PenaltyContextValue {
 }
 
 const StudentContext = createContext<StudentProfile | null>(null);
+const RefreshStudentContext = createContext<() => Promise<void>>(async () => {});
 const PenaltyContext = createContext<PenaltyContextValue | null>(null);
 
 /** Profilul de student al contului logat. Disponibil doar în interiorul StudentArea. */
@@ -23,6 +24,10 @@ export function useStudent(): StudentProfile {
   return s;
 }
 
+export function useRefreshStudent(): () => Promise<void> {
+  return useContext(RefreshStudentContext);
+}
+
 /** Statusul de penalizare (NoShow în ultimele 30 de zile) pentru studentul logat. */
 export function usePenalty(): PenaltyContextValue {
   const p = useContext(PenaltyContext);
@@ -30,7 +35,15 @@ export function usePenalty(): PenaltyContextValue {
   return p;
 }
 
-function StudentShell({ student, children }: { student: StudentProfile; children: ReactNode }) {
+function StudentShell({
+  student,
+  refreshStudent,
+  children,
+}: {
+  student: StudentProfile;
+  refreshStudent: () => Promise<void>;
+  children: ReactNode;
+}) {
   // Reîmprospătăm la 15 s și la cerere (ex. când POST /me/orders întoarce StudentSuspendedDueToNoShows).
   const penaltyState = useAsync(
     () => api.student.penaltyStatus().catch(() => null),
@@ -46,7 +59,9 @@ function StudentShell({ student, children }: { student: StudentProfile; children
 
   return (
     <StudentContext.Provider value={student}>
-      <PenaltyContext.Provider value={penaltyValue}>{children}</PenaltyContext.Provider>
+      <RefreshStudentContext.Provider value={refreshStudent}>
+        <PenaltyContext.Provider value={penaltyValue}>{children}</PenaltyContext.Provider>
+      </RefreshStudentContext.Provider>
     </StudentContext.Provider>
   );
 }
@@ -61,5 +76,9 @@ export function StudentArea({ children }: { children: ReactNode }) {
   if (me.state.kind === "loading") return <Loading label="Se încarcă profilul…" />;
   if (me.state.kind === "error") return <ErrorState error={me.state.error} onRetry={me.reload} />;
   if (!me.state.data.student) return <ProfileSetup me={me.state.data} onDone={me.reload} />;
-  return <StudentShell student={me.state.data.student}>{children}</StudentShell>;
+  return (
+    <StudentShell student={me.state.data.student} refreshStudent={me.refresh}>
+      {children}
+    </StudentShell>
+  );
 }
