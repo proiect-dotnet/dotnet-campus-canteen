@@ -6,9 +6,9 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class SqliteMenuItemRepository : IMenuItemRepository
 {
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
 
-  public SqliteMenuItemRepository(AppDbContext context)
+  public SqliteMenuItemRepository(CampusCanteenDbContext context)
   {
     _context = context;
   }
@@ -26,6 +26,10 @@ public class SqliteMenuItemRepository : IMenuItemRepository
       await _context.MenuItems.AddAsync(item);
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("MenuItemConflict", "The menu item was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {
@@ -47,6 +51,10 @@ public class SqliteMenuItemRepository : IMenuItemRepository
       await _context.SaveChangesAsync();
       return Result.Success();
     }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("MenuItemConflict", "The menu item was modified by another request. Please retry with the latest version."));
+    }
     catch (Exception ex)
     {
       return Result.Failure(new Error("DatabaseError", ex.Message));
@@ -56,6 +64,15 @@ public class SqliteMenuItemRepository : IMenuItemRepository
   public async Task<IReadOnlyList<MenuItem>> GetAllAsync()
   {
     var items = await _context.MenuItems.AsNoTracking().ToListAsync();
+    return items.AsReadOnly();
+  }
+
+  public async Task<IReadOnlyList<MenuItem>> GetByIdsAsync(IReadOnlyCollection<Guid> ids)
+  {
+    var items = await _context.MenuItems
+      .AsNoTracking()
+      .Where(item => ids.Contains(item.Id))
+      .ToListAsync();
     return items.AsReadOnly();
   }
 
@@ -82,6 +99,10 @@ public class SqliteMenuItemRepository : IMenuItemRepository
 
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("MenuItemConflict", "The menu item was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {

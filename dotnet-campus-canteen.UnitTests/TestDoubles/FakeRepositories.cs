@@ -1,6 +1,5 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.DailyMenus;
-using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Stocks;
@@ -30,6 +29,9 @@ public sealed class FakeMenuItemRepository : IMenuItemRepository
 
     public Task<IReadOnlyList<MenuItem>> GetAllAsync() =>
         Task.FromResult<IReadOnlyList<MenuItem>>(Items.ToList());
+
+    public Task<IReadOnlyList<MenuItem>> GetByIdsAsync(IReadOnlyCollection<Guid> ids) =>
+        Task.FromResult<IReadOnlyList<MenuItem>>(Items.Where(item => ids.Contains(item.Id)).ToList());
 
     public Task<Result> UpdateAsync(MenuItem item)
     {
@@ -92,42 +94,36 @@ public sealed class FakeStockRepository : IStockRepository
     private readonly Dictionary<Ingredient, int> _stocks = [];
     private readonly Dictionary<Ingredient, decimal> _prices = [];
 
+    // Test helpers for Arrange / Assert (not part of IStockRepository)
     public int GetStock(Ingredient ingredient) =>
         _stocks.TryGetValue(ingredient, out var quantity) ? quantity : 0;
-
-    public IReadOnlyDictionary<Ingredient, int> GetAllStocks() =>
-        new Dictionary<Ingredient, int>(_stocks);
 
     public void SetStock(Ingredient ingredient, int quantity) =>
         _stocks[ingredient] = quantity;
 
-    public void AddStock(Ingredient ingredient, int quantity) =>
-        _stocks[ingredient] = GetStock(ingredient) + quantity;
+    public Task<IReadOnlyDictionary<Ingredient, int>> GetAllStocksAsync() =>
+        Task.FromResult<IReadOnlyDictionary<Ingredient, int>>(new Dictionary<Ingredient, int>(_stocks));
 
-    public bool TryDeductStock(Ingredient ingredient, int quantity)
+    public Task SetStockAsync(Ingredient ingredient, int quantity)
     {
-        if (GetStock(ingredient) < quantity)
-        {
-            return false;
-        }
-
-        _stocks[ingredient] = GetStock(ingredient) - quantity;
-        return true;
+        SetStock(ingredient, quantity);
+        return Task.CompletedTask;
     }
 
-    public bool TryDeductStocks(
-        IReadOnlyDictionary<Ingredient, int> requiredStocks,
-        out Ingredient missingIngredient,
-        out int availableQuantity)
+    public Task AddStockAsync(Ingredient ingredient, int quantity)
+    {
+        _stocks[ingredient] = GetStock(ingredient) + quantity;
+        return Task.CompletedTask;
+    }
+
+    public Task<Result> DeductStocksAsync(IReadOnlyDictionary<Ingredient, int> requiredStocks)
     {
         foreach (var (ing, needed) in requiredStocks)
         {
             var available = GetStock(ing);
             if (available < needed)
             {
-                missingIngredient = ing;
-                availableQuantity = available;
-                return false;
+                return Task.FromResult(Result.Failure(new Error("InsufficientStock", $"Not enough stock for ingredient '{ing}'. Required: {needed}, Available: {available}")));
             }
         }
 
@@ -136,19 +132,11 @@ public sealed class FakeStockRepository : IStockRepository
             _stocks[ing] = GetStock(ing) - needed;
         }
 
-        missingIngredient = default;
-        availableQuantity = 0;
-        return true;
+        return Task.FromResult(Result.Success());
     }
 
-    public decimal GetPrice(Ingredient ingredient) =>
-        _prices.TryGetValue(ingredient, out var price) ? price : 0m;
-
-    public IReadOnlyDictionary<Ingredient, decimal> GetAllPrices() =>
-        new Dictionary<Ingredient, decimal>(_prices);
-
-    public void SetPrice(Ingredient ingredient, decimal price) =>
-        _prices[ingredient] = price;
+    public Task<IReadOnlyDictionary<Ingredient, decimal>> GetAllPricesAsync() =>
+        Task.FromResult<IReadOnlyDictionary<Ingredient, decimal>>(new Dictionary<Ingredient, decimal>(_prices));
 }
 
 public sealed class FakeStudentRepository : IStudentRepository
@@ -160,6 +148,9 @@ public sealed class FakeStudentRepository : IStudentRepository
         Students.Add(student);
         return Task.FromResult(Result.Success());
     }
+
+    public Task<bool> ExistsAsync(Guid id) =>
+        Task.FromResult(Students.Any(student => student.Id == id));
 
     public Task<Student?> GetByIdAsync(Guid id) =>
         Task.FromResult(Students.SingleOrDefault(student => student.Id == id));
@@ -186,6 +177,7 @@ public sealed class FakeStudentRepository : IStudentRepository
 public sealed class FakeOrderRepository : IOrderRepository
 {
     public List<Order> Orders { get; } = [];
+    public Result UpdateResult { get; set; } = Result.Success();
 
     public Task<Result> AddAsync(Order order)
     {
@@ -202,8 +194,11 @@ public sealed class FakeOrderRepository : IOrderRepository
     public Task<IReadOnlyList<Order>> GetAllAsync() =>
         Task.FromResult<IReadOnlyList<Order>>(Orders.ToList());
 
+    public Task<IReadOnlyList<Order>> GetByStatusesAsync(IReadOnlyCollection<OrderStatus> statuses) =>
+        Task.FromResult<IReadOnlyList<Order>>(Orders.Where(order => statuses.Contains(order.Status)).ToList());
+
     public Task<Result> UpdateAsync(Order order) =>
-        Task.FromResult(Result.Success());
+        Task.FromResult(UpdateResult);
 
     public Task<Result> DeleteAsync(Guid id)
     {

@@ -1,4 +1,5 @@
-using dotnet_campus_canteen.Domain.Students;
+using Microsoft.AspNetCore.Mvc;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.Students.GetStudentById;
@@ -10,22 +11,17 @@ public class GetStudentByIdEndpoint
     group.MapGet("/{id:guid}", Handle);
   }
 
-  private static async Task<Results<Ok<GetStudentByIdResponse>, NotFound<string>>> Handle(
+  private static async Task<Results<Ok<GetStudentByIdResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      IStudentRepository repo,
-      ILogger<GetStudentByIdEndpoint> logger
+      [FromServices] IQueryHandler<GetStudentByIdQuery, GetStudentByIdResponse> handler
       )
   {
-    logger.LogInformation("Fetching Student with ID {Id}", id);
-    var student = await repo.GetByIdAsync(id);
-    if (student is null)
+    var result = await handler.HandleAsync(new GetStudentByIdQuery(id));
+    if (result.IsFailure)
     {
-      var message = $"Student with ID {id} was not found";
-      logger.LogWarning("Student with ID {Id} not found: {Message}", id, message);
-      return TypedResults.NotFound(message);
+      return result.Error!.ToHttpResult<Ok<GetStudentByIdResponse>>();
     }
 
-    var response = new GetStudentByIdResponse(student.Id, student.FirstName, student.LastName, student.PhoneNumber, student.OrderHistory.ToList());
-    return TypedResults.Ok(response);
+    return TypedResults.Ok(result.Value);
   }
 }

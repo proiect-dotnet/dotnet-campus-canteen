@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.Stocks;
 using Microsoft.EntityFrameworkCore;
@@ -7,49 +8,43 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class SqliteStockRepository : IStockRepository
 {
-  private static readonly object _stockLock = new();
-  private readonly AppDbContext _context;
+  // SemaphoreSlim instead of lock: a lock block cannot contain await
+  private static readonly SemaphoreSlim _stockLock = new(1, 1);
+  private readonly CampusCanteenDbContext _context;
 
-  public SqliteStockRepository(AppDbContext context)
+  public SqliteStockRepository(CampusCanteenDbContext context)
   {
     _context = context;
   }
 
-  public int GetStock(Ingredient ingredient)
+  public async Task<IReadOnlyDictionary<Ingredient, int>> GetAllStocksAsync()
   {
-    lock (_stockLock)
+    await _stockLock.WaitAsync();
+    try
     {
-      var item = _context.Stocks.Find(ingredient);
-      if (item is not null)
-      {
-        _context.Entry(item).Reload();
-      }
-      return item?.Quantity ?? 0;
-    }
-  }
-
-  public IReadOnlyDictionary<Ingredient, int> GetAllStocks()
-  {
-    lock (_stockLock)
-    {
-      var stocks = _context.Stocks.AsNoTracking().ToDictionary(s => s.Ingredient, s => s.Quantity);
+      var stocks = await _context.Stocks.AsNoTracking().ToDictionaryAsync(s => s.Ingredient, s => s.Quantity);
       return new ReadOnlyDictionary<Ingredient, int>(stocks);
     }
+    finally
+    {
+      _stockLock.Release();
+    }
   }
 
-  public void SetStock(Ingredient ingredient, int quantity)
+  public async Task SetStockAsync(Ingredient ingredient, int quantity)
   {
     if (quantity < 0)
     {
       throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity cannot be negative.");
     }
 
-    lock (_stockLock)
+    await _stockLock.WaitAsync();
+    try
     {
-      var item = _context.Stocks.Find(ingredient);
+      var item = await _context.Stocks.FindAsync(ingredient);
       if (item is not null)
       {
-        _context.Entry(item).Reload();
+        await _context.Entry(item).ReloadAsync();
         item.Quantity = quantity;
       }
       else
@@ -57,23 +52,28 @@ public class SqliteStockRepository : IStockRepository
         _context.Stocks.Add(new StockItem { Ingredient = ingredient, Quantity = quantity });
       }
 
-      _context.SaveChanges();
+      await _context.SaveChangesAsync();
+    }
+    finally
+    {
+      _stockLock.Release();
     }
   }
 
-  public void AddStock(Ingredient ingredient, int quantity)
+  public async Task AddStockAsync(Ingredient ingredient, int quantity)
   {
     if (quantity < 0)
     {
       throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity to add cannot be negative.");
     }
 
-    lock (_stockLock)
+    await _stockLock.WaitAsync();
+    try
     {
-      var item = _context.Stocks.Find(ingredient);
+      var item = await _context.Stocks.FindAsync(ingredient);
       if (item is not null)
       {
-        _context.Entry(item).Reload();
+        await _context.Entry(item).ReloadAsync();
         item.Quantity += quantity;
       }
       else
@@ -81,39 +81,37 @@ public class SqliteStockRepository : IStockRepository
         _context.Stocks.Add(new StockItem { Ingredient = ingredient, Quantity = quantity });
       }
 
-      _context.SaveChanges();
+      await _context.SaveChangesAsync();
+    }
+    finally
+    {
+      _stockLock.Release();
     }
   }
 
-  public bool TryDeductStocks(
-      IReadOnlyDictionary<Ingredient, int> requiredStocks,
-      out Ingredient missingIngredient,
-      out int availableQuantity)
+  public async Task<Result> DeductStocksAsync(IReadOnlyDictionary<Ingredient, int> requiredStocks)
   {
     if (requiredStocks.Count == 0)
     {
-      missingIngredient = default;
-      availableQuantity = 0;
-      return true;
+      return Result.Success();
     }
 
-    lock (_stockLock)
+    await _stockLock.WaitAsync();
+    try
     {
       var items = new Dictionary<Ingredient, StockItem>();
       foreach (var (ing, needed) in requiredStocks)
       {
-        var item = _context.Stocks.Find(ing);
+        var item = await _context.Stocks.FindAsync(ing);
         if (item is not null)
         {
-          _context.Entry(item).Reload();
+          await _context.Entry(item).ReloadAsync();
         }
 
         var available = item?.Quantity ?? 0;
         if (available < needed)
         {
-          missingIngredient = ing;
-          availableQuantity = available;
-          return false;
+          return Result.Failure(new Error("InsufficientStock", $"Not enough stock for ingredient '{ing}'. Required: {needed}, Available: {available}"));
         }
 
         items[ing] = item!;
@@ -124,62 +122,26 @@ public class SqliteStockRepository : IStockRepository
         items[ing].Quantity -= needed;
       }
 
-      _context.SaveChanges();
-
-      missingIngredient = default;
-      availableQuantity = 0;
-      return true;
+      await _context.SaveChangesAsync();
+      return Result.Success();
     }
-  }
-
-  public bool TryDeductStock(Ingredient ingredient, int quantity)
-  {
-    if (quantity < 0)
+    catch (DbUpdateConcurrencyException)
     {
-      AddStock(ingredient, -quantity);
-      return true;
+      return Result.Failure(new Error("StockConflict", "Stock was modified concurrently by another request. Please retry."));
     }
-
-    if (quantity == 0)
+    catch (Exception ex)
     {
-      return true;
+      return Result.Failure(new Error("DatabaseError", ex.Message));
     }
-
-    return TryDeductStocks(new Dictionary<Ingredient, int> { [ingredient] = quantity }, out _, out _);
+    finally
+    {
+      _stockLock.Release();
+    }
   }
 
-  public decimal GetPrice(Ingredient ingredient)
+  public async Task<IReadOnlyDictionary<Ingredient, decimal>> GetAllPricesAsync()
   {
-    var item = _context.Stocks.Find(ingredient);
-    return item?.Price ?? 0m;
-  }
-
-  public IReadOnlyDictionary<Ingredient, decimal> GetAllPrices()
-  {
-    var prices = _context.Stocks.AsNoTracking().ToDictionary(s => s.Ingredient, s => s.Price);
+    var prices = await _context.Stocks.AsNoTracking().ToDictionaryAsync(s => s.Ingredient, s => s.Price);
     return new ReadOnlyDictionary<Ingredient, decimal>(prices);
-  }
-
-  public void SetPrice(Ingredient ingredient, decimal price)
-  {
-    if (price < 0)
-    {
-      throw new ArgumentOutOfRangeException(nameof(price), "Price cannot be negative.");
-    }
-
-    lock (_stockLock)
-    {
-      var item = _context.Stocks.Find(ingredient);
-      if (item is not null)
-      {
-        item.Price = price;
-      }
-      else
-      {
-        _context.Stocks.Add(new StockItem { Ingredient = ingredient, Price = price });
-      }
-
-      _context.SaveChanges();
-    }
   }
 }

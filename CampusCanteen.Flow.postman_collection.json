@@ -1,0 +1,583 @@
+{
+  "info": {
+    "name": "Campus Canteen — User Flow",
+    "description": "An end-to-end walkthrough of how the Campus Canteen app is actually used, ordered as a story rather than as isolated endpoint tests.\n\nActors (Keycloak realm roles):\n- kitchen-staff (seed user kitchen1 / kitchen1): builds the catalog, plans the daily menu, manages stock, and drives each order through its lifecycle.\n- student (seed user student1 / student1): registers a profile, browses the menu, places an order, tracks it, and picks it up.\n\nThe flow targets the authenticated /api/v2 surface, so Keycloak must be running (docker compose up -d) and the API must be up (dotnet run on :5119, or Docker on :10000). Set {{baseUrl}} and {{keycloakUrl}} to match your setup.\n\nRun order: just press 'Run' on the whole collection. Each request stores the ids and tokens the later requests need, so the story plays start to finish.\n\nStages:\n0. Sign in     — fetch kitchen-staff and student tokens from Keycloak.\n1. Kitchen setup — create a menu item, open today's daily menu, add the item, top up stock.\n2. Student onboarding — register, then browse the menu and today's daily menu.\n3. Ordering     — student places an order for a pickup window and checks status + ready time.\n4. Fulfilment   — kitchen confirms (cooking), marks ready, then student picks it up.\n5. Alternate    — a second order that the student cancels before cooking.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5119", "type": "string" },
+    { "key": "keycloakUrl", "value": "http://localhost:8080", "type": "string" },
+    { "key": "realm", "value": "campus-canteen", "type": "string" },
+    { "key": "clientId", "value": "campus-canteen-api", "type": "string" },
+    { "key": "kitchenToken", "value": "", "type": "string" },
+    { "key": "studentToken", "value": "", "type": "string" },
+    { "key": "menuItemId", "value": "", "type": "string" },
+    { "key": "dailyMenuId", "value": "", "type": "string" },
+    { "key": "studentId", "value": "", "type": "string" },
+    { "key": "orderId", "value": "", "type": "string" },
+    { "key": "cancelOrderId", "value": "", "type": "string" },
+    { "key": "pickupStart", "value": "", "type": "string" },
+    { "key": "pickupEnd", "value": "", "type": "string" },
+    { "key": "menuDate", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "0. Sign in",
+      "description": "Fetch access tokens from Keycloak using the password grant (public client, no secret), exactly as documented in HOWTORUN.md. Tokens are saved to collection variables and reused as Bearer credentials in the stages below.",
+      "item": [
+        {
+          "name": "Kitchen staff logs in (kitchen1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Keycloak returns a token', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.access_token).to.be.a('string');",
+                  "    pm.collectionVariables.set('kitchenToken', json.access_token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "client_id", "value": "{{clientId}}" },
+                { "key": "username", "value": "kitchen1" },
+                { "key": "password", "value": "kitchen1" },
+                { "key": "grant_type", "value": "password" }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token",
+              "host": ["{{keycloakUrl}}"],
+              "path": ["realms", "{{realm}}", "protocol", "openid-connect", "token"]
+            }
+          }
+        },
+        {
+          "name": "Student logs in (student1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Keycloak returns a token', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.access_token).to.be.a('string');",
+                  "    pm.collectionVariables.set('studentToken', json.access_token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "client_id", "value": "{{clientId}}" },
+                { "key": "username", "value": "student1" },
+                { "key": "password", "value": "student1" },
+                { "key": "grant_type", "value": "password" }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token",
+              "host": ["{{keycloakUrl}}"],
+              "path": ["realms", "{{realm}}", "protocol", "openid-connect", "token"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Kitchen sets up the day",
+      "description": "Kitchen staff build the food catalog and plan what is served today. All of these are KitchenStaff-only write routes on /api/v2/kitchen.",
+      "item": [
+        {
+          "name": "Create a menu item (Grilled Chicken Wrap)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Menu item id is returned', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.id).to.be.a('string');",
+                  "    pm.collectionVariables.set('menuItemId', json.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{kitchenToken}}" } ] },
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Grilled Chicken Wrap\",\n  \"price\": 7.75,\n  \"currency\": 0,\n  \"description\": \"Grilled chicken, tomato, lettuce and mayo in flatbread.\",\n  \"ingredients\": [\"Bread\", \"Chicken\", \"Tomato\", \"Lettuce\", \"Mayo\"]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/kitchen/menuitem/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "kitchen", "menuitem", ""]
+            }
+          }
+        },
+        {
+          "name": "Open today's daily menu",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Today's date (yyyy-MM-dd), used both here and when the student browses by date.",
+                  "var today = new Date().toISOString().split('T')[0];",
+                  "pm.collectionVariables.set('menuDate', today);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Daily menu id is returned', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.id).to.be.a('string');",
+                  "    pm.collectionVariables.set('dailyMenuId', json.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{kitchenToken}}" } ] },
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"date\": \"{{menuDate}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/kitchen/dailymenus/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "kitchen", "dailymenus", ""]
+            }
+          }
+        },
+        {
+          "name": "Add the menu item to today's menu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Item added to daily menu', function () {",
+                  "    pm.expect([200, 201]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{kitchenToken}}" } ] },
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"menuItemId\": \"{{menuItemId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/kitchen/dailymenus/{{dailyMenuId}}/menuitems",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "kitchen", "dailymenus", "{{dailyMenuId}}", "menuitems"]
+            }
+          }
+        },
+        {
+          "name": "Top up chicken stock",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Stock updated', function () {",
+                  "    pm.expect([200, 201]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{kitchenToken}}" } ] },
+            "method": "PUT",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 500\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/kitchen/stocks/Chicken",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "kitchen", "stocks", "Chicken"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Student onboarding & browsing",
+      "description": "A student registers a profile, then browses what the kitchen just published. Registration and profile routes require the student role; browsing requires only an authenticated user.",
+      "item": [
+        {
+          "name": "Register student profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Student id is returned', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.id).to.be.a('string');",
+                  "    pm.collectionVariables.set('studentId', json.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{studentToken}}" } ] },
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Jamie\",\n  \"lastName\": \"Rivera\",\n  \"phoneNumber\": \"+40712000111\",\n  \"allergies\": [\"Peanuts\"]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/student/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "student", ""]
+            }
+          }
+        },
+        {
+          "name": "Browse all menu items",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{studentToken}}" } ] },
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/student/menuitem/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "student", "menuitem", ""]
+            }
+          }
+        },
+        {
+          "name": "View today's daily menu by date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{studentToken}}" } ] },
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/student/dailymenus/date/{{menuDate}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "student", "dailymenus", "date", "{{menuDate}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Student places an order",
+      "description": "The student orders the wrap for a pickup window later today, then tracks it. The pickup window is generated ~2 hours ahead to stay before the daily 10:00 order cutoff logic only matters for same-day lunchtime windows; adjust if you run this after 10:00 local time.",
+      "item": [
+        {
+          "name": "Place order for the Grilled Chicken Wrap",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Build a pickup window starting ~2h from now, lasting 15 minutes.",
+                  "var start = new Date(Date.now() + 2 * 60 * 60 * 1000);",
+                  "var end = new Date(start.getTime() + 15 * 60 * 1000);",
+                  "pm.collectionVariables.set('pickupStart', start.toISOString());",
+                  "pm.collectionVariables.set('pickupEnd', end.toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Order id and Placed status returned', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.id).to.be.a('string');",
+                  "    pm.collectionVariables.set('orderId', json.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{studentToken}}" } ] },
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentId\": \"{{studentId}}\",\n  \"pickupWindow\": {\n    \"start\": \"{{pickupStart}}\",\n    \"end\": \"{{pickupEnd}}\"\n  },\n  \"lines\": [\n    {\n      \"menuItemId\": \"{{menuItemId}}\",\n      \"quantity\": 1\n    }\n  ],\n  \"acknowledgeAllergens\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/student/orders/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "student", "orders", ""]
+            }
+          }
+        },
+        {
+          "name": "Check order status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{kitchenToken}}" } ] },
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/kitchen/orders/{{orderId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "kitchen", "orders", "{{orderId}}", "status"]
+            }
+          }
+        },
+        {
+          "name": "Check estimated ready time",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{studentToken}}" } ] },
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/student/orders/{{orderId}}/ready-time",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "student", "orders", "{{orderId}}", "ready-time"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Kitchen fulfils the order",
+      "description": "Kitchen staff drive the order through its lifecycle: confirm (-> Cooking), mark ready (-> Ready), then record pickup (-> PickedUp).",
+      "item": [
+        {
+          "name": "Confirm order (start cooking)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{kitchenToken}}" } ] },
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/kitchen/orders/{{orderId}}/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "kitchen", "orders", "{{orderId}}", "confirm"]
+            }
+          }
+        },
+        {
+          "name": "Mark order ready",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{kitchenToken}}" } ] },
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/kitchen/orders/{{orderId}}/ready",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "kitchen", "orders", "{{orderId}}", "ready"]
+            }
+          }
+        },
+        {
+          "name": "Mark order picked up",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{kitchenToken}}" } ] },
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/kitchen/orders/{{orderId}}/picked-up",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "kitchen", "orders", "{{orderId}}", "picked-up"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Alternate path — student cancels",
+      "description": "Shows the cancel branch of the lifecycle: the student places a second order, then cancels it while it is still Placed.",
+      "item": [
+        {
+          "name": "Place a second order",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var start = new Date(Date.now() + 3 * 60 * 60 * 1000);",
+                  "var end = new Date(start.getTime() + 15 * 60 * 1000);",
+                  "pm.collectionVariables.set('pickupStart', start.toISOString());",
+                  "pm.collectionVariables.set('pickupEnd', end.toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Second order id returned', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.collectionVariables.set('cancelOrderId', json.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{studentToken}}" } ] },
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentId\": \"{{studentId}}\",\n  \"pickupWindow\": {\n    \"start\": \"{{pickupStart}}\",\n    \"end\": \"{{pickupEnd}}\"\n  },\n  \"lines\": [\n    {\n      \"menuItemId\": \"{{menuItemId}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"acknowledgeAllergens\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/student/orders/",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "student", "orders", ""]
+            }
+          }
+        },
+        {
+          "name": "Cancel the second order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{studentToken}}" } ] },
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/student/orders/{{cancelOrderId}}/cancel",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "student", "orders", "{{cancelOrderId}}", "cancel"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -16,7 +17,7 @@ public class UpdateStockCountEndpoint
   private static async Task<Results<Ok<UpdateStockCountResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> HandleByRoute(
       Ingredient ingredient,
       UpdateStockCountRequest request,
-      ICommandHandler<UpdateStockCountCommand, UpdateStockCountResponse> handler)
+      [FromServices] ICommandHandler<UpdateStockCountCommand, UpdateStockCountResponse> handler)
   {
     var command = new UpdateStockCountCommand(ingredient, request.Quantity);
     var result = await handler.HandleAsync(command);
@@ -30,7 +31,7 @@ public class UpdateStockCountEndpoint
 
   private static async Task<Results<Ok<UpdateStockCountResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> HandleByBody(
       UpdateStockCountRequest request,
-      ICommandHandler<UpdateStockCountCommand, UpdateStockCountResponse> handler)
+      [FromServices] ICommandHandler<UpdateStockCountCommand, UpdateStockCountResponse> handler)
   {
     if (!request.Ingredient.HasValue)
     {

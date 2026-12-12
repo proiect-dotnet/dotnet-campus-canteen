@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Features.Forecasting;
 using dotnet_campus_canteen.Features.Kitchen;
 using dotnet_campus_canteen.Features.MenuItems;
 using dotnet_campus_canteen.Features.Orders;
+using dotnet_campus_canteen.Features.Reports;
 using dotnet_campus_canteen.Features.Stocks;
 using dotnet_campus_canteen.Features.Students;
 
@@ -19,13 +20,11 @@ public static class EndpointExtensions
     app.MapKitchenEndpoints();
     app.MapStockEndpoints();
     app.MapForecastEndpoints();
+    app.MapReportsEndpoints();
+    app.MapAccountFeatureEndpoints();
+    app.MapOfferEndpoints();
+    app.MapPickupRecommendationEndpoints();
 
     return app;
   }
-
-  public static IEndpointRouteBuilder MapApiEndpoints(this IEndpointRouteBuilder app)
-  {
-    return app.MapEndpoints();
-  }
 }
-

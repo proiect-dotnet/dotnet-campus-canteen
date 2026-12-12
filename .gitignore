@@ -12,3 +12,6 @@ dotnet-campus-canteen.UnitTests/TestResults/
 *.db
 *.db-shm
 *.db-wal
+
+# Local-only Docker overrides (e.g. Keycloak on another port)
+docker-compose.override.yaml

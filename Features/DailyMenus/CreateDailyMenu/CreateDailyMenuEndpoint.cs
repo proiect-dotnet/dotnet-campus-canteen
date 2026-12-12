@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class CreateDailyMenuEndpoint
 
   private static async Task<Results<Created<CreateDailyMenuResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       CreateDailyMenuRequest request,
-      ICommandHandler<CreateDailyMenuCommand, CreateDailyMenuResponse> handler
+      [FromServices] ICommandHandler<CreateDailyMenuCommand, CreateDailyMenuResponse> handler
       )
   {
     var command = new CreateDailyMenuCommand(request.Date);

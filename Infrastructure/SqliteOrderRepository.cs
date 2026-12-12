@@ -6,9 +6,9 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class SqliteOrderRepository : IOrderRepository
 {
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
 
-  public SqliteOrderRepository(AppDbContext context)
+  public SqliteOrderRepository(CampusCanteenDbContext context)
   {
     _context = context;
   }
@@ -26,6 +26,10 @@ public class SqliteOrderRepository : IOrderRepository
       await _context.Orders.AddAsync(order);
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("OrderConflict", "The order was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {
@@ -47,6 +51,10 @@ public class SqliteOrderRepository : IOrderRepository
       await _context.SaveChangesAsync();
       return Result.Success();
     }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("OrderConflict", "The order was modified by another request. Please retry with the latest version."));
+    }
     catch (Exception ex)
     {
       return Result.Failure(new Error("DatabaseError", ex.Message));
@@ -57,6 +65,28 @@ public class SqliteOrderRepository : IOrderRepository
   {
     var orders = await _context.Orders.AsNoTracking().ToListAsync();
     return orders.AsReadOnly();
+  }
+
+  public async Task<IReadOnlyList<Order>> GetByStatusesAsync(IReadOnlyCollection<OrderStatus> statuses)
+  {
+    var orders = await _context.Orders
+      .AsNoTracking()
+      .Where(o => statuses.Contains(o.Status))
+      .ToListAsync();
+    return orders.AsReadOnly();
+  }
+
+  public async Task<IReadOnlyList<Order>> GetActiveByPickupDateRangeAsync(DateTime fromInclusive, DateTime toExclusive)
+  {
+    var activeOrders = await _context.Orders
+      .AsNoTracking()
+      .Where(o => o.Status != OrderStatus.Cancelled)
+      .ToListAsync();
+
+    return activeOrders
+      .Where(o => o.PickupWindow.Start >= fromInclusive && o.PickupWindow.Start < toExclusive)
+      .ToList()
+      .AsReadOnly();
   }
 
   public async Task<Order?> GetByIdAsync(Guid id)
@@ -91,6 +121,10 @@ public class SqliteOrderRepository : IOrderRepository
 
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("OrderConflict", "The order was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {

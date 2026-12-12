@@ -23,11 +23,11 @@ public record PickupWindow
         $"Can't set PickupWindow.End to a time before or equal to Start | Provided Start: {start}, End: {end}"));
     }
 
-    if (end - start != TimeSpan.FromMinutes(15))
+    if (end - start != TimeSpan.FromMinutes(PickupWindowAvailabilityService.WindowDurationMinutes))
     {
       return Result.Failure<PickupWindow>(new Error(
         "InvalidPickupWindow",
-        $"Can't set PickupWindow duration to anything other than 15 minutes | Provided Duration: {end - start}"));
+        $"Can't set PickupWindow duration to anything other than {PickupWindowAvailabilityService.WindowDurationMinutes} minutes | Provided Duration: {end - start}"));
     }
 
     return Result.Success(new PickupWindow(start, end));

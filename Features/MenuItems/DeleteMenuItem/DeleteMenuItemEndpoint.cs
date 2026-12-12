@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class DeleteMenuItemEndpoint
 
   private static async Task<Results<NoContent, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      ICommandHandler<DeleteMenuItemCommand> handler
+      [FromServices] ICommandHandler<DeleteMenuItemCommand> handler
       )
   {
     var result = await handler.HandleAsync(new DeleteMenuItemCommand(id));

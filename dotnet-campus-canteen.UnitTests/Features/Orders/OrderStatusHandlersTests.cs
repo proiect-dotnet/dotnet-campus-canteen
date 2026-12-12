@@ -14,7 +14,8 @@ public sealed class MarkOrderReadyHandlerTests
 {
     private readonly FakeOrderRepository _repo = new();
 
-    private MarkOrderReadyHandler Handler() => new(_repo, NullLogger<MarkOrderReadyHandler>.Instance);
+    private MarkOrderReadyHandler Handler() =>
+        new(_repo, NullLogger<MarkOrderReadyHandler>.Instance);
 
     [Fact]
     public async Task Given_CookingOrder_When_MarkingReady_Then_ReturnsReady()
@@ -122,7 +123,8 @@ public sealed class MarkOrderNoShowHandlerTests
 {
     private readonly FakeOrderRepository _repo = new();
 
-    private MarkOrderNoShowHandler Handler() => new(_repo, NullLogger<MarkOrderNoShowHandler>.Instance);
+    private MarkOrderNoShowHandler Handler() =>
+        new(_repo, NullLogger<MarkOrderNoShowHandler>.Instance);
 
     [Fact]
     public async Task Given_ReadyOrder_When_MarkingNoShow_Then_ReturnsNoShow()

@@ -8,11 +8,16 @@ public class MarkOrderReadyHandler : ICommandHandler<MarkOrderReadyCommand, Mark
 {
   private readonly IOrderRepository _repo;
   private readonly ILogger<MarkOrderReadyHandler> _logger;
+  private readonly IUnitOfWork? _unitOfWork;
 
-  public MarkOrderReadyHandler(IOrderRepository repo, ILogger<MarkOrderReadyHandler> logger)
+  public MarkOrderReadyHandler(
+    IOrderRepository repo,
+    ILogger<MarkOrderReadyHandler> logger,
+    IUnitOfWork? unitOfWork = null)
   {
     _repo = repo;
     _logger = logger;
+    _unitOfWork = unitOfWork;
   }
 
   public async Task<Result<MarkOrderReadyResponse>> HandleAsync(MarkOrderReadyCommand command)
@@ -33,14 +38,27 @@ public class MarkOrderReadyHandler : ICommandHandler<MarkOrderReadyCommand, Mark
       return Result.Failure<MarkOrderReadyResponse>(transitionResult.Error!);
     }
 
-    var updateResult = await _repo.UpdateAsync(order);
-    if (updateResult.IsFailure)
+    async Task<Result<MarkOrderReadyResponse>> PersistAsync()
     {
-      _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", command.Id, updateResult.Error!.Message);
-      return Result.Failure<MarkOrderReadyResponse>(updateResult.Error!);
+      var updateResult = await _repo.UpdateAsync(order);
+      if (updateResult.IsFailure)
+      {
+        _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", command.Id, updateResult.Error!.Message);
+        return Result.Failure<MarkOrderReadyResponse>(updateResult.Error!);
+      }
+
+      return Result.Success(new MarkOrderReadyResponse(order.Id, order.Status));
+    }
+
+    var persistenceResult = _unitOfWork is null
+        ? await PersistAsync()
+        : await _unitOfWork.ExecuteAsync(PersistAsync);
+    if (persistenceResult.IsFailure)
+    {
+      return persistenceResult;
     }
 
     _logger.LogInformation("Successfully marked Order with ID {Id} as Ready", command.Id);
-    return Result.Success(new MarkOrderReadyResponse(order.Id, order.Status));
+    return persistenceResult;
   }
 }

@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.Extensions.Configuration;
 
 namespace dotnet_campus_canteen.Infrastructure.Encryption;
 
@@ -20,14 +19,25 @@ public class AesEncryptionService : IEncryptionService
   public static AesEncryptionService Instance { get; } = new();
 
   public AesEncryptionService()
-    : this((IConfiguration?)null)
+    : this((IConfiguration?)null, null)
   {
   }
 
-  public AesEncryptionService(IConfiguration? configuration)
+  [ActivatorUtilitiesConstructor]
+  public AesEncryptionService(IConfiguration? configuration, IHostEnvironment? environment = null)
     : this(
-        ResolveKey(configuration?["Encryption:Key"], DefaultAesKey, 32),
-        ResolveKey(configuration?["Encryption:HmacKey"], DefaultHmacKey, 64))
+        ResolveKey(
+          configuration?["Encryption:Key"],
+          DefaultAesKey,
+          32,
+          "Encryption:Key",
+          requireConfigured: IsStrictEnvironment(environment)),
+        ResolveKey(
+          configuration?["Encryption:HmacKey"],
+          DefaultHmacKey,
+          64,
+          "Encryption:HmacKey",
+          requireConfigured: IsStrictEnvironment(environment)))
   {
   }
 
@@ -134,10 +144,20 @@ public class AesEncryptionService : IEncryptionService
     return Convert.ToHexString(hashBytes).ToLowerInvariant();
   }
 
-  private static byte[] ResolveKey(string? value, byte[] fallback, int expectedLength)
+  private static bool IsStrictEnvironment(IHostEnvironment? environment) =>
+    environment is not null
+    && !environment.IsDevelopment()
+    && !environment.IsEnvironment("Testing");
+
+  private static byte[] ResolveKey(string? value, byte[] fallback, int expectedLength, string keyName, bool requireConfigured)
   {
     if (string.IsNullOrWhiteSpace(value))
     {
+      if (requireConfigured)
+      {
+        throw new InvalidOperationException($"Encryption key '{keyName}' must be configured in non-development environments.");
+      }
+
       return fallback;
     }
 
@@ -167,6 +187,6 @@ public class AesEncryptionService : IEncryptionService
       // ignored
     }
 
-    return fallback;
+    throw new InvalidOperationException($"Encryption key '{keyName}' is invalid; expected {expectedLength} bytes in hex or base64 format.");
   }
 }

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class CancelOrderEndpoint
 
   public static async Task<Results<Ok<CancelOrderResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      ICommandHandler<CancelOrderCommand, CancelOrderResponse> handler)
+      [FromServices] ICommandHandler<CancelOrderCommand, CancelOrderResponse> handler)
   {
     var command = new CancelOrderCommand(id);
     var result = await handler.HandleAsync(command);

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class DeleteDailyMenuEndpoint
 
   private static async Task<Results<NoContent, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      ICommandHandler<DeleteDailyMenuCommand> handler
+      [FromServices] ICommandHandler<DeleteDailyMenuCommand> handler
       )
   {
     var result = await handler.HandleAsync(new DeleteDailyMenuCommand(id));

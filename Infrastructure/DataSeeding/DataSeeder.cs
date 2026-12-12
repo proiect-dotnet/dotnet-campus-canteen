@@ -9,22 +9,66 @@ namespace dotnet_campus_canteen.Infrastructure.DataSeeding;
 
 public class DataSeeder : IDataSeeder
 {
-    private static readonly (string Name, string Description, decimal Price, Ingredient[] Ingredients, string Slug)[] CatalogTemplates =
+    // Seed stock quantity range per ingredient (inclusive lower, exclusive upper).
+    private const int MinSeedStockQuantity = 250;
+    private const int MaxSeedStockQuantityExclusive = 600;
+
+    // Seed ingredient price: random in [PriceBase, PriceBase + PriceSpan) dollars, rounded to PriceDecimals.
+    private const double SeedPriceBase = 1.0;
+    private const double SeedPriceSpan = 5.0;
+    private const int SeedPriceDecimals = 2;
+
+    // Items per daily menu: random in [MinMenuItemsPerDay, MaxMenuItemsPerDayExclusive) => 4-8 inclusive.
+    private const int MinMenuItemsPerDay = 4;
+    private const int MaxMenuItemsPerDayExclusive = 9;
+
+    // Number of distinct days for which pickup slots are generated.
+    private const int MaxSeedSlotDays = 3;
+
+    // Per-slot crowding cap in seed data (keeps generated orders below the slot limit).
+    private const int MaxOrdersPerSeedSlot = 8;
+
+    // Lines per order: random in [MinOrderLines, MaxOrderLinesExclusive) => 1-3 inclusive.
+    private const int MinOrderLines = 1;
+    private const int MaxOrderLinesExclusive = 4;
+
+    // Quantity per order line: random in [MinLineQuantity, MaxLineQuantityExclusive) => 1-2 inclusive.
+    private const int MinLineQuantity = 1;
+    private const int MaxLineQuantityExclusive = 3;
+
+    // Chance that a line removes a random ingredient: IngredientRemovalChancePercent out of PercentageDenominator.
+    private const int PercentageDenominator = 100;
+    private const int IngredientRemovalChancePercent = 15;
+
+    // Cumulative status thresholds over a roll in [0, PercentageDenominator):
+    // roll < PickedUpThreshold => PickedUp (0-19, 20%);
+    // PickedUpThreshold..CancelledThreshold => Cancelled (20-24, 5%);
+    // CancelledThreshold..NoShowThreshold => NoShow (25-29, 5%); otherwise left as placed.
+    private const int PickedUpThreshold = 20;
+    private const int CancelledThreshold = 25;
+    private const int NoShowStatusThreshold = 30;
+
+    // Default canteen service hours used when DataSeederOptions does not override them.
+    private static readonly int[] DefaultLunchHours = [11, 12, 13];
+    private static readonly int[] DefaultDinnerHours = [17, 18];
+    private static readonly int[] DefaultSlotMinutes = [0, 15, 30, 45];
+
+    private static readonly (string Name, string Description, decimal Price, Ingredient[] Ingredients, string Slug, string[] DietaryTags)[] CatalogTemplates =
     [
-        ("Classic Cheeseburger", "Juicy beef patty with melted cheese, lettuce, tomato, and ketchup on a soft bun.", 7.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Ketchup], "cheeseburger"),
-        ("Double Beef Burger", "Two hearty beef patties, double cheese, and mayo on a toasted bun.", 10.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Mayo], "double-beef-burger"),
-        ("Crispy Chicken Burger", "Tender chicken breast with crisp lettuce and creamy mayo on a bun.", 8.25m, [Ingredient.Bun, Ingredient.Chicken, Ingredient.Lettuce, Ingredient.Mayo], "chicken-burger"),
-        ("Campus Club Sandwich", "Layered sandwich with chicken, lettuce, tomato, cheese, and mayo on sliced bread.", 6.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Mayo], "club-sandwich"),
-        ("Bacon & Egg Sandwich", "Hearty fried egg with cheese and ketchup on toasted bread.", 5.25m, [Ingredient.Bread, Ingredient.Egg, Ingredient.Cheese, Ingredient.Ketchup], "egg-sandwich"),
-        ("Grilled Chicken Rice Bowl", "Steamed white rice topped with seasoned chicken breast, egg, and fresh lettuce.", 9.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Lettuce], "chicken-rice-bowl"),
-        ("Canteen Fried Rice", "Wok-fried rice tossed with egg, potato cubes, and ketchup.", 7.00m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Potato, Ingredient.Ketchup], "fried-rice"),
-        ("Loaded French Fries", "Crispy golden potato fries topped with melted cheese, ketchup, and mayo.", 4.50m, [Ingredient.Potato, Ingredient.Cheese, Ingredient.Ketchup, Ingredient.Mayo], "loaded-fries"),
-        ("Classic French Fries", "Golden crispy salted potato fries served with ketchup.", 3.50m, [Ingredient.Potato, Ingredient.Ketchup], "classic-fries"),
-        ("Garden Fresh Salad", "Crisp lettuce, diced tomatoes, shredded cheese, and mayo dressing.", 5.50m, [Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Cheese, Ingredient.Mayo], "garden-salad"),
-        ("Chicken & Tomato Wrap", "Grilled chicken, ripe tomato slices, lettuce, and mayo wrapped in flatbread.", 7.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Tomato, Ingredient.Lettuce, Ingredient.Mayo], "chicken-wrap"),
-        ("Cheesy Potato Wedges", "Seasoned baked potato wedges drizzled with warm melted cheese.", 4.75m, [Ingredient.Potato, Ingredient.Cheese], "potato-wedges"),
-        ("Protein Power Bowl", "Double portion of chicken and eggs over seasoned rice with lettuce.", 11.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Egg, Ingredient.Lettuce], "protein-bowl"),
-        ("Egg & Rice Breakfast", "Steamed rice served with two sunny-side eggs and ketchup.", 5.75m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Egg, Ingredient.Ketchup], "egg-rice")
+        ("Classic Cheeseburger", "Juicy beef patty with melted cheese, lettuce, tomato, and ketchup on a soft bun.", 7.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Ketchup], "cheeseburger", []),
+        ("Double Beef Burger", "Two hearty beef patties, double cheese, and mayo on a toasted bun.", 10.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Mayo], "double-beef-burger", []),
+        ("Crispy Chicken Burger", "Tender chicken breast with crisp lettuce and creamy mayo on a bun.", 8.25m, [Ingredient.Bun, Ingredient.Chicken, Ingredient.Lettuce, Ingredient.Mayo], "chicken-burger", [DietaryTags.DairyFree]),
+        ("Campus Club Sandwich", "Layered sandwich with chicken, lettuce, tomato, cheese, and mayo on sliced bread.", 6.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Mayo], "club-sandwich", []),
+        ("Bacon & Egg Sandwich", "Hearty fried egg with cheese and ketchup on toasted bread.", 5.25m, [Ingredient.Bread, Ingredient.Egg, Ingredient.Cheese, Ingredient.Ketchup], "egg-sandwich", []),
+        ("Grilled Chicken Rice Bowl", "Steamed white rice topped with seasoned chicken breast, egg, and fresh lettuce.", 9.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Lettuce], "chicken-rice-bowl", [DietaryTags.DairyFree]),
+        ("Canteen Fried Rice", "Wok-fried rice tossed with egg, potato cubes, and ketchup.", 7.00m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Potato, Ingredient.Ketchup], "fried-rice", [DietaryTags.Vegetarian, DietaryTags.DairyFree]),
+        ("Loaded French Fries", "Crispy golden potato fries topped with melted cheese, ketchup, and mayo.", 4.50m, [Ingredient.Potato, Ingredient.Cheese, Ingredient.Ketchup, Ingredient.Mayo], "loaded-fries", [DietaryTags.Vegetarian]),
+        ("Classic French Fries", "Golden crispy salted potato fries served with ketchup.", 3.50m, [Ingredient.Potato, Ingredient.Ketchup], "classic-fries", [DietaryTags.Post, DietaryTags.Vegan, DietaryTags.Vegetarian, DietaryTags.DairyFree]),
+        ("Garden Fresh Salad", "Crisp lettuce, diced tomatoes, shredded cheese, and mayo dressing.", 5.50m, [Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Cheese, Ingredient.Mayo], "garden-salad", [DietaryTags.Vegetarian]),
+        ("Chicken & Tomato Wrap", "Grilled chicken, ripe tomato slices, lettuce, and mayo wrapped in flatbread.", 7.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Tomato, Ingredient.Lettuce, Ingredient.Mayo], "chicken-wrap", [DietaryTags.DairyFree]),
+        ("Cheesy Potato Wedges", "Seasoned baked potato wedges drizzled with warm melted cheese.", 4.75m, [Ingredient.Potato, Ingredient.Cheese], "potato-wedges", [DietaryTags.Vegetarian]),
+        ("Protein Power Bowl", "Double portion of chicken and eggs over seasoned rice with lettuce.", 11.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Egg, Ingredient.Lettuce], "protein-bowl", [DietaryTags.DairyFree]),
+        ("Egg & Rice Breakfast", "Steamed rice served with two sunny-side eggs and ketchup.", 5.75m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Egg, Ingredient.Ketchup], "egg-rice", [DietaryTags.Vegetarian, DietaryTags.DairyFree])
     ];
 
     private static readonly string[] FirstNames =
@@ -41,7 +85,7 @@ public class DataSeeder : IDataSeeder
         "Lee", "Perez", "Thompson", "White", "Harris", "Sanchez", "Clark", "Ramirez", "Lewis", "Robinson"
     ];
 
-    public async Task SeedAsync(AppDbContext db, DataSeederOptions? options = null, CancellationToken cancellationToken = default)
+    public async Task SeedAsync(CampusCanteenDbContext db, DataSeederOptions? options = null, CancellationToken cancellationToken = default)
     {
         options ??= new DataSeederOptions();
         var random = options.Seed.HasValue ? new Random(options.Seed.Value) : new Random();
@@ -54,15 +98,15 @@ public class DataSeeder : IDataSeeder
         {
             if (existingMap.TryGetValue(ing, out var stock))
             {
-                stock.Quantity = Math.Max(stock.Quantity, random.Next(250, 600));
+                stock.Quantity = Math.Max(stock.Quantity, random.Next(MinSeedStockQuantity, MaxSeedStockQuantityExclusive));
             }
             else
             {
                 db.Stocks.Add(new StockItem
                 {
                     Ingredient = ing,
-                    Quantity = random.Next(250, 600),
-                    Price = Math.Round((decimal)(random.NextDouble() * 5.0 + 1.0), 2)
+                    Quantity = random.Next(MinSeedStockQuantity, MaxSeedStockQuantityExclusive),
+                    Price = Math.Round((decimal)(random.NextDouble() * SeedPriceSpan + SeedPriceBase), SeedPriceDecimals)
                 });
             }
         }
@@ -82,7 +126,8 @@ public class DataSeeder : IDataSeeder
                 name: name,
                 imgUrl: imgUrl,
                 description: template.Description,
-                ingredients: template.Ingredients
+                ingredients: template.Ingredients,
+                dietaryTags: template.DietaryTags
             );
 
             if (itemResult.IsSuccess)
@@ -104,7 +149,7 @@ public class DataSeeder : IDataSeeder
 
             var dailyMenu = dailyMenuResult.Value;
             // Pick a randomized subset of menu items (between 4 and 8, or all if fewer)
-            int itemsToPick = Math.Min(menuItems.Count, Math.Max(1, random.Next(4, 9)));
+            int itemsToPick = Math.Min(menuItems.Count, Math.Max(1, random.Next(MinMenuItemsPerDay, MaxMenuItemsPerDayExclusive)));
             var shuffledItems = menuItems.OrderBy(_ => random.Next()).Take(itemsToPick).ToList();
 
             foreach (var item in shuffledItems)
@@ -138,20 +183,20 @@ public class DataSeeder : IDataSeeder
         {
             // Available 15-minute pickup slots across the daily menu dates
             var slots = new List<PickupWindow>();
-            for (int d = 0; d < Math.Max(1, Math.Min(3, options.DailyMenuCount)); d++)
+            // Service hours come from configuration via DataSeederOptions; fall back to the canteen defaults.
+            int[] lunchHours = options.LunchHours ?? DefaultLunchHours;
+            int[] dinnerHours = options.DinnerHours ?? DefaultDinnerHours;
+            int[] minutes = options.SlotMinutes ?? DefaultSlotMinutes;
+            for (int d = 0; d < Math.Max(1, Math.Min(MaxSeedSlotDays, options.DailyMenuCount)); d++)
             {
                 var targetDate = today.AddDays(d);
-                // Canteen lunch (11:00 - 14:00) and dinner (17:00 - 19:00)
-                int[] lunchHours = [11, 12, 13];
-                int[] dinnerHours = [17, 18];
-                int[] minutes = [0, 15, 30, 45];
 
                 foreach (var h in lunchHours.Concat(dinnerHours))
                 {
                     foreach (var m in minutes)
                     {
                         var start = targetDate.ToDateTime(new TimeOnly(h, m), DateTimeKind.Utc);
-                        var windowResult = PickupWindow.Create(start, start.AddMinutes(15));
+                        var windowResult = PickupWindow.Create(start, start.AddMinutes(PickupWindowAvailabilityService.WindowDurationMinutes));
                         if (windowResult.IsSuccess)
                         {
                             slots.Add(windowResult.Value);
@@ -167,7 +212,7 @@ public class DataSeeder : IDataSeeder
                 var student = students[random.Next(students.Count)];
 
                 // Pick an available slot that is not too crowded (max 8 per slot in seed data)
-                var availableSlots = slots.Where(s => !slotUsage.TryGetValue(s, out int count) || count < 8).ToList();
+                var availableSlots = slots.Where(s => !slotUsage.TryGetValue(s, out int count) || count < MaxOrdersPerSeedSlot).ToList();
                 if (availableSlots.Count == 0)
                 {
                     availableSlots = slots;
@@ -176,15 +221,15 @@ public class DataSeeder : IDataSeeder
                 slotUsage[selectedSlot] = slotUsage.GetValueOrDefault(selectedSlot, 0) + 1;
 
                 // Pick 1 to 3 distinct menu items
-                int lineCount = Math.Min(menuItems.Count, random.Next(1, 4));
+                int lineCount = Math.Min(menuItems.Count, random.Next(MinOrderLines, MaxOrderLinesExclusive));
                 var selectedItems = menuItems.OrderBy(_ => random.Next()).Take(lineCount).ToList();
 
                 var orderLines = new List<OrderLine>();
                 foreach (var item in selectedItems)
                 {
-                    int quantity = random.Next(1, 3);
+                    int quantity = random.Next(MinLineQuantity, MaxLineQuantityExclusive);
                     List<Ingredient>? removed = null;
-                    if (item.Ingredients.Count > 0 && random.Next(100) < 15)
+                    if (item.Ingredients.Count > 0 && random.Next(PercentageDenominator) < IngredientRemovalChancePercent)
                     {
                         var ingList = item.Ingredients.ToList();
                         removed = [ingList[random.Next(ingList.Count)]];
@@ -205,17 +250,17 @@ public class DataSeeder : IDataSeeder
                 var order = orderResult.Value;
                 student.AddOrder(order.Id);
 
-                // Distribute status
-                int roll = random.Next(100);
-                if (roll < 20)
+                // Distribute status using a single roll in [0, PercentageDenominator) with cumulative thresholds.
+                int roll = random.Next(PercentageDenominator);
+                if (roll < PickedUpThreshold)
                 {
                     order.MarkPickedUp();
                 }
-                else if (roll < 25)
+                else if (roll < CancelledThreshold)
                 {
                     order.Cancel();
                 }
-                else if (roll < 30)
+                else if (roll < NoShowStatusThreshold)
                 {
                     order.MarkNoShow();
                 }

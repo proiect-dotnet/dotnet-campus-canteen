@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.Allergens;
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
@@ -18,6 +19,8 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
   private readonly ILogger<CreateOrderHandler> _logger;
   private readonly int _maxOrdersPerWindow;
   private readonly TimeProvider _timeProvider;
+  private readonly IUnitOfWork? _unitOfWork;
+  private readonly TimeOnly _orderCutoff;
 
   public static readonly TimeOnly OrderCutoff = new(10, 0);
 
@@ -28,7 +31,9 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       IStockRepository stockRepo,
       ILogger<CreateOrderHandler> logger,
       TimeProvider timeProvider,
-      IOptions<PickupWindowOptions>? options = null)
+      IOptions<PickupWindowOptions>? options = null,
+      IUnitOfWork? unitOfWork = null,
+      IOptions<OrdersOptions>? ordersOptions = null)
   {
     _orderRepo = orderRepo;
     _studentRepo = studentRepo;
@@ -36,26 +41,22 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     _stockRepo = stockRepo;
     _logger = logger;
     _timeProvider = timeProvider;
-    var configuredLimit = options?.Value?.MaxOrdersPerWindow;
-    _maxOrdersPerWindow = configuredLimit is >= 15 and <= 25
-        ? configuredLimit.Value
-        : PickupWindowAvailabilityService.DefaultMaxOrdersPerWindow;
+    _unitOfWork = unitOfWork;
+    _maxOrdersPerWindow = options?.Value?.GetEffectiveMaxOrdersPerWindow()
+        ?? PickupWindowAvailabilityService.DefaultMaxOrdersPerWindow;
+
+    // Use the configured cutoff when present and valid; otherwise fall back to the static default
+    // so the two sibling handlers that reference CreateOrderHandler.OrderCutoff stay consistent.
+    var cutoffHour = ordersOptions?.Value?.OrderCutoffHour;
+    var cutoffMinute = ordersOptions?.Value?.OrderCutoffMinute;
+    _orderCutoff = cutoffHour is >= 0 and <= 23 && cutoffMinute is >= 0 and <= 59
+        ? new TimeOnly(cutoffHour.Value, cutoffMinute.Value)
+        : OrderCutoff;
   }
 
   public async Task<Result<CreateOrderResponse>> HandleAsync(CreateOrderCommand command)
   {
     _logger.LogInformation("Creating new Order for Student {StudentId}", command.StudentId);
-
-    // Orders close at 10:00 on the same day
-    var now = _timeProvider.GetLocalNow();
-    if (TimeOnly.FromTimeSpan(now.TimeOfDay) >= OrderCutoff)
-    {
-      var error = new Error(
-        "OrdersClosedForToday",
-        $"Orders close at {OrderCutoff} each day. Current time: {now:HH:mm}");
-      _logger.LogWarning("Cannot place order after {Cutoff}: {Message}", OrderCutoff, error.Message);
-      return Result.Failure<CreateOrderResponse>(error);
-    }
 
     var student = await _studentRepo.GetByIdAsync(command.StudentId);
     if (student is null)
@@ -63,6 +64,14 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       var error = new Error("StudentNotFound", $"Student with ID {command.StudentId} was not found");
       _logger.LogWarning("Student with ID {StudentId} not found: {Message}", command.StudentId, error.Message);
       return Result.Failure<CreateOrderResponse>(error);
+    }
+
+    var studentOrders = await _orderRepo.GetByStudentIdAsync(command.StudentId);
+    var eligibilityResult = student.EnsureEligibleForOrder(studentOrders, _timeProvider);
+    if (eligibilityResult.IsFailure)
+    {
+      _logger.LogWarning("Student {StudentId} is restricted from placing orders: {Message}", command.StudentId, eligibilityResult.Error!.Message);
+      return Result.Failure<CreateOrderResponse>(eligibilityResult.Error!);
     }
 
     var start = command.PickupWindow?.Start ?? command.Start ?? default;
@@ -76,11 +85,25 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
 
     var pickupWindow = pickupWindowResult.Value;
 
-    var existingOrders = await _orderRepo.GetAllAsync();
+    // Orders close at 10:00 on the same day
+    var now = _timeProvider.GetLocalNow();
+    var pickupDate = DateOnly.FromDateTime(pickupWindow.Start.Date);
+    var currentDate = DateOnly.FromDateTime(now.Date);
+    if (pickupDate == currentDate && TimeOnly.FromTimeSpan(now.TimeOfDay) >= _orderCutoff)
+    {
+      var error = new Error(
+        "OrdersClosedForToday",
+        $"Orders close at {_orderCutoff} each day. Current time: {now:HH:mm}");
+      _logger.LogWarning("Cannot place order after {Cutoff}: {Message}", _orderCutoff, error.Message);
+      return Result.Failure<CreateOrderResponse>(error);
+    }
+
+    var windowDate = pickupWindow.Start.Date;
+    var existingOrders = await _orderRepo.GetActiveByPickupDateRangeAsync(windowDate, windowDate.AddDays(2));
     if (PickupWindowAvailabilityService.IsWindowCrowded(pickupWindow, existingOrders, _maxOrdersPerWindow))
     {
       var closestWindow = PickupWindowAvailabilityService.FindClosestAvailableWindow(
-          pickupWindow, existingOrders, _maxOrdersPerWindow, DateTime.UtcNow);
+          pickupWindow, existingOrders, _maxOrdersPerWindow, _timeProvider.GetUtcNow().UtcDateTime);
 
       var error = closestWindow is not null
           ? new Error("PickupWindowCrowded", $"Pickup window is too crowded. Closest available pickup window is {closestWindow.Start:s} - {closestWindow.End:s} | Provided Start: {pickupWindow.Start:s}, End: {pickupWindow.End:s}")
@@ -91,8 +114,10 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     }
 
     var requestedMenuItemIds = command.Lines?.Select(l => l.MenuItemId).Distinct().ToList() ?? [];
-    var allMenuItems = await _menuItemRepo.GetAllAsync();
-    var menuItemsMap = allMenuItems.Where(m => requestedMenuItemIds.Contains(m.Id)).ToDictionary(m => m.Id);
+    var requestedMenuItems = requestedMenuItemIds.Count > 0
+        ? await _menuItemRepo.GetByIdsAsync(requestedMenuItemIds)
+        : [];
+    var menuItemsMap = requestedMenuItems.ToDictionary(m => m.Id);
 
     var orderLines = new List<OrderLine>();
     if (command.Lines is not null)
@@ -127,9 +152,33 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
           return Result.Failure<CreateOrderResponse>(lineResult.Error!);
         }
 
+        if ((student.Allergies.Count > 0 || student.CustomAllergies.Count > 0) && !command.AcknowledgeAllergens)
+        {
+          var conflicts = AllergenMatcher.FindConflicts(student, menuItem, line.RemovedIngredients);
+          if (conflicts.Count > 0)
+          {
+            var conflictError = new Error(
+              "AllergenConflict",
+              $"MenuItem '{menuItem.Name}' contains allergens matching student's allergies: {string.Join(", ", conflicts)}");
+            _logger.LogWarning("Allergen conflict for Student {StudentId} on MenuItem {MenuItemId}: {Message}",
+              command.StudentId, line.MenuItemId, conflictError.Message);
+            return Result.Failure<CreateOrderResponse>(conflictError);
+          }
+        }
+
         orderLines.Add(lineResult.Value);
       }
     }
+
+    var newId = Guid.NewGuid();
+    var orderResult = Order.Create(newId, command.StudentId, pickupWindow, orderLines);
+    if (orderResult.IsFailure)
+    {
+      _logger.LogWarning("Failed to create Order: {Message}", orderResult.Error!.Message);
+      return Result.Failure<CreateOrderResponse>(orderResult.Error!);
+    }
+
+    var order = orderResult.Value;
 
     // Calculate required stocks for remaining ingredients
     var requiredStocks = new Dictionary<Ingredient, int>();
@@ -154,44 +203,36 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       }
     }
 
-    // Deduct stock atomically
-    if (!_stockRepo.TryDeductStocks(requiredStocks, out var missingIngredient, out var availableQty))
+    async Task<Result<CreateOrderResponse>> PersistAsync()
     {
-      var error = new Error("InsufficientStock", $"Not enough stock for ingredient '{missingIngredient}'. Required: {requiredStocks[missingIngredient]}, Available: {availableQty}");
-      _logger.LogWarning("Insufficient stock for Order creation: {Message}", error.Message);
-      return Result.Failure<CreateOrderResponse>(error);
+      var deductResult = await _stockRepo.DeductStocksAsync(requiredStocks);
+      if (deductResult.IsFailure)
+      {
+        _logger.LogWarning("Insufficient stock for Order creation: {Message}", deductResult.Error!.Message);
+        return Result.Failure<CreateOrderResponse>(deductResult.Error!);
+      }
+
+      var addResult = await _orderRepo.AddAsync(order);
+      if (addResult.IsFailure)
+      {
+        _logger.LogWarning("Failed to create Order with ID {OrderId}: {Message}", order.Id, addResult.Error!.Message);
+        return Result.Failure<CreateOrderResponse>(addResult.Error!);
+      }
+
+      return Result.Success(MapToResponse(order));
     }
 
-    var newId = Guid.NewGuid();
-    var orderResult = Order.Create(newId, command.StudentId, pickupWindow, orderLines);
-    if (orderResult.IsFailure)
-    {
-      // Rollback deducted stock
-      foreach (var (ing, needed) in requiredStocks)
-      {
-        _stockRepo.AddStock(ing, needed);
-      }
-      _logger.LogWarning("Failed to create Order: {Message}", orderResult.Error!.Message);
-      return Result.Failure<CreateOrderResponse>(orderResult.Error!);
-    }
+    var persistenceResult = _unitOfWork is null
+        ? await PersistAsync()
+        : await _unitOfWork.ExecuteAsync(PersistAsync);
 
-    var order = orderResult.Value;
-    var addResult = await _orderRepo.AddAsync(order);
-    if (addResult.IsFailure)
+    if (persistenceResult.IsFailure)
     {
-      // Rollback deducted stock
-      foreach (var (ing, needed) in requiredStocks)
-      {
-        _stockRepo.AddStock(ing, needed);
-      }
-      _logger.LogWarning("Failed to create Order with ID {OrderId}: {Message}", order.Id, addResult.Error!.Message);
-      return Result.Failure<CreateOrderResponse>(addResult.Error!);
+      return persistenceResult;
     }
 
     _logger.LogInformation("Successfully created Order with ID {OrderId}", order.Id);
-
-    var response = MapToResponse(order);
-    return Result.Success(response);
+    return persistenceResult;
   }
 
   private static CreateOrderResponse MapToResponse(Order order)

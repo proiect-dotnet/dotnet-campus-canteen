@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using dotnet_campus_canteen.Domain.Allergens;
 using dotnet_campus_canteen.Domain.Students;
 using dotnet_campus_canteen.Infrastructure.Encryption;
 using Microsoft.EntityFrameworkCore;
@@ -11,10 +13,6 @@ namespace dotnet_campus_canteen.Infrastructure.Configurations;
 public class StudentConfiguration : IEntityTypeConfiguration<Student>
 {
   private readonly IEncryptionService _encryptionService;
-
-  public StudentConfiguration() : this(AesEncryptionService.Instance)
-  {
-  }
 
   public StudentConfiguration(IEncryptionService encryptionService)
   {
@@ -68,5 +66,46 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
         v => JsonSerializer.Deserialize<List<Guid>>(v, (JsonSerializerOptions?)null) ?? new List<Guid>()
       )
       .Metadata.SetValueComparer(guidListComparer);
+
+    var jsonOptions = new JsonSerializerOptions
+    {
+      PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+      Converters = { new JsonStringEnumConverter() }
+    };
+
+    var allergiesComparer = new ValueComparer<IReadOnlyCollection<Allergen>>(
+      (c1, c2) => (c1 == null && c2 == null) || (c1 != null && c2 != null && c1.SequenceEqual(c2)),
+      c => c.Aggregate(0, (a, v) => HashCode.Combine(a, v.GetHashCode())),
+      c => c.ToList().AsReadOnly()
+    );
+
+    builder.Property(s => s.Allergies)
+      .HasField("_allergies")
+      .UsePropertyAccessMode(PropertyAccessMode.Field)
+      .HasConversion(
+        v => JsonSerializer.Serialize(v, jsonOptions),
+        v => JsonSerializer.Deserialize<List<Allergen>>(v, jsonOptions) ?? new List<Allergen>()
+      )
+      .HasColumnType("TEXT")
+      .Metadata.SetValueComparer(allergiesComparer);
+
+    var customAllergiesComparer = new ValueComparer<IReadOnlyCollection<string>>(
+      (c1, c2) => (c1 == null && c2 == null) || (c1 != null && c2 != null && c1.SequenceEqual(c2)),
+      c => c.Aggregate(0, (a, v) => HashCode.Combine(a, StringComparer.Ordinal.GetHashCode(v))),
+      c => c.ToList().AsReadOnly()
+    );
+
+    builder.Property(s => s.CustomAllergies)
+      .HasField("_customAllergies")
+      .UsePropertyAccessMode(PropertyAccessMode.Field)
+      .HasConversion(
+        v => JsonSerializer.Serialize(v, jsonOptions),
+        v => string.IsNullOrWhiteSpace(v)
+          ? new List<string>()
+          : JsonSerializer.Deserialize<List<string>>(v, jsonOptions) ?? new List<string>()
+      )
+      .HasColumnType("TEXT")
+      .HasDefaultValueSql("'[]'")
+      .Metadata.SetValueComparer(customAllergiesComparer);
   }
 }

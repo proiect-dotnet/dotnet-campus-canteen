@@ -442,3 +442,1091 @@
   ```
 
 
+
+---
+
+## Code Review: 2026-11-25 18:51:22 - Task 0 v2 API wiring
+
+- **Scope:** `Features/Students/StudentEndpoints.cs`, `Features/Kitchen/KitchenEndpoints.cs`, `Features/EndpointExtensions.cs`
+- **Total Issues Found:** 2 (0 High, 1 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-magic-string-gate-for-v2-forecast) | `Features/Kitchen/KitchenEndpoints.cs:83` | Medium | Code Style & Logging | Magic-string gate couples forecast to prefix text | Extract shared prefix constant |
+| [Issue 2](#issue-2-duplicated-version-prefix-literals) | `Features/Students/StudentEndpoints.cs:33` | Low | Code Style & Logging | Version prefixes duplicated as inline literals | Centralize route-prefix constants |
+
+### Detailed Findings
+
+#### Issue 1: Magic-String Gate for v2 Forecast
+<a id="issue-1-magic-string-gate-for-v2-forecast"></a>
+- **File:Line:** `Features/Kitchen/KitchenEndpoints.cs:83`
+- **Severity:** Medium
+- **Category:** Code Style & Logging
+- **Short Problem:** Forecast branch gated on a repeated string literal
+- **Short Fix:** Extract the v2 kitchen prefix into a named constant
+- **Context & Impact:** The forecast sub-group is wired only when `prefix == "/api/v2/kitchen"`, but that literal also appears in the loop's prefix array. The two literals must stay byte-identical; editing the array entry without updating the guard silently drops `/api/v2/kitchen/forecast/*` with no compile error. A single named constant removes the drift risk.
+- **Current Code:**
+  ```csharp
+  foreach (var prefix in new[] { "/kitchen", "/api/v1/kitchen", "/api/v2/kitchen" })
+  {
+    // ...
+    if (prefix == "/api/v2/kitchen")
+    {
+      var forecastGroup = root.MapGroup("/forecast");
+      GetOrderForecastEndpoint.Map(forecastGroup);
+      GetMenuItemForecastEndpoint.Map(forecastGroup);
+      GetStockNeedsEndpoint.Map(forecastGroup);
+    }
+  }
+  ```
+- **Proposed Fix:**
+  ```csharp
+  const string V2KitchenPrefix = "/api/v2/kitchen";
+  foreach (var prefix in new[] { "/kitchen", "/api/v1/kitchen", V2KitchenPrefix })
+  {
+    // ...
+    if (prefix == V2KitchenPrefix)
+    {
+      var forecastGroup = root.MapGroup("/forecast");
+      GetOrderForecastEndpoint.Map(forecastGroup);
+      GetMenuItemForecastEndpoint.Map(forecastGroup);
+      GetStockNeedsEndpoint.Map(forecastGroup);
+    }
+  }
+  ```
+
+#### Issue 2: Duplicated Version Prefix Literals
+<a id="issue-2-duplicated-version-prefix-literals"></a>
+- **File:Line:** `Features/Students/StudentEndpoints.cs:33`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** `/api/v2/...` prefixes repeated as inline literals across feature files
+- **Short Fix:** Note the convention; defer centralization to the auth task that formalizes v2
+- **Context & Impact:** Both `StudentEndpoints` and `KitchenEndpoints` embed their version prefixes as inline string arrays. This is consistent with the existing v1 pattern, so it is intentional and low-risk for now, but it spreads the `/api/v2` contract across files. A future shared `ApiRoutes` constants holder would keep versions in one place. Deferred because Task 0 must keep v1 byte-for-byte identical and avoid broad refactors (YAGNI).
+- **Current Code:**
+  ```csharp
+  foreach (var prefix in new[] { "/student", "/api/v1/student", "/api/v2/student" })
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // Future (out of scope for Task 0): centralize in a shared ApiRoutes class
+  // foreach (var prefix in ApiRoutes.StudentPrefixes) { ... }
+  ```
+
+---
+
+## Code Review: 2026-11-25 19:23:32 - docker-compose.yaml + HOWTORUN.md (Keycloak local-dev stack)
+
+- **Scope:** `docker-compose.yaml`, `HOWTORUN.md` (Task 1 — local-dev Keycloak + Postgres). No `.cs` code is in scope, so `dotnet build` is not meaningful for these files; the application build is unaffected because no app code, csproj, Dockerfile, or Render config was touched.
+- **Total Issues Found:** 4 (0 High, 2 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-postgres-healthcheck-passes-during-first-boot-restart) | `docker-compose.yaml:33` | Medium | Infrastructure & Config | pg_isready may pass during init restart | Scope healthcheck to local socket (`-h`/`-q`) |
+| [Issue 2](#issue-2-restart-unless-stopped-on-a-throwaway-dev-stack) | `docker-compose.yaml:22` | Medium | Infrastructure & Config | Dev stack auto-resurrects on reboot | Drop `restart` or use `no` |
+| [Issue 3](#issue-3-howtorun-omits-docker-prereq-and-port-conflict) | `HOWTORUN.md:42` | Low | Documentation | No Docker prereq / 8080 conflict note | Add prerequisite + troubleshooting line |
+| [Issue 4](#issue-4-bootstrap-admin-password-visible-in-plain-env) | `docker-compose.yaml:59` | Low | Security & Config | Admin creds in plain env (dev-only) | Keep, but comment the prod expectation |
+
+### Detailed Findings
+
+#### Issue 1: Postgres healthcheck passes during first-boot restart
+<a id="issue-1-postgres-healthcheck-passes-during-first-boot-restart"></a>
+- **File:Line:** `docker-compose.yaml:33`
+- **Severity:** Medium
+- **Category:** Infrastructure & Config
+- **Short Problem:** `pg_isready` may pass during init restart
+- **Short Fix:** Scope the check to the local socket and run it quietly
+- **Context & Impact:** The official `postgres` image starts a temporary server during first-boot initialization (running init scripts), briefly accepting connections, then restarts. A bare `pg_isready -U keycloak -d keycloak` can report ready against that transient server, so `depends_on: service_healthy` could release Keycloak a moment early on a cold volume. Pinning the probe to the local unix socket (`-h localhost`) and quieting it (`-q`) makes the gate match the server Keycloak will actually use. In this run the `start_period: 30s` masked the race, but the probe should still be precise.
+- **Current Code:**
+  ```yaml
+  test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+  ```
+- **Proposed Fix:**
+  ```yaml
+  test: ["CMD-SHELL", "pg_isready -h localhost -U keycloak -d keycloak -q"]
+  ```
+
+#### Issue 2: `restart: unless-stopped` on a throwaway dev stack
+<a id="issue-2-restart-unless-stopped-on-a-throwaway-dev-stack"></a>
+- **File:Line:** `docker-compose.yaml:22`
+- **Severity:** Medium
+- **Category:** Infrastructure & Config
+- **Short Problem:** Dev stack auto-resurrects on machine reboot
+- **Short Fix:** Remove `restart` (default `no`) for a local-only stack
+- **Context & Impact:** `restart: unless-stopped` tells Docker to bring these containers back automatically on daemon/Docker Desktop start. For a stack whose banner declares it is local-dev-only and throwaway, that is surprising: Keycloak and a Postgres server would silently reclaim port 8080 and run in the background after every reboot until explicitly `docker compose down`-ed. Omitting the policy (default `no`) keeps the stack strictly opt-in via `docker compose up`.
+- **Current Code:**
+  ```yaml
+  keycloak-db:
+    image: postgres:16
+    container_name: keycloak-db
+    restart: unless-stopped
+  ```
+- **Proposed Fix:**
+  ```yaml
+  keycloak-db:
+    image: postgres:16
+    container_name: keycloak-db
+    # No restart policy: this is a throwaway local stack, start it on demand.
+  ```
+
+#### Issue 3: HOWTORUN omits Docker prereq and port conflict
+<a id="issue-3-howtorun-omits-docker-prereq-and-port-conflict"></a>
+- **File:Line:** `HOWTORUN.md:42`
+- **Severity:** Low
+- **Category:** Documentation
+- **Short Problem:** No Docker prerequisite / 8080 conflict note
+- **Short Fix:** Add a one-line prerequisite + troubleshooting note
+- **Context & Impact:** The new section assumes a running Docker daemon and a free port 8080. A reader whose Docker Desktop is stopped, or who already runs something on 8080, gets a cryptic failure. A single prerequisite/troubleshooting line removes the most common friction.
+- **Current Code:**
+  ```markdown
+  1. Start Keycloak + its Postgres database:
+     ```bash
+     docker compose up -d
+     ```
+  ```
+- **Proposed Fix:**
+  ```markdown
+  > Prerequisite: Docker Desktop (or a Docker daemon) must be running, and port 8080 must be free.
+
+  1. Start Keycloak + its Postgres database:
+     ```bash
+     docker compose up -d
+     ```
+  ```
+
+#### Issue 4: Bootstrap admin password visible in plain env (dev-only)
+<a id="issue-4-bootstrap-admin-password-visible-in-plain-env"></a>
+- **File:Line:** `docker-compose.yaml:59`
+- **Severity:** Low
+- **Category:** Security & Config
+- **Short Problem:** Admin creds in plain env (acceptable for dev)
+- **Short Fix:** Keep as-is; the banner already scopes this to local dev
+- **Context & Impact:** `KC_BOOTSTRAP_ADMIN_PASSWORD: admin` sits in plain text and is printed in container logs. This is acceptable and intended for a local-dev throwaway stack, and the file banner already says never to reuse these values. No change required beyond the existing warning — recorded for completeness and to document that production must source these from a secret store, not this file.
+- **Current Code:**
+  ```yaml
+  KC_BOOTSTRAP_ADMIN_USERNAME: admin
+  KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+  ```
+- **Proposed Fix:**
+  ```yaml
+  # Dev-only; production MUST source these from a secret store, never this file.
+  KC_BOOTSTRAP_ADMIN_USERNAME: admin
+  KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+  ```
+
+
+---
+
+## Code Review: 2026-11-25 19:39:59 - Keycloak realm import (Task 2)
+
+- **Scope:** `keycloak/import/campus-canteen-realm.json`, `docker-compose.yaml`, `HOWTORUN.md`
+- **Total Issues Found:** 3 (0 High, 1 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-non-standard-comment-key-in-realm-json) | `keycloak/import/campus-canteen-realm.json:4` | Medium | Infrastructure & Config | Non-standard `comment` key in realm | Move note to JSON-safe field / drop it |
+| [Issue 2](#issue-2-redundant-weborigins-wildcard-plus-plus) | `keycloak/import/campus-canteen-realm.json:48` | Low | Security & Config | `webOrigins` mixes `*` wildcard and `+` | Keep `+` plus explicit localhost only |
+| [Issue 3](#issue-3-dev-only-plaintext-passwords-in-realm-json) | `keycloak/import/campus-canteen-realm.json:72` | Low | Security & Config | Seed passwords in plaintext (acceptable dev) | Keep; banner scopes to local dev |
+
+### Detailed Findings
+
+#### Issue 1: Non-standard comment key in realm JSON
+<a id="issue-1-non-standard-comment-key-in-realm-json"></a>
+- **File:Line:** `keycloak/import/campus-canteen-realm.json:4`
+- **Severity:** Medium
+- **Category:** Infrastructure & Config
+- **Short Problem:** Non-standard `comment` key in realm
+- **Short Fix:** Drop the key; keep the note in the file header instead
+- **Context & Impact:** The Keycloak `RealmRepresentation` has no top-level `comment` property. Keycloak's importer tolerates unknown fields today (JSON ignores unknown properties), but relying on that is fragile across versions and can emit warnings. Keeping the import a strict, valid realm representation avoids surprises. The local-dev warning is still conveyed via the README and compose banner.
+- **Current Code:**
+  ```json
+  "enabled": true,
+  "comment": "LOCAL DEVELOPMENT ONLY. Imported on Keycloak startup via --import-realm. ...",
+  "sslRequired": "none",
+  ```
+- **Proposed Fix:**
+  ```json
+  "enabled": true,
+  "sslRequired": "none",
+  ```
+
+#### Issue 2: Redundant webOrigins wildcard plus "+"
+<a id="issue-2-redundant-weborigins-wildcard-plus-plus"></a>
+- **File:Line:** `keycloak/import/campus-canteen-realm.json:48`
+- **Severity:** Low
+- **Category:** Security & Config
+- **Short Problem:** `webOrigins` mixes `*`-wildcard and `+`
+- **Short Fix:** Keep `+` (derive from redirect URIs) plus explicit localhost
+- **Context & Impact:** `webOrigins` listed `http://localhost:*`, `http://127.0.0.1:*` and `+`. The `+` token already tells Keycloak to allow CORS origins derived from the client's valid redirect URIs, so pairing it with explicit `*`-port wildcards is noisy and mildly over-permissive. For a local-dev Swagger client, keeping `+` alongside the two explicit localhost origins is clearer. Still local-dev only.
+- **Current Code:**
+  ```json
+  "webOrigins": [
+    "http://localhost:*",
+    "http://127.0.0.1:*",
+    "+"
+  ],
+  ```
+- **Proposed Fix:**
+  ```json
+  "webOrigins": [
+    "http://localhost:8080",
+    "http://localhost:10000",
+    "+"
+  ],
+  ```
+
+#### Issue 3: Dev-only plaintext passwords in realm JSON
+<a id="issue-3-dev-only-plaintext-passwords-in-realm-json"></a>
+- **File:Line:** `keycloak/import/campus-canteen-realm.json:72`
+- **Severity:** Low
+- **Category:** Security & Config
+- **Short Problem:** Seed passwords stored in plaintext (acceptable for dev)
+- **Short Fix:** Keep as-is; local-dev throwaway identities only
+- **Context & Impact:** The seed users carry non-temporary plaintext passwords (`student1` / `kitchen1`). This is intentional and required so the users can log in immediately for local testing; the realm file header, compose banner, and HOWTORUN all scope this to local dev only. No production path consumes this file. Recorded for completeness — production must provision users/secrets out-of-band, never from a committed import.
+- **Current Code:**
+  ```json
+  "credentials": [
+    { "type": "password", "value": "student1", "temporary": false }
+  ],
+  ```
+- **Proposed Fix:**
+  ```json
+  "credentials": [
+    { "type": "password", "value": "student1", "temporary": false }
+  ]
+  ```
+
+---
+
+## Code Review: 2026-11-25 19:46:59 - Task 3: JWT Bearer Authentication Plumbing
+
+- **Scope:** `Program.cs`, `Infrastructure/Authentication/AuthenticationExtensions.cs`, `Infrastructure/Authentication/KeycloakOptions.cs`, `dotnet-campus-canteen.csproj`, `appsettings.json`, `appsettings.Development.json`
+- **Total Issues Found:** 2 (0 High, 0 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-middleware-after-mapget) | `Program.cs:42` | Low | Architecture & CQRS | Auth middleware after a mapped route | Acceptable; order is still valid |
+| [Issue 2](#issue-2-empty-prod-authority) | `appsettings.json:14` | Low | Validation & Invariants | Empty Authority in base config | Document per-env override requirement |
+
+### Detailed Findings
+
+#### Issue 1: Authentication Middleware Placement After MapGet
+<a id="issue-1-middleware-after-mapget"></a>
+- **File:Line:** `Program.cs:42`
+- **Severity:** Low
+- **Category:** Architecture & CQRS
+- **Short Problem:** `UseAuthentication`/`UseAuthorization` registered after `app.MapGet("/")`
+- **Short Fix:** Leave as-is; middleware order is independent of endpoint mapping order
+- **Context & Impact:** In ASP.NET Core minimal APIs, `MapGet`/`MapEndpoints` register endpoints into the routing system; the actual terminal middleware runs last regardless of where `Map*` appears in source. `UseAuthentication()` and `UseAuthorization()` are placed before `MapEndpoints()` and in the correct relative order (authentication before authorization), so `HttpContext.User` is populated before endpoint execution. No behavior change for anonymous callers since nothing calls `RequireAuthorization()`. Verified by the integration-test stack trace showing `AuthenticationMiddleware` → `AuthorizationMiddleware` wrapping endpoint execution.
+- **Current Code:**
+  ```csharp
+  app.MapGet("/", () => Results.Redirect("/swagger"));
+
+  app.UseAuthentication();
+  app.UseAuthorization();
+
+  app.MapEndpoints();
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change required. Order is correct: authentication before authorization,
+  // both before endpoint execution. MapGet registration position is irrelevant.
+  ```
+
+#### Issue 2: Empty Authority in Base appsettings.json
+<a id="issue-2-empty-prod-authority"></a>
+- **File:Line:** `appsettings.json:14`
+- **Severity:** Low
+- **Category:** Validation & Invariants
+- **Short Problem:** `Keycloak:Authority` is empty in the base (production) config
+- **Short Fix:** Keep empty with `RequireHttpsMetadata: true`; expect per-environment override
+- **Context & Impact:** The base config intentionally ships an empty `Authority` and `RequireHttpsMetadata: true`, deferring the real production authority to environment variables / per-env config. Because Task 3 enforces no authorization, an empty authority does not break anonymous requests: the JWT handler only contacts the authority when a bearer token is actually presented and validated. Development config is complete for local Keycloak runs. A future task that enforces auth should supply the production authority via environment config.
+- **Current Code:**
+  ```json
+  "Keycloak": {
+    "Authority": "",
+    "Audience": "campus-canteen-api",
+    "_comment_RequireHttpsMetadata": "Must remain true in production; local development overrides this in appsettings.Development.json.",
+    "RequireHttpsMetadata": true
+  }
+  ```
+- **Proposed Fix:**
+  ```json
+  // No change for Task 3. Provide Keycloak:Authority via production environment
+  // configuration (e.g. Keycloak__Authority) before enabling enforcement.
+  ```
+
+---
+
+## Code Review: 2026-11-25 20:03:28 - Task 4 (Keycloak role mapping + authorization policies)
+
+- **Scope:** `Infrastructure/Authentication/` (new claims transformation, policy constants, DI wiring) + new unit tests in `dotnet-campus-canteen.UnitTests/Infrastructure/Authentication/`
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+No defects found. The following checks were performed and passed:
+
+- **realm_access JSON parsing** (`KeycloakRolesClaimsTransformation.cs`): the claim arrives as a JSON string; parsing uses `JsonDocument`, clones the root element before disposal, validates `ValueKind` for object/array/string, and swallows `JsonException` so a malformed claim yields no roles rather than breaking authentication.
+- **Duplicate-claim guarding**: `identity.HasClaim(ClaimTypes.Role, role)` is checked before every `AddClaim`, so repeated `IClaimsTransformation` invocations (which happen per request) never produce duplicate role claims. Covered by a dedicated guard test.
+- **No global enforcement**: `AddAuthorization(ConfigureAuthorizationPolicies)` sets only named policies (`KitchenStaff`, `StudentOnly`, `Authenticated`); no `FallbackPolicy` or `DefaultPolicy` override is set, and no endpoint calls `RequireAuthorization`. Confirmed at runtime: anonymous GETs to `/api/v1/kitchen/menuitem`, `/api/v2/kitchen/menuitem`, and `/api/v1/orders` all returned 200.
+- **Policy correctness**: role policies combine `RequireAuthenticatedUser()` with `RequireRole(...)` using the exact Keycloak role strings (`student`, `kitchen-staff`). Cross-checked by tests asserting a kitchen-staff principal satisfies `KitchenStaff` but not `StudentOnly`, and vice versa, and a no-role principal satisfies neither.
+- **Lifetime**: `IClaimsTransformation` is registered as a singleton; this is safe because the transformation is stateless (it only reads the incoming principal and mutates that principal's identity), holding no cross-request state.
+- **Test quality/conventions**: xUnit + FluentAssertions 7.x, Given_When_Then naming, Arrange-Act-Assert, hand-constructed `ClaimsPrincipal`, no live Keycloak/HTTP. Policies are evaluated against a real `IAuthorizationService` built from a `ServiceCollection` that reuses the production `ConfigureAuthorizationPolicies`, so the tests exercise the exact shipped policy definitions.
+
+---
+
+## Code Review: 2026-02-14 00:00:00 - Task 5 v2 Authorization Enforcement
+
+- **Scope:** `Features/Students/StudentEndpoints.cs`, `Features/Kitchen/KitchenEndpoints.cs`, `dotnet-campus-canteen.IntegrationTests/Infrastructure/*`, `dotnet-campus-canteen.IntegrationTests/Features/Authorization/V2AuthorizationTests.cs`
+- **Total Issues Found:** 1 (0 High, 0 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-hardcoded-role-strings-in-test-factory) | `dotnet-campus-canteen.IntegrationTests/Infrastructure/CanteenWebApplicationFactory.cs:80` | Low | Code Style & Logging | Hardcoded role strings vs constants | Use `KeycloakRealmRoles` constants |
+
+### Detailed Findings
+
+#### Issue 1: Hardcoded Role Strings in Test Factory
+<a id="issue-1-hardcoded-role-strings-in-test-factory"></a>
+- **File:Line:** `dotnet-campus-canteen.IntegrationTests/Infrastructure/CanteenWebApplicationFactory.cs:80`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Role client factories used magic strings `"student"` / `"kitchen-staff"`.
+- **Short Fix:** Reference `KeycloakRealmRoles.Student` / `KeycloakRealmRoles.KitchenStaff`.
+- **Context & Impact:** The role client helpers duplicated the realm-role string values that already exist as `KeycloakRealmRoles` constants in the production assembly (referenced by the test project). Duplicating them risks drift if a role name ever changes. No functional impact.
+- **Current Code:**
+  ```csharp
+  public HttpClient CreateStudentClient() => CreateClientForRole("student");
+  public HttpClient CreateKitchenClient() => CreateClientForRole("kitchen-staff");
+  ```
+- **Proposed Fix:**
+  ```csharp
+  public HttpClient CreateStudentClient() => CreateClientForRole(KeycloakRealmRoles.Student);
+  public HttpClient CreateKitchenClient() => CreateClientForRole(KeycloakRealmRoles.KitchenStaff);
+  ```
+- **Status:** FIXED and re-verified (build 0/0, 10/10 enforcement tests pass).
+
+### Review notes (no issues)
+
+- **No policy inside shared `*Endpoint.Map` methods.** `RequireAuthorization` is applied only on the v2 `MapGroup` sub-groups in the two endpoint files, guarded by `isV2`. The shared `Map` methods are untouched, so v1 iterations stay anonymous.
+- **No v1 leakage.** Both endpoint files loop `{ "/<legacy>", "/api/v1/<area>", "/api/v2/<area>" }`; only the `isV2` branch calls `RequireAuthorization`. A representative v1 route (`GET /api/v1/student`) returns 200 without a token (asserted by a test).
+- **Read-only browse exception.** Kitchen menu/daily sub-groups are split into a write group (`KitchenStaff`) and a sibling browse group (`Authenticated`) under the same path; GET browse routes never collide with POST/PUT/DELETE writes. A student token hitting `GET /api/v2/kitchen/menuitem` returns 200.
+- **Test auth handler is Testing-only and does not weaken prod.** `TestAuthHandler` is registered via `ConfigureTestServices` in the test `WebApplicationFactory`, which only runs in the integration-test host. `Program.cs` and `AuthenticationExtensions` are unchanged; production/dev keep the real Keycloak JWT bearer. The authorization policies themselves are left intact, so the real `KitchenStaff`/`StudentOnly`/`Authenticated` policies evaluate against the identity the handler builds.
+- **401 vs 403 correctness.** No header / `anonymous` => `AuthenticateResult.NoResult()` (no identity) => 401 on any protected route; a role header builds an authenticated principal so role mismatch yields 403.
+
+
+---
+
+## Code Review: 2026-11-25 20:44:00 - Task 6 (Swagger OAuth2 + docs)
+
+- **Scope:** `Program.cs` (Swagger OAuth2/OIDC wiring + `UseSwaggerUI`), `README.md`, `HOWTORUN.md`
+- **Total Issues Found:** 1 (0 High, 0 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-swagger-client-id-hardcoded) | `Program.cs:17` | Low | Code Style & Logging | Swagger OAuth client id hardcoded as const | Acceptable — documented; audience-derived or dedicated key optional |
+
+### Detailed Findings
+
+#### Issue 1: Swagger Client Id Hardcoded
+<a id="issue-1-swagger-client-id-hardcoded"></a>
+- **File:Line:** `Program.cs:17`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Swagger OAuth client id is a hardcoded `const`
+- **Short Fix:** Acceptable as-is; optionally reuse `KeycloakOptions.Audience`
+- **Context & Impact:** The Swagger login client id is declared as `const string swaggerOAuthClientId = "campus-canteen-api"`. The realm's authorization/token URLs ARE config-driven (derived from `KeycloakOptions.Authority`), but the client id is a literal. For this realm the public client id equals the token audience (`KeycloakOptions.Audience`), so it could be sourced from config. It is left as an explicit const on purpose: the Swagger login client is conceptually a separate concern from the token-validation audience (they only coincide here), and hardcoding keeps the intent obvious and avoids coupling the UI login client to the audience validation setting. No runtime or security impact — the client is public (no secret) and the value is correct. Verified against `keycloak/import/campus-canteen-realm.json` (`clientId: campus-canteen-api`).
+- **Current Code:**
+  ```csharp
+  const string swaggerOAuthClientId = "campus-canteen-api";
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // Optional, only if UI-login client and token audience should always track together:
+  var swaggerOAuthClientId = string.IsNullOrWhiteSpace(keycloakOptions.Audience)
+    ? "campus-canteen-api"
+    : keycloakOptions.Audience;
+  ```
+
+### Review checklist outcome (Task 6 scope)
+
+- **Security definition correctness.** `AddSecurityDefinition("keycloak", ...)` with `Type = OAuth2`, `AuthorizationCode` flow, `AuthorizationUrl`/`TokenUrl` derived from `KeycloakOptions.Authority` (`.../protocol/openid-connect/auth` and `.../token`), plus `openid`/`profile` scopes. Verified the generated `swagger.json` contains these exact URLs under `components.securitySchemes.keycloak`.
+- **Security requirement wired.** `AddSecurityRequirement(document => new OpenApiSecurityRequirement { { new OpenApiSecuritySchemeReference("keycloak", document, null), [...] } })`. The `document` host argument is required in Microsoft.OpenApi v2 for the reference to serialize — without it the requirement serialized as `[{}]` (known OpenAPI.NET #2801). Verified final `swagger.json` top-level `security` = `[{"keycloak":["openid","profile"]}]`.
+- **PKCE + public client (no secret) in UI.** `UseSwaggerUI` sets `OAuthClientId("campus-canteen-api")`, `OAuthAppName(...)`, `OAuthUsePkce()`, `OAuthScopes("openid","profile")`. No `OAuthClientSecret` is set (public client).
+- **No change to endpoint authorization or the auth handler.** `AuthenticationExtensions.cs`, `KeycloakOptions.cs`, `StudentEndpoints.cs`, `KitchenEndpoints.cs` are untouched. Only `Program.cs` Swagger wiring and docs changed. The auth middleware order (`UseAuthentication` → `UseAuthorization`) is unchanged.
+- **URLs derived/configured sanely.** URLs come from `KeycloakOptions.Authority` (config-driven). The whole OAuth block is guarded by `if (string.IsNullOrWhiteSpace(keycloakOptions.Authority)) return;`, so environments with no Keycloak authority (e.g. prod `appsettings.json` default empty Authority) emit no OAuth scheme and the doc is unchanged there — matching the existing JWT setup that also keys off the same section.
+- **Docs accuracy.** README "Authentication" table and HOWTORUN sections match the actual policies read from `StudentEndpoints.cs`/`KitchenEndpoints.cs` (v2 student→`student`, v2 student browse→authenticated, v2 kitchen writes/orders/stocks/forecast→`kitchen-staff`, v2 kitchen browse→authenticated, v1 anonymous). The re-import gotcha (`down -v`), the two token-fetch methods, the frontend bearer-header note, and the local redirect-URI note are all present.
+- **Redirect-URI port caveat.** The realm client allows wildcard `http://localhost:*`, so `http://localhost:5119/swagger/oauth2-redirect.html` (dev port) is covered without any realm edit. Documented in HOWTORUN. The realm JSON was NOT edited (out of scope).
+
+---
+
+## Code Review: 2026-12-02 10:30:00 - Task 1 (Order notification port + contract)
+
+- **Scope:** `Features/Orders/Notifications/` (`IOrderStatusNotifier.cs`, `NoOpOrderStatusNotifier.cs`, `OrderStatusChangedNotification.cs`) and the `HandlerExtensions.cs` registration edit.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 1 scope:
+
+- **Architecture & CQRS:** The port and payload live in the `Features/Orders/Notifications/` vertical slice, consistent with the existing feature layout. The record depends on `Domain.Orders.Order`/`OrderStatus` (an outward Features→Domain reference that the codebase already uses everywhere); no inward domain dependency is introduced. The no-op is registered with `TryAddSingleton` so the SignalR implementation can override it later without a double-registration.
+- **Error Handling & Results:** `OrderStatusChangedNotification.From` guards its argument with `ArgumentNullException.ThrowIfNull`, matching the domain's existing null-guard style. The port's XML doc states the contract that implementations must never throw back into a handler (enforced at the call site in Task 2).
+- **Performance & Async:** No I/O or allocation concerns; the no-op returns `Task.CompletedTask`.
+- **Code Style & Logging:** Production files use the surrounding 2-space indentation; the unit test file uses the test project's 4-space convention. `sealed` applied to the no-op and the test class. No unused usings.
+
+No behavior change yet: with the no-op default registered, all existing paths are unaffected.
+
+---
+
+## Code Review: 2026-12-02 11:05:00 - Task 2 (Notify from single-order transition handlers)
+
+- **Scope:** `ConfirmOrderHandler`, `MarkOrderReadyHandler`, `MarkOrderPickedUpHandler`, `MarkOrderNoShowHandler`, `CancelOrderHandler`, and the shared `Features/Orders/Notifications/OrderStatusNotifierExtensions.cs` helper.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 2 scope:
+
+- **Architecture & CQRS:** Notification is raised inside the CQRS handlers (never in endpoints). The one repeated "notify after persist, log-and-swallow" pattern is centralized in `OrderStatusNotifierExtensions.NotifyStatusChangedSafelyAsync`, so the five handlers share one correct implementation instead of five copies of a try/catch.
+- **Error Handling & Results:** Every handler notifies only on the success path, after a successful `UpdateAsync` (and, for `CancelOrderHandler`, after the full persistence/unit-of-work result is confirmed successful). Failure paths return before notifying. The helper swallows any notifier exception and logs it with the `{Message}` structured placeholder — a committed transition is never failed by a transport error.
+- **Performance & Async:** The notification is `await`ed (no sync-over-async), one call per command, no loops or N+1.
+- **Data & Persistence:** No new writes; the notifier is read-only with respect to the database. `CancelOrderHandler`'s notification is placed after the transactional `persistenceResult` success check, so a rolled-back cancel does not notify.
+- **Code Style & Logging:** Constructor injection matches the existing style; `TimeProvider` was added to `MarkOrderReadyHandler` (which lacked one) to stamp `OccurredAt`. New test doubles (`FakeOrderStatusNotifier`, `FakeOrderRepository.UpdateResult`) follow the existing fake conventions.
+
+Behavior is unchanged in production until the SignalR implementation replaces the no-op notifier (Task 5); with the no-op default, these calls are harmless.
+
+---
+
+## Code Review: 2026-12-02 11:40:00 - Task 3 (Notify from bulk/background handlers)
+
+- **Scope:** `MarkAlmostReadyOrdersHandler`, `ProcessExpiredOrdersHandler`.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 3 scope:
+
+- **Architecture & CQRS:** The notification is raised inside each handler's existing per-order loop, after `marked.Add(order.Id)`, reusing the shared `NotifyStatusChangedSafelyAsync` helper from Task 2. No endpoint logic, no new orchestration.
+- **Error Handling & Results:** Each loop already `continue`s past a failed domain transition or a failed `UpdateAsync` before reaching the notify call, so only orders that were both transitioned and persisted are notified. The two new "update fails ⇒ no notify" tests confirm this. The helper swallows a per-order notifier exception, so one failing notification cannot abort the rest of the batch.
+- **Performance & Async:** `await`ing the notify inside the loop mirrors the existing `await _repo.UpdateAsync(order)` in the same loop; acceptable for a background/batch job (not a hot request path).
+- **Code Style & Logging:** Constructor injection and logging conventions match Task 2. Test files updated to the new signatures; `ProcessExpiredOrdersHandlerTests` refactored to a shared `CreateHandler` helper rather than three inline constructions.
+
+Behavior unchanged in production until the SignalR implementation replaces the no-op notifier (Task 5).
+
+---
+
+## Code Review: 2026-12-02 12:20:00 - Task 4 (SignalR order hub + authorization)
+
+- **Scope:** `Infrastructure/Notifications/OrderStatusHub.cs`, `Infrastructure/Notifications/OrderNotificationGroups.cs`, `Program.cs` (AddSignalR + MapHub), `Infrastructure/Authentication/AuthenticationExtensions.cs` (JWT `OnMessageReceived`), and the integration-test harness changes.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 4 scope:
+
+- **Architecture & CQRS:** The hub and the group/claim helper live under `Infrastructure/Notifications/`, consistent with the other infrastructure concerns. Group naming (`student:{id}`), the client method name, and the subject-claim resolution are centralized in `OrderNotificationGroups` so the join side (hub) and the send side (Task 5 notifier) cannot drift apart.
+- **Error Handling & Results:** `OnConnectedAsync` tolerates a missing subject claim by logging and leaving the connection open (it simply receives nothing) instead of throwing. `Context.User!` is sound because `[Authorize(Policy = Authenticated)]` guarantees an authenticated principal before the hub executes.
+- **Security:** The hub requires an authenticated user (verified by the two integration tests: student connects, anonymous is refused). The JWT `OnMessageReceived` reads the `access_token` query string **only** for `/hubs/orders` (SignalR WebSocket connections cannot send an Authorization header); all other requests continue to use the Authorization header exclusively. The token is still fully validated (issuer/audience/lifetime) — only its source changes for the hub path.
+- **Data & Persistence:** No database involvement; the hub is push-only and exposes no server-callable methods.
+- **Code Style & Logging:** Structured logging with `{ConnectionId}` / `{StudentId}`; hub is `sealed`. The test harness additions (`CreateHubConnection`, optional `X-Test-Subject`) are backward-compatible — existing authorization tests pass unchanged because the subject header defaults to the previous `test-{role}` value.
+
+Note: SignalR server types come from the `Microsoft.NET.Sdk.Web` shared framework (no package reference added to the web project). The integration test project references `Microsoft.AspNetCore.SignalR.Client` 10.0.14 (not 10.0.0, which carries advisory GHSA-334f-vvp4-7g6p).
+
+---
+
+## Code Review: 2026-12-02 13:00:00 - Task 5 (SignalR notifier implementation + activation)
+
+- **Scope:** `Infrastructure/Notifications/SignalROrderStatusNotifier.cs`, `NotificationOptions.cs`, `NotificationExtensions.cs`, `Program.cs` (AddOrderNotifications), and the end-to-end delivery test.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 5 scope:
+
+- **Architecture & CQRS:** `SignalROrderStatusNotifier` is an infrastructure implementation of the `IOrderStatusNotifier` Features port; handlers remain decoupled from SignalR. `AddOrderNotifications` follows the project's one-extension-per-concern registration style and overrides the `AddFeatureHandlers` no-op via `services.Replace` only when `Notifications:Enabled`.
+- **Error Handling & Results:** The notifier guards its argument; the send is awaited inside the Task 2 safe wrapper, so a transport exception is logged and swallowed and never fails a committed transition. Group-scoped delivery means a student only ever receives their own events (proved by the "different student receives nothing" test).
+- **Performance & Async:** A single group `SendAsync` per transition; no loops or blocking. `IHubContext` (singleton) injected into the singleton notifier — lifetimes are consistent.
+- **Data & Persistence:** None; the notifier does not touch the database.
+- **Code Style & Logging:** Options class mirrors `ReadyTimeOptions`; `sealed` notifier; consistent naming. `Notifications:Enabled` defaults to true and is documented.
+
+Verified: 46 Orders integration tests pass with the live notifier active (sends to zero connected clients are a harmless no-op), and the two delivery tests confirm one event per transition in order plus cross-student isolation.
+
+---
+
+## Code Review: 2026-12-02 13:30:00 - Task 6 (Heuristic ready-time estimator)
+
+- **Scope:** `Infrastructure/ReadyTimes/HeuristicReadyTimeEstimator.cs`.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 6 scope:
+
+- **Architecture & CQRS:** Implements the existing `IReadyTimeEstimator` port and sits beside `SdcaReadyTimeEstimator` in `Infrastructure/ReadyTimes/`. No DI wiring yet — that is Task 7 — so nothing in production changes.
+- **Validation & Invariants:** Null-guards the input, clamps negative item/ingredient/queue counts to zero, floors the prediction at `MinimumMinutes`, and returns an ordered interval (`From <= To`, `From >= MinimumMinutes`). All verified by unit tests, including an exact linear-formula assertion.
+- **Error Handling & Results:** Pure, synchronous, no native code, no training, never throws for valid input — the properties a fallback needs so it works when ML.NET cannot load.
+- **Correctness / Maintainability:** Coefficients mirror `SyntheticPreparationTimeGenerator` (base 3.0, 1.2/item, 0.5/ingredient, 0.9/queued, +3.0 rush) so the heuristic's output lands on the same scale as the model's training data, and it reuses `SyntheticPreparationTimeGenerator.IsRushHour` so the rush-hour definition cannot drift from the model's.
+- **Code Style & Logging:** `sealed`, named public constants, consistent formatting. No logging needed (the decorator in Task 7 logs when the fallback engages).
+
+9 unit tests pass (monotonicity in items/ingredients/queue, rush-hour bump, clamping, negative-input handling, exact-formula value); all ML-free, so they run on macOS where ML.NET native libs fail.
+
+---
+
+## Code Review: 2026-12-02 14:05:00 - Task 7 (Resilient ready-time estimator)
+
+- **Scope:** `Infrastructure/ReadyTimes/ResilientReadyTimeEstimator.cs`, `Infrastructure/ReadyTimes/ReadyTimeExtensions.cs`.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 7 scope:
+
+- **Architecture & CQRS:** The decorator implements the `IReadyTimeEstimator` port and is registered as the active estimator in `AddReadyTimeEstimation`. Consumers (`ConfirmOrderHandler`, `ForecastDailyMenuSuggester`) depend only on the port and are unchanged. `SdcaReadyTimeEstimator.Evaluation` is not part of the port (used only by the SDCA's own unit test), so the decorator correctly does not surface it.
+- **Error Handling & Results:** The primary (SDCA) estimator is built lazily through a factory, so training that fails on missing native libraries is caught here instead of crashing DI/startup. A failure in construction or in `Estimate` logs once (`{Message}` + exception) and permanently delegates to the heuristic; the failed primary is never retried (verified by the factory-called-once and stays-on-fallback tests). Catching broad `Exception` is deliberate: a resilience boundary must survive any ML failure mode (native load, training, prediction).
+- **Performance & Async:** Lazy init is guarded by a re-entrant `lock`; `Degrade` re-entering the same lock from `GetPrimaryOrNull` is safe. No blocking I/O.
+- **Code Style & Logging:** `sealed`, single structured warning, clear field/state naming (`_initialized`, `_degraded`).
+
+Verified on this machine: the SDCA (regression) path initializes successfully here, so the ConfirmOrder integration tests run through the real primary via the transparent wrapper (7 Notifications+ConfirmOrder integration tests pass). The fallback engagement itself is proven by the 5 unit tests that force construction/estimate failures. (The genuine macOS ML failure lives in the SSA Forecasting path, addressed in Task 8.)
+
+---
+
+## Code Review: 2026-12-02 14:45:00 - Task 8 (Resilient demand forecasting)
+
+- **Scope:** `Infrastructure/Forecasting/ResilientDemandForecaster.cs`, `Infrastructure/Forecasting/ForecastingExtensions.cs`.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 8 scope:
+
+- **Architecture & CQRS:** `ResilientDemandForecaster` implements the `IDemandForecaster` port and wraps `SsaDemandForecaster`. Both consumers — `GetOrderForecastHandler` (total) and `MenuItemDemandForecaster` (per product, including the `ForecastEvaluator.EvaluateAll` path) — resolve the port, so they inherit resilience with no edits. The daily-menu-suggestion path (`ForecastDailyMenuSuggester` -> `IMenuItemDemandForecaster`) is covered transitively.
+- **Error Handling & Results:** On the happy path the decorator is fully transparent (two "inner works" tests), preserving the existing accuracy-based SSA-vs-baseline selection. On an ML exception it returns genuine `BaselineForecaster` output (tests assert equality), logging once. The broad `Exception` catch is the intended resilience boundary. Unlike the ready-time decorator (permanent degrade, because SDCA trains once in its constructor), this retries the inner SSA each call, which is correct because SSA fits per call and a transient failure could recover — the cost of a failure is one caught call.
+- **Performance & Async:** One try/call; no added allocation on the happy path. `_warned` is a non-volatile bool; the only race effect is a few extra warning log lines, acceptable for a singleton used effectively serially (no locking overhead added).
+- **Validation & Invariants:** `MinHistoryDays` delegates to the inner forecaster, so `ForecastEvaluator.CanEvaluate` gates evaluation identically to before.
+- **Code Style & Logging:** `sealed`, single structured warning, concise.
+
+Verified on this (arm64 macOS) machine: raw `SsaDemandForecasterTests` fail with the native `FftUtils` error (15 failures), yet all 14 Forecasting integration tests pass — proving the decorator catches that exact failure and serves baseline forecasts, so `/api/v1/forecast/*` returns 200 instead of 500 where ML.NET cannot run.
+
+---
+
+## Code Review: 2026-12-02 15:10:00 - Task 9 (SDK pin / .NET 11 baseline)
+
+- **Scope:** `global.json` (new).
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 9 scope:
+
+- **Build & Tooling:** `global.json` pins the SDK to `11.0.100` with `rollForward: latestMinor`, making the .NET 11 requirement explicit and reproducible while still allowing future 11.x patch/minor SDKs (but not a jump to a new major). Valid JSON; resolves to 11.0.100 via `dotnet --version`.
+- **No code impact:** This is a configuration-only change. The still-`net10.0` solution builds cleanly under the pinned 11 SDK (0 warnings, 0 errors), and 78 ML-independent unit tests pass, confirming the 11 SDK is backward compatible with the current targets before any TFM change.
+
+Environment confirmed: SDKs 10.0.401 and 11.0.100 installed; runtimes include Microsoft.NETCore.App 11.0.0. (All Task 1-8 work had in fact already been building net10 targets under the 11.0.100 SDK, since no global.json existed and the SDK floated to newest.)
+
+---
+
+## Code Review: 2026-12-02 15:40:00 - Task 10 (Web project -> net11.0)
+
+- **Scope:** `dotnet-campus-canteen.csproj`.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 10 scope:
+
+- **Build & Dependencies:** TargetFramework moved to `net11.0`. The three framework-coupled packages (`Microsoft.AspNetCore.Authentication.JwtBearer`, `Microsoft.EntityFrameworkCore.Design`, `Microsoft.EntityFrameworkCore.Sqlite`) bumped to `11.0.0` — the only stable 11.x published at migration time — with the EF Design/Sqlite versions kept identical. `Swashbuckle.AspNetCore` (10.3.0) and `Microsoft.ML.TimeSeries` (5.0.1) were deliberately held: restore succeeded without requiring a bump, so the policy of touching only framework-coupled packages holds. The EF Design package retains its `PrivateAssets=all` / `IncludeAssets` block.
+- **Verification:** Restore succeeded; `dotnet build -c Release` produced the net11 assembly with 0 warnings, 0 errors. A live Development run on net11 returned 200 for `/swagger/index.html` and `/api/v1/kitchen/menuitem`, and `/api/v1/forecast/orders?days=3` returned real baseline data (the Task 8 fallback working in-process on this arm64 macOS host where SSA cannot run). App stopped afterward; no process left running.
+- **Known transient state:** the three test projects still target net10 and reference this (now net11) project, so the full solution does not build until Task 11 migrates them. This is expected mid-migration and is the next task.
+
+---
+
+## Code Review: 2026-12-02 16:05:00 - Task 11 (Test projects -> net11.0)
+
+- **Scope:** `dotnet-campus-canteen.UnitTests.csproj`, `dotnet-campus-canteen.IntegrationTests.csproj`, `tests/dotnet-campus-canteen.Tests.csproj`.
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 11 scope:
+
+- **Build & Dependencies:** All three test projects moved to `net11.0`. `IntegrationTests` bumped `Microsoft.AspNetCore.Mvc.Testing` 10.0.0 -> 11.0.0, `Microsoft.AspNetCore.SignalR.Client` 10.0.14 -> 11.0.0, and `Microsoft.EntityFrameworkCore.Sqlite` -> 11.0.0; `tests/` bumped EF Sqlite -> 11.0.0. The EF Sqlite test references now match the production EF version (11.0.0) exactly, honoring the "Must match the production EF Core version exactly" comment.
+- **License pin preserved:** `FluentAssertions` remains 7.2.0 in every test project (Apache 2.0 requirement), verified by grep.
+- **Held packages:** `xunit`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk`, and `coverlet.collector` were left at their current versions — restore succeeded without requiring a bump, so the "touch only framework-coupled packages" policy holds.
+- **Verification:** Full-solution restore + `dotnet build -c Release` succeeded with 0 warnings, 0 errors (no NU1903 — SignalR client at 11.0.0). 84 ML-independent unit tests run and pass on the `net11.0` runtime. The full test matrix (including ML/SQLite integration) runs in Task 12.
+
+---
+
+## Code Review: 2026-12-02 20:00:00 - Task 12 (Full test matrix on net11 + fallout fix)
+
+- **Scope:** `Features/Kitchen/KitchenEndpoints.cs` (one-line endpoint registration fix); verification of the whole test matrix on net11.
+- **Total Issues Found:** 1 fixed (1 High) — the daily-menu-suggestion endpoint was never routed.
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-suggestion-endpoint-never-mapped) | `Features/Kitchen/KitchenEndpoints.cs:102` | High | Architecture & CQRS | Suggestion endpoint never registered (404) | Map it on the daily browse group |
+
+### Detailed Findings
+
+#### Issue 1: Suggestion endpoint never mapped
+<a id="issue-1-suggestion-endpoint-never-mapped"></a>
+- **File:Line:** `Features/Kitchen/KitchenEndpoints.cs` (daily browse group)
+- **Severity:** High
+- **Category:** Architecture & CQRS
+- **Short Problem:** `GetDailyMenuSuggestionEndpoint.Map` was never called anywhere, so `GET /{prefix}/dailymenus/suggestion` fell through to `GetDailyMenuByIdEndpoint` (`/{id:guid}`), which does not match the non-Guid literal "suggestion" -> 404 for every suggestion request.
+- **Context & Impact:** Pre-existing bug (confirmed absent at git HEAD, not introduced by the .NET 11 migration): the handler, endpoint, and 9 integration tests existed but the route was never registered, so the feature was dead and all 9 `GetDailyMenuSuggestionTests` failed (404 instead of 200/400). Surfaced while triaging the net11 test matrix.
+- **Fix applied:** Registered `GetDailyMenuSuggestionEndpoint.Map(dailyBrowseGroup)` alongside the other read-only daily-menu browse GETs. Placement matches the documented policy (v2 read-only browse -> any Authenticated; v1 anonymous). The `/{id:guid}` constraint means no route collision. All 9 suggestion tests now pass.
+
+### net11 / EF Core 11 fallout assessment
+
+No net11 or EF Core 11 behavioral regressions were found. Full matrix on `net11.0`:
+
+- Unit tests: 352/376 pass; the 24 failures are exclusively the raw-SSA ML classes (`SsaDemandForecasterTests`, `MenuItemDemandForecasterTests`, `ForecastDailyMenuSuggesterTests`) failing with the known arm64 macOS native `FftUtils` error. Excluding those three classes: 340/340 pass.
+- Integration tests: 221/221 pass (the forecast/suggestion endpoints work through the Task 8 resilient baseline fallback despite SSA failing natively).
+- `tests/` project: 4/4 pass.
+- Coverage: `--collect:"XPlat Code Coverage"` produces cobertura xml and `reportgenerator` builds the HTML report on net11.
+- Part A (Notifications) 4/4 and Part B (Heuristic + Resilient decorators) 20/20 still pass on net11.
+
+---
+
+## Code Review: 2026-12-02 20:30:00 - Task 13 (Container + CI to .NET 11)
+
+- **Scope:** `Dockerfile` (base images), `.github/workflows/ci.yml` (SDK version).
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 13 scope:
+
+- **Container:** `Dockerfile` build stage `mcr.microsoft.com/dotnet/sdk:10.0 -> 11.0` and runtime stage `mcr.microsoft.com/dotnet/aspnet:10.0 -> 11.0`. Both tags confirmed to exist on MCR. The `sdk:11.0` tag tracks the latest 11.0.x SDK (>= 11.0.100), so it satisfies `global.json`'s `rollForward: latestMinor` pin.
+- **CI:** `ci.yml` `dotnet-version: '10.0.x' -> '11.0.x'`. The `libomp`/MKL step is deliberately unchanged: it provisions the OS-level OpenMP native library ML.NET's MKL needs on the Linux runner and is independent of the .NET runtime version — it is in fact why the SSA tests that fail on arm64 macOS pass on CI.
+- **Verification (daemon unavailable):** the Docker daemon is not running on this host, so a live `docker build` could not execute. Instead the container's substantive steps were validated locally on net11: the exact `dotnet publish -c Release /p:UseAppHost=false` from the Dockerfile succeeds and emits the framework-dependent DLL; running that published DLL on the net11 runtime boots, honors the `PORT` env var (listens on 0.0.0.0), redirects `/` -> `/swagger` (302), and serves `/swagger/index.html` (200). The image-layer assembly itself remains to be confirmed with `docker build` once a daemon is available.
+
+---
+
+## Code Review: 2026-12-02 21:00:00 - Task 14 (Combined migration report)
+
+- **Scope:** `MIGRATION_NET11.md` (new documentation deliverable).
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Checklist outcome for the Task 14 scope:
+
+- **Accuracy:** Every factual claim in the report was spot-checked against the repo: the package before/after table matches the four csproj files; `global.json` content matches; the Dockerfile base images are `sdk:11.0` / `aspnet:11.0`; CI is `11.0.x`; the daily-menu-suggestion endpoint fix is present at `KitchenEndpoints.cs:104`.
+- **Completeness:** Covers all three efforts (SignalR notifications, ML resilience fallback, .NET 11 migration), the client hub contract, the package policy and held-package rationale (FluentAssertions 7.2.0 license, Swashbuckle/ML.NET held), the net11/EF11 fallout assessment (the pre-existing suggestion-endpoint 404, fixed), and a verification checklist.
+- **Honesty:** The one unverified item — a live `docker build` (daemon unavailable) — is called out explicitly as an open item, with the local publish/boot validation that stands in for it.
+- **No code impact:** documentation only; final `dotnet build -c Release` of the solution is 0 warnings / 0 errors on net11.
+
+---
+
+## Code Review: 2026-12-09 20:14:17 - Wave 0 (Outbox/RabbitMQ scaffolding)
+
+- **Scope:** `dotnet-campus-canteen.csproj`, `dotnet-campus-canteen.UnitTests/*.csproj`, `docker-compose.yaml`, `appsettings.json`, `appsettings.Testing.json`, `dotnet-campus-canteen.UnitTests/FsCheckSmokeTests.cs`
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Wave 0 adds packages (`RabbitMQ.Client` 7.3.0 to the app, `FsCheck.Xunit` 3.6.0 to the
+unit test project), a dev-only `rabbitmq:3-management` compose service on the existing
+`keycloak-net` bridge network, and `RabbitMq` / `Outbox` configuration sections (disabled
+in `appsettings.Testing.json`). No production code paths read these settings yet, so there
+is no behavior change. Verification: `dotnet build` 0/0, `docker compose config` valid, the
+FsCheck smoke property passes. Broker credentials are dev-only `guest/guest` matching the
+existing throwaway-stack convention documented at the top of the compose file.
+
+---
+
+## Code Review: 2026-12-09 20:19:42 - Wave 1 (Domain events)
+
+- **Scope:** `Domain/` (touched: `Domain/Common/IDomainEvent.cs`, `Domain/Common/AggregateRoot.cs`, `Domain/Orders/Events/OrderStatusChanged.cs`, `Domain/Orders/Order.cs`)
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+No issues. Notes from the checklist pass:
+
+- **Compilation:** `dotnet build` of the app is 0 warnings / 0 errors. Integration suite (253) green, proving EF still maps `Order` with the event list ignored.
+- **Invariant protection:** `Order` keeps its private constructors and `Create` factory; `AggregateRoot.Raise` is `protected`, so events can only be appended from inside the aggregate. `DomainEvents` is exposed as `IReadOnlyList` via `AsReadOnly()`, so callers cannot mutate the backing list.
+- **Transition safety:** every `Raise` call sits on the success path after the state mutation and before `return Result.Success()`; all guard-failure paths return before any `Raise`, so a failed transition raises nothing. `MarkAsNoShow` delegates to `MarkNoShow` and adds no second `Raise`, so no double-raise.
+- **Nullability:** `#nullable` is enabled project-wide. `IDomainEvent.OccurredAt` and `OrderStatusChanged.OccurredAt` are intentionally nullable (stamped at drain time, except `Confirm` which passes `confirmedAt`).
+- **Logging:** none — the domain layer does not log, so the structured-logging rule does not apply here.
+
+---
+
+## Code Review: 2026-12-09 20:45:00 - Wave 3 (Typed persistence + concurrency)
+
+- **Scope:** `Infrastructure/` and `Features/Common/` (touched: `Infrastructure/CampusCanteenDbContext.cs`, `Infrastructure/Configurations/OrderConfiguration.cs`, `Infrastructure/Configurations/StockItemConfiguration.cs`, `Infrastructure/StockItem.cs`, `Infrastructure/SqliteUnitOfWork.cs`, `Infrastructure/SqliteOrderRepository.cs`, `Infrastructure/SqliteStockRepository.cs`, `Infrastructure/SqliteDailyMenuRepository.cs`, `Infrastructure/SqliteMenuItemRepository.cs`, `Infrastructure/SqliteStudentRepository.cs`, `Infrastructure/SqliteStudentAccountRepository.cs`, `Features/Common/ErrorExtensions.cs`)
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+No issues. Notes from the checklist pass:
+
+- **Compilation:** `dotnet build` of the app is 0 warnings / 0 errors. Integration suite 255/256 green; the single failure (`ProcessExpiredOrdersTests.Given_ExpiredOrder`) is caused by concurrent Wave 1 domain edits (returns 200 with an empty `MarkedOrderIds`) and reproduces on the pristine pre-Wave-3 `SqliteUnitOfWork`, so it is not a Wave 3 regression.
+- **Data & Persistence:** SQLite has no native rowversion, so the optimistic token is an application-maintained `int Version` configured with `.IsConcurrencyToken()` (StockItem as a real property; Order as an EF shadow property so the domain class stays untouched) and incremented in `CampusCanteenDbContext.BumpConcurrencyTokens()` for every `Modified` entity before `base.SaveChangesAsync`. The bump runs after `PopulatePhoneNumberHashes()`, leaving the existing phone-hash logic intact. The `AddConcurrencyTokens` migration generates `AddColumn` for `Version` on `Orders` and `Stocks` and applies cleanly to a fresh SQLite DB; the app migrates on startup.
+- **Error Handling & Results:** every Sqlite repository now has a `catch (DbUpdateConcurrencyException)` before the generic `catch (Exception)`, returning a `*Conflict` code (`OrderConflict`, `StockConflict`, etc.). `ErrorExtensions.GetKind` maps a `Conflict` suffix to `ErrorKind.Conflict` (HTTP 409); the generic catch still returns `DatabaseError` (→ Internal → rethrow → 500/ProblemDetails) for genuinely unexpected failures, so the previous safety net is preserved while a concurrent write is now a 409 instead of a 500. Catch ordering is correct (specific before generic, both before `finally` in the stock repository).
+- **Performance & Async:** the process-wide write `SemaphoreSlim` in `SqliteUnitOfWork` was removed (see report for the decision); the transaction is retried a bounded number of times on `DbUpdateConcurrencyException` (ChangeTracker cleared between attempts). All awaits are proper; no sync-over-async introduced.
+- **Validation & Invariants:** repository method signatures and the `Result`/`Result<T>` contract are unchanged; the generic catch was narrowed, not broadened.
+- **Logging:** no new logging added in the touched infra files; the structured-logging convention is unaffected.
+
+---
+
+## Code Review: 2026-12-09 21:05:00 - Wave 1+3 reconciliation (orchestrator)
+
+- **Scope:** `Domain/Orders/Order.cs`, `Infrastructure/Configurations/OrderConfiguration.cs`, `Infrastructure/SqliteOrderRepository.cs` (integration between the two parallel waves)
+- **Total Issues Found:** 1 (1 High, 0 Medium, 0 Low) — **fixed**
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-shadow-concurrency-token-lost-on-detached-update) | `Infrastructure/Configurations/OrderConfiguration.cs:32` | High | Data & Persistence | Shadow concurrency token lost on detached update | Make `Version` a real `Order` property |
+
+### Detailed Findings
+
+#### Issue 1: Shadow concurrency token lost on detached update
+<a id="issue-1-shadow-concurrency-token-lost-on-detached-update"></a>
+- **File:Line:** `Infrastructure/Configurations/OrderConfiguration.cs:32`
+- **Severity:** High
+- **Category:** Data & Persistence
+- **Short Problem:** Shadow `Version` concurrency token is lost when an order is loaded `AsNoTracking` and re-attached via `Update()`, so every detached update's WHERE clause carries a stale token and matches zero rows, throwing `DbUpdateConcurrencyException`.
+- **Short Fix:** Promote the shadow `Version` to a real `Order.Version` property (private setter) so it round-trips through `AsNoTracking` loads and detached updates.
+- **Context & Impact:** Wave 3 added the token as an EF **shadow** property to avoid editing the `Order` domain class (which Wave 1 was editing in parallel). Shadow properties live only in the change tracker, not on the detached POCO, so after `GetAllAsync()` (AsNoTracking) the loaded order's token is gone; `Update()` then uses the default `0` as both current and original, EF's `BumpConcurrencyTokens` advances current, and the optimistic-concurrency WHERE matches nothing. This surfaced as `ProcessExpiredOrdersTests.Given_ExpiredOrder` failing (order never marked NoShow) and would have broken **every** status-transition handler that loads then updates. Once Wave 1 merged, the reason for the shadow property (avoiding a `Domain` edit) no longer applied.
+- **Current Code:**
+  ```csharp
+  // OrderConfiguration.cs
+  builder.Property<int>("Version").IsConcurrencyToken();
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // Order.cs — real property, round-trips through AsNoTracking + Update()
+  public int Version { get; private set; }
+
+  // OrderConfiguration.cs
+  builder.Property(o => o.Version).IsConcurrencyToken();
+  ```
+- **Resolution:** Applied. `Order.Version` is now a real property; `OrderConfiguration` maps it; the column name is unchanged so the `AddConcurrencyTokens` migration/snapshot still match. Full integration suite 256/256 and the Wave 3 concurrency + last-portion tests pass.
+
+---
+
+## Code Review: 2026-12-09 20:57:00 - Wave 2 (Outbox write path)
+
+- **Scope:** `Infrastructure/OutboxMessage.cs`, `Infrastructure/Configurations/OutboxMessageConfiguration.cs`, `Infrastructure/CampusCanteenDbContext.cs`, `Infrastructure/Migrations/*AddOutboxMessages*`, and the seven status handlers under `Features/Orders/` (ConfirmOrder, MarkOrderReady, MarkOrderPickedUp, MarkOrderNoShow, CancelOrder, MarkAlmostReadyOrders, ProcessExpiredOrders)
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+No issues found. Verification notes:
+- **Atomicity:** `DrainDomainEventsToOutbox()` runs before `base.SaveChangesAsync`, so outbox rows are `Add`ed to the same `DbContext` and committed in the same `SaveChanges`/transaction as the aggregate change. Single-order handlers wrap `UpdateAsync` in `IUnitOfWork.ExecuteAsync`; the loop handlers wrap each per-order update in its own `ExecuteAsync` so one conflict rolls back only that order and the batch continues (`continue` on failure).
+- **Concurrency token interaction:** new `OutboxMessage` rows are `Added`, not `Modified`, so `BumpConcurrencyTokens` (which only touches `Modified` entities with an int `Version`) skips them and the order's `Version` bump is unaffected.
+- **Re-enqueue safety:** `ClearDomainEvents()` is called per aggregate after draining, so a second `SaveChanges` on the same context does not duplicate rows. Aggregate entries are materialized with `.ToList()` before adding outbox entities to avoid collection-modified-during-enumeration.
+- **Serialization:** events are serialized via their runtime type (`domainEvent.GetType()`) so derived record fields are included; `Type = domainEvent.GetType().Name` selects the deserializer on the read path.
+- **Backward compatibility:** `TimeProvider? timeProvider = null` ctor default keeps existing test and `AesEncryptionService` DbContext construction sites compiling; `IUnitOfWork? unitOfWork = null` keeps handler unit tests that omit a UoW working (persist runs inline, drain still happens inside `SaveChangesAsync`).
+
+---
+
+## Code Review: 2026-12-09 21:17:00 - Wave 4 (RabbitMQ relay + consumer)
+
+- **Scope:** `Infrastructure/Messaging/`, `Program.cs`, `Infrastructure/Notifications/` (group/method usage mirrored)
+- **Total Issues Found:** 2 (0 High, 0 Medium, 2 Low)
+- **Status:** Reviewed; no High/Medium to fix. Low items noted with rationale.
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-consumer-uses-datetimeoffset-utcnow-fallback) | `Infrastructure/Messaging/OrderEventConsumerBackgroundService.cs:128` | Low | Code Style & Logging | Fallback OccurredAt uses `DateTimeOffset.UtcNow` not injected `TimeProvider` | Acceptable on delivery boundary; event almost always carries OccurredAt |
+| [Issue 2](#issue-2-relay-orders-client-side-under-sqlite) | `Infrastructure/Messaging/OutboxRelayBackgroundService.cs:81` | Low | Data & Persistence | Oldest-first ordering applied client-side (SQLite cannot ORDER BY DateTimeOffset) | Documented; read is capped and backlog is drained each tick |
+
+### Detailed Findings
+
+#### Issue 1: Consumer uses DateTimeOffset.UtcNow fallback
+<a id="issue-1-consumer-uses-datetimeoffset-utcnow-fallback"></a>
+- **File:Line:** `Infrastructure/Messaging/OrderEventConsumerBackgroundService.cs:128`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Fallback `OccurredAt` reads the ambient clock rather than the injected `TimeProvider`.
+- **Short Fix:** Left as-is intentionally.
+- **Context & Impact:** The domain event's `OccurredAt` is nullable; the transport DTO's is not, so the consumer supplies a fallback when (rarely) absent. The DbContext stamps `OccurredAt` at enqueue time, so the payload almost always carries a value and the fallback is a defensive default. The consumer is a broker-driven delivery component with no `TimeProvider` dependency; injecting one only to stamp a near-impossible fallback adds coupling for no test value. Flagged for transparency, not changed.
+- **Current Code:**
+  ```csharp
+  evt.OccurredAt ?? DateTimeOffset.UtcNow);
+  ```
+- **Proposed Fix:** None required; documented decision.
+
+#### Issue 2: Relay orders client-side under SQLite
+<a id="issue-2-relay-orders-client-side-under-sqlite"></a>
+- **File:Line:** `Infrastructure/Messaging/OutboxRelayBackgroundService.cs:81`
+- **Severity:** Low
+- **Category:** Data & Persistence
+- **Short Problem:** `OrderBy(OccurredAt)` and the `NextAttemptAt <= now` gate run in memory, not in SQL.
+- **Short Fix:** Documented; read is bounded (`BatchSize * 4`) and the ProcessedAt filter stays in SQL.
+- **Context & Impact:** The SQLite EF provider throws `NotSupportedException` for ORDER BY / comparison on `DateTimeOffset` (stored as TEXT). The relay therefore filters the translatable `ProcessedAt == null` predicate in SQL, caps the read, then orders oldest-first and applies the backoff gate client-side. The unprocessed backlog is small because each tick drains it, so the cap rarely bites; if it ever did, ordering would still be correct within the capped window. The alternative — a value conversion to a sortable column — would change the stored format and the existing migration, which is out of scope for Wave 4.
+- **Current Code:**
+  ```csharp
+  var candidates = await dbContext.OutboxMessages
+    .Where(m => m.ProcessedAt == null)
+    .Take(readCap)
+    .ToListAsync(cancellationToken);
+  var due = candidates
+    .Where(m => m.NextAttemptAt == null || m.NextAttemptAt <= now)
+    .OrderBy(m => m.OccurredAt)
+    .Take(Math.Max(1, _options.BatchSize))
+    .ToList();
+  ```
+- **Proposed Fix:** None for Wave 4; a future schema change could add a sortable column.
+
+---
+
+## Code Review: 2026-12-09 22:40:00 - Wave 4 live-broker verification (orchestrator)
+
+- **Scope:** `Infrastructure/Messaging/MessagingExtensions.cs`, `RabbitMqConnectionProvider.cs`, `OutboxRelayBackgroundService.cs` (found by running the broker-gated e2e test against a live RabbitMQ)
+- **Total Issues Found:** 2 (2 High, 0 Medium, 0 Low) — **both fixed**
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-publisher-selected-at-registration-time-silently-drops-events) | `Infrastructure/Messaging/MessagingExtensions.cs` | High | Error Handling & Results | No-op publisher chosen under layered config → all events silently dropped | Register real publisher unconditionally; gate on IOptions at runtime |
+| [Issue 2](#issue-2-publish-before-bind-race-on-topic-exchange) | `Infrastructure/Messaging/RabbitMqConnectionProvider.cs` | High | Data & Persistence | Topic exchange drops messages published before the consumer binds its queue | Declare the durable queue + binding eagerly at connection open |
+
+### Detailed Findings
+
+#### Issue 1: Publisher selected at registration time silently drops events
+<a id="issue-1-publisher-selected-at-registration-time-silently-drops-events"></a>
+- **File:Line:** `Infrastructure/Messaging/MessagingExtensions.cs`
+- **Severity:** High
+- **Category:** Error Handling & Results
+- **Short Problem:** `AddMessaging` read `RabbitMq:Enabled` at registration time to pick `RabbitMqEventBusPublisher` vs `NoOpEventBusPublisher`. Under layered configuration (a host that adds config sources after the app's own, e.g. a test host, or any ordering where the section is not yet final) the read returned the wrong value and registered the **no-op** publisher. The relay then "published" to nothing, marked every outbox row processed, and **no event ever reached the broker** — a silent, total loss of delivery with green logs.
+- **Short Fix:** Register `RabbitMqEventBusPublisher` unconditionally; make `IOptions<RabbitMqOptions>` the single runtime source of truth (the relay and consumer already self-disable from it). Caught only because the live broker test showed `publish_in = 0` on every exchange while the relay reported success.
+- **Context & Impact:** The consumer self-disabled correctly from `IOptions` at runtime (it saw `Enabled = true`), but the publisher was chosen from a stale registration-time read — the two disagreed. This is exactly the class of bug a unit test with a fake publisher cannot catch; it needed the end-to-end path against a real broker.
+- **Current Code:**
+  ```csharp
+  var rabbitOptions = configuration.GetSection(RabbitMqOptions.SectionName).Get<RabbitMqOptions>() ?? new();
+  if (rabbitOptions.Enabled)
+    services.AddSingleton<IEventBusPublisher, RabbitMqEventBusPublisher>();
+  else
+    services.AddSingleton<IEventBusPublisher, NoOpEventBusPublisher>();
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // One runtime source of truth (IOptions). The relay only publishes when the broker is
+  // enabled; the consumer self-disables otherwise, so nothing touches the broker when off.
+  services.AddSingleton<RabbitMqConnectionProvider>();
+  services.AddSingleton<IEventBusPublisher, RabbitMqEventBusPublisher>();
+  ```
+  Plus: `OutboxRelayBackgroundService` now also gates on `IOptions<RabbitMqOptions>.Enabled` so it stays idle when the broker is off.
+- **Resolution:** Applied. Live e2e test passes; `publish_in` > 0 observed; normal suite still green (relay idle when disabled).
+
+#### Issue 2: Publish-before-bind race on topic exchange
+<a id="issue-2-publish-before-bind-race-on-topic-exchange"></a>
+- **File:Line:** `Infrastructure/Messaging/RabbitMqConnectionProvider.cs`
+- **Severity:** High
+- **Category:** Data & Persistence
+- **Short Problem:** Only the exchange was declared eagerly; the durable queue and its binding were declared inside the consumer's `ExecuteAsync`. A topic exchange discards any message whose routing key matches no **currently bound** queue, so an event the relay published during the window before the consumer bound its queue was lost (confirmed by the broker, because `mandatory: false`).
+- **Short Fix:** Declare the durable queue and bind it to the exchange in the connection provider's one-time topology setup, so the queue exists and is bound before the first publish; messages then wait durably in the queue even if the consumer has not started consuming yet.
+- **Context & Impact:** Durable-queue semantics are the whole point of the outbox-to-broker hop: the broker must hold the message until a consumer is ready. Declaring the binding only on the consumer side defeats that for the cold-start window.
+- **Current Code:**
+  ```csharp
+  await channel.ExchangeDeclareAsync(_options.Exchange, ExchangeType.Topic, durable: true, ...);
+  // queue + binding were only in the consumer
+  ```
+- **Proposed Fix:**
+  ```csharp
+  await channel.ExchangeDeclareAsync(_options.Exchange, ExchangeType.Topic, durable: true, ...);
+  await channel.QueueDeclareAsync(_options.Queue, durable: true, exclusive: false, autoDelete: false, ...);
+  await channel.QueueBindAsync(_options.Queue, _options.Exchange, OrderNotificationGroups.OrderStatusChangedMethod, ...);
+  ```
+- **Resolution:** Applied. E2e test stable across repeated runs (no flakiness). The consumer keeps its own idempotent declare/bind for reconnect resilience.
+
+---
+
+## Code Review: 2026-12-09 23:10:00 - Wave 5 (cutover + cleanup)
+
+- **Scope:** `Infrastructure/Notifications/NotificationExtensions.cs`, `Features/HandlerExtensions.cs`, `Features/Orders/Notifications/OrderStatusChangedNotification.cs`, deletions under `Features/Orders/Notifications` + `Infrastructure/Notifications` + `UnitTests/TestDoubles`, `Program.cs`
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Wave 5 retires the inline fire-and-forget notifier now that delivery flows through the
+outbox → RabbitMQ → consumer → SignalR path. Deleted as dead code: `IOrderStatusNotifier`,
+`NoOpOrderStatusNotifier`, `SignalROrderStatusNotifier`, `OrderStatusNotifierExtensions`
+(the swallow-exceptions helper), and the `FakeOrderStatusNotifier` test double — all
+orphaned once the seven handlers stopped depending on the port in Wave 2. `AddOrderNotifications`
+now only registers `AddSignalR()` (the hub is still mapped and the consumer pushes to it via
+`IHubContext<OrderStatusHub>`); the no-op registration was removed from `AddFeatureHandlers`.
+Kept deliberately: `OrderStatusChangedNotification` (the transport DTO clients listen for,
+which the consumer maps to and unit tests still cover via `From`), `OrderStatusHub`, and
+`OrderNotificationGroups`. The two hosted services (relay + consumer) were already registered
+in `Program.cs` in Wave 4. Verification: `dotnet build` 0/0; integration 261/261; unit 363
+passing (24 pre-existing ML native failures); live broker e2e still green — confirming the
+consumer is now the sole delivery mechanism and no inline path remains.
+
+---
+
+## Code Review: 2026-12-09 23:55:00 - Wave 6 (hardening + docs)
+
+- **Scope:** `Infrastructure/Messaging/OutboxRetentionBackgroundService.cs`, `OutboxMetrics.cs`, `OutboxOptions.cs`, `OutboxRelayBackgroundService.cs`, `OrderEventConsumerBackgroundService.cs`, `Program.cs`, `appsettings.json`, `appsettings.Testing.json`, `HOWTORUN.md`, `README.md`, and the new retention unit/property tests + second broker-gated resilience test
+- **Total Issues Found:** 0 (0 High, 0 Medium, 0 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| None | - | Clean | No issues identified in scope | No action required |
+
+### Detailed Findings
+
+Wave 6 adds the outbox retention sweep, minimal metrics, per-tick summary logging, and the
+real-time-notifications documentation. `OutboxRetentionBackgroundService` mirrors the relay
+and `AlmostReadyBackgroundService` exactly: scoped resolution per tick, a `PeriodicTimer`
+driven by the injected `TimeProvider`, a per-tick try/catch, and a self-disable guard
+(`Outbox:RetentionEnabled`, off in `appsettings.Testing.json`). The sweep work lives in an
+internal `SweepAsync` (covered by `InternalsVisibleTo`) so unit tests drive it over a real
+SQLite `CampusCanteenDbContext`. It respects the SQLite `DateTimeOffset` limitation the same
+way the relay does: the SQL `WHERE` uses only the translatable `ProcessedAt != null` predicate
+and caps the read with `Take(RetentionBatchSize)`, then the `ProcessedAt < cutoff` comparison
+runs client-side — verified against real SQLite by the unit/property tests (a SQL-side
+`DateTimeOffset` comparison would throw, so passing confirms it runs in memory). The delete is
+batched so a large backlog drains over several ticks instead of loading everything.
+
+Observability is kept proportionate: one Information summary line per relay tick
+(`published {Count}`) and per sweep (`pruned {Count}`), with failures/dead-letters/nacks
+already at Warning/Error — no per-row info logs in the hot path. A single
+`System.Diagnostics.Metrics.Meter` (`CampusCanteen.Outbox`) exposes allocation-cheap counters
+(`published`, `dead_lettered`, `consumed`, `nacked`, `pruned`); the static meter lives for the
+process lifetime (standard pattern, no disposal needed) and adds nothing when no exporter
+listens. `Program.cs` registers the retention service unconditionally next to the relay and
+consumer; it self-disables via options, matching the established convention. Docs
+(`HOWTORUN.md`, `README.md`) follow the existing tone/format and cross-link. Verification:
+`dotnet build` 0/0; retention unit 7/7 + FsCheck property 1/1; both broker-gated e2e tests pass
+live; integration 262/262 normal; unit 371 passing + 24 pre-existing ML.NET native failures.

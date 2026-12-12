@@ -4,6 +4,9 @@ using dotnet_campus_canteen.Features.Orders.DeleteOrder;
 using dotnet_campus_canteen.Features.Orders.GetOrderById;
 using dotnet_campus_canteen.Features.Orders.GetOrderReadyTime;
 using dotnet_campus_canteen.Features.Orders.GetOrders;
+using dotnet_campus_canteen.Features.Orders.GetOrderStatus;
+using dotnet_campus_canteen.Features.Orders.MarkOrderNoShow;
+using dotnet_campus_canteen.Features.Orders.ProcessExpiredOrders;
 using dotnet_campus_canteen.Features.Orders.RemoveIngredientFromOrder;
 using dotnet_campus_canteen.Features.Orders.UpdateOrder;
 
@@ -18,10 +21,13 @@ public static class OrdersEndpoints
     CreateOrderEndpoint.Map(group);
     GetOrdersEndpoint.Map(group);
     GetOrderByIdEndpoint.Map(group);
+    GetOrderStatusEndpoint.Map(group);
     UpdateOrderEndpoint.Map(group);
     CancelOrderEndpoint.Map(group);
     DeleteOrderEndpoint.Map(group);
     RemoveIngredientFromOrderEndpoint.Map(group);
     GetOrderReadyTimeEndpoint.Map(group);
+    MarkOrderNoShowEndpoint.Map(group);
+    ProcessExpiredOrdersEndpoint.Map(group);
   }
 }

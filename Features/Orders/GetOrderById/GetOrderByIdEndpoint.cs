@@ -1,4 +1,5 @@
-using dotnet_campus_canteen.Domain.Orders;
+using Microsoft.AspNetCore.Mvc;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.Orders.GetOrderById;
@@ -10,30 +11,16 @@ public class GetOrderByIdEndpoint
     group.MapGet("/{id:guid}", Handle);
   }
 
-  private static async Task<Results<Ok<GetOrderByIdResponse>, NotFound<string>>> Handle(
+  private static async Task<Results<Ok<GetOrderByIdResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      IOrderRepository repo,
-      ILogger<GetOrderByIdEndpoint> logger
-      )
+      [FromServices] IQueryHandler<GetOrderByIdQuery, GetOrderByIdResponse> handler)
   {
-    logger.LogInformation("Fetching Order with ID {Id}", id);
-    var order = await repo.GetByIdAsync(id);
-    if (order is null)
+    var result = await handler.HandleAsync(new GetOrderByIdQuery(id));
+    if (result.IsFailure)
     {
-      var message = $"Order with ID {id} was not found";
-      logger.LogWarning("Order with ID {Id} not found: {Message}", id, message);
-      return TypedResults.NotFound(message);
+      return result.Error!.ToHttpResult<Ok<GetOrderByIdResponse>>();
     }
 
-    var response = MapToResponse(order);
-    return TypedResults.Ok(response);
-  }
-
-  private static GetOrderByIdResponse MapToResponse(Order order)
-  {
-    var pickupDto = new OrderPickupWindowDto(order.PickupWindow.Start, order.PickupWindow.End);
-    var lineDtos = order.Lines.Select(l => new OrderLineDto(l.MenuItemId, l.Quantity, l.UnitPrice.Value, l.UnitPrice.Currency)).ToList();
-    var totalDto = new OrderPriceDto(order.Total.Value, order.Total.Currency);
-    return new GetOrderByIdResponse(order.Id, order.StudentId, pickupDto, order.Status, lineDtos, totalDto);
+    return TypedResults.Ok(result.Value);
   }
 }

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class GetOrderForecastEndpoint
 
   private static async Task<Results<Ok<IReadOnlyList<GetOrderForecastResponse>>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       int? days,
-      IQueryHandler<GetOrderForecastQuery, IReadOnlyList<GetOrderForecastResponse>> handler
+      [FromServices] IQueryHandler<GetOrderForecastQuery, IReadOnlyList<GetOrderForecastResponse>> handler
       )
   {
     var result = await handler.HandleAsync(new GetOrderForecastQuery(days));

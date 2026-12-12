@@ -1,4 +1,5 @@
-using dotnet_campus_canteen.Domain.Orders;
+using Microsoft.AspNetCore.Mvc;
+using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace dotnet_campus_canteen.Features.Orders.GetOrders;
@@ -10,26 +11,16 @@ public class GetOrdersEndpoint
     group.MapGet("/", Handle);
   }
 
-  private static async Task<Ok<List<GetOrdersResponse>>> Handle(
+  private static async Task<Results<Ok<IReadOnlyList<GetOrdersResponse>>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid? studentId,
-      IOrderRepository repo,
-      ILogger<GetOrdersEndpoint> logger
-      )
+      [FromServices] IQueryHandler<GetOrdersQuery, IReadOnlyList<GetOrdersResponse>> handler)
   {
-    logger.LogInformation("Fetching Orders, filter studentId: {StudentId}", studentId);
-    var orders = studentId.HasValue
-      ? await repo.GetByStudentIdAsync(studentId.Value)
-      : await repo.GetAllAsync();
+    var result = await handler.HandleAsync(new GetOrdersQuery(studentId));
+    if (result.IsFailure)
+    {
+      return result.Error!.ToHttpResult<Ok<IReadOnlyList<GetOrdersResponse>>>();
+    }
 
-    var response = orders.Select(MapToResponse).ToList();
-    return TypedResults.Ok(response);
-  }
-
-  private static GetOrdersResponse MapToResponse(Order order)
-  {
-    var pickupDto = new OrderPickupWindowDto(order.PickupWindow.Start, order.PickupWindow.End);
-    var lineDtos = order.Lines.Select(l => new OrderLineDto(l.MenuItemId, l.Quantity, l.UnitPrice.Value, l.UnitPrice.Currency)).ToList();
-    var totalDto = new OrderPriceDto(order.Total.Value, order.Total.Currency);
-    return new GetOrdersResponse(order.Id, order.StudentId, pickupDto, order.Status, lineDtos, totalDto);
+    return TypedResults.Ok(result.Value);
   }
 }

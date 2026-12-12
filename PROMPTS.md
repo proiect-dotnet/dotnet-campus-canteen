@@ -1274,3 +1274,729 @@ file was removed. The integration suite passed with **126 passed, 0 failed,
 | `HOWTORUN.md` | Modified | Added instructions for running locally with Docker and deploying to Render |
 
 - **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). `dotnet publish` succeeded. Integration tests passed (174/174 non-MKL tests).
+
+### Prompt Log: 2026-11-25 18:51:22 - Add v2 API surface (student/kitchen) reusing existing endpoints
+
+- **User Prompt:**
+  > Task 0: Add a new v2 API surface with routes shaped `/api/v2/<role>/...`, reusing the EXISTING endpoint `Map` methods and CQRS handlers. NO auth. v1 and all its routes must remain byte-for-byte identical. Student group mirrors `StudentEndpoints.cs` under `/api/v2/student`; kitchen group mirrors `KitchenEndpoints.cs` under `/api/v2/kitchen`; forecasting exposed under `/api/v2/kitchen/forecast/...`; read-only browsing appears under both groups as today. Then run the code-review skill loop (build, review, append to REVIEW.md, log to PROMPTS.md, fix), and verify build + full test suite stay green.
+
+- **Summary:** Added `/api/v2/student` and `/api/v2/kitchen` to the existing prefix loops in the two role endpoint files so every current `*Endpoint.Map` call is reused against new v2 groups without duplicating route logic, and wired the three forecast endpoints under `/api/v2/kitchen/forecast` only (v1 keeps its flat `/api/v1/forecast`). v1 wiring left byte-for-byte identical.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Students/StudentEndpoints.cs` | Modified | Added `/api/v2/student` to the prefix array reusing all student Map calls |
+| `Features/Kitchen/KitchenEndpoints.cs` | Modified | Added `/api/v2/kitchen` prefix and v2-only `/forecast` sub-group wiring |
+| `REVIEW.md` | Modified | Appended Task 0 code-review session (1 Medium, 1 Low) |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Full suite via `dotnet test dotnet-campus-canteen.slnx`: 414 passed / 28 failed — all 28 failures are pre-existing `Infrastructure.Forecasting` ML.NET FFT (`Microsoft.ML.Transforms.TimeSeries.FftUtils`) failures that reproduce identically on clean HEAD (verified via `git stash`), unrelated to routing. A temporary `EndpointDataSource` dump test confirmed all v2 routes register (e.g. `/api/v2/student/orders/{id:guid}/cancel`, `/api/v2/kitchen/orders/{id:guid}/ready`, `/api/v2/kitchen/forecast/orders`), v1 is preserved, and `/api/v2/forecast/*` is absent; the temp test was then removed.
+
+### Prompt Log: 2026-11-25 19:24:55 - Local-dev Keycloak + Postgres compose stack (Task 1)
+
+- **User Prompt:**
+  > Task 1: Create a `docker-compose.yaml` at the repo root that stands up ONLY two services for local development — a Postgres database dedicated to Keycloak (own named volume, own DB name/user/password, `pg_isready` healthcheck) and Keycloak (`quay.io/keycloak/keycloak`, pinned recent stable 26.x, `start-dev`, `KC_DB=postgres`, JDBC URL to the Postgres service, bootstrap admin creds, `8080:8080`, `depends_on` Postgres `service_healthy`). Local-dev only: no app wiring, no realm import (Task 2), no Dockerfile/Render/app changes, SQLite stays the app store. Add a "Run Keycloak locally" section to `HOWTORUN.md`. Then run the code-review skill loop (review, append to `REVIEW.md`, log to `PROMPTS.md`, then read the review and fix per its recommendations). Validate with `docker compose config`; if Docker runs, bring the stack up, confirm Postgres healthy + Keycloak console on :8080 + Keycloak schema in Postgres, then down (keep volume). Produce a completion report.
+
+- **Summary:** Added a local-dev-only compose stack running Keycloak 26.3 backed by a dedicated Postgres 16 (named volume, `pg_isready` healthcheck, `depends_on: service_healthy`), documented it in `HOWTORUN.md`, and ran the code-review loop which surfaced 4 issues (2 Medium, 2 Low) — all applied. Verified end-to-end with Docker: config valid, Postgres healthy, Keycloak console returns 302 on :8080, 88 Keycloak tables created in Postgres, then torn down with the volume retained.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `docker-compose.yaml` | Created | Keycloak 26.3 + Postgres 16 local-dev stack, networked, healthcheck-gated |
+| `HOWTORUN.md` | Modified | Added "Run Keycloak locally" section with prereq, admin creds, local-dev warning |
+| `REVIEW.md` | Modified | Appended review session (0 High, 2 Medium, 2 Low) for the compose stack + docs |
+
+- **Verification:** `docker compose config` renders with no errors (exit 0). Full Docker run (post-fix): `docker compose up -d` → Postgres `healthy` via `pg_isready -h localhost`, Keycloak admin console on `http://localhost:8080` returned HTTP 302, Keycloak created 88 tables (incl. `realm`, `client`, `user_entity`, `keycloak_role`) in the Postgres `keycloak` DB; `docker compose down` left zero containers and retained the `keycloak-db-data` volume. No app code / csproj / Dockerfile / Render config touched, so the application build is unaffected (`dotnet build` not meaningful for YAML/Markdown).
+
+### Prompt Log: 2026-11-25 19:41:30 - Declarative Keycloak realm import (Task 2)
+
+- **User Prompt:**
+  > Task 2: Provision Keycloak declaratively via a realm import so the identity setup is reproducible with no manual admin-console clicking. Create a realm JSON (realm `campus-canteen`; realm roles `kitchen-staff` and `student`; a public API client with Standard Flow + PKCE and Direct Access Grants, permissive localhost redirect/web origins, an audience mapper so `aud` includes the client and roles land in `realm_access.roles`; two seed users `student1`/`kitchen1` with non-temporary dev passwords and the right roles) and mount it into the Keycloak container with `start-dev --import-realm`, keeping Task 1's bootstrap admin + Postgres intact. Then run the code-review skill loop (review the realm JSON + compose edit + HOWTORUN, append to REVIEW.md, log to PROMPTS.md, then read and fix). Verify end to end with Docker: `docker compose config`, up, logs show realm imported, fetch + decode tokens for BOTH users confirming `realm_access.roles` + usable `aud`/`iss`, then down keeping the volume. Local dev only; do not touch app code.
+
+- **Summary:** Added a declarative Keycloak realm import (`keycloak/import/campus-canteen-realm.json`) defining realm `campus-canteen`, roles `student` + `kitchen-staff`, a public OIDC client `campus-canteen-api` (Standard Flow + PKCE for Swagger, Direct Access Grants for curl, an audience mapper adding the client to `aud`), and two role-assigned seed users; wired it into compose via a read-only mount at `/opt/keycloak/data/import` plus `start-dev --import-realm`, and documented it in HOWTORUN. Code review found 3 issues (1 Medium, 2 Low); fixed the Medium (dropped a non-standard `comment` key) and a Low (tidied `webOrigins`).
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `keycloak/import/campus-canteen-realm.json` | Created | Realm, roles, public API client + audience mapper, two seed users |
+| `docker-compose.yaml` | Modified | Added `--import-realm` and read-only realm import bind mount |
+| `HOWTORUN.md` | Modified | Documented imported realm, client flows, seed creds, token-fetch curl |
+| `REVIEW.md` | Modified | Appended Task 2 review session (0 High, 1 Medium, 2 Low) |
+
+- **Verification:** `docker compose config` renders clean (exit 0). `docker compose down -v` then `up -d` on a fresh volume; Keycloak logs show `Realm 'campus-canteen' imported` and `Import finished successfully`. Password-grant tokens fetched for both users via the token endpoint and base64-decoded: `student1` → `realm_access.roles ['student']`; `kitchen1` → `realm_access.roles ['kitchen-staff']`; both with `aud=campus-canteen-api` and `iss=http://localhost:8080/realms/campus-canteen`. `docker compose down` left zero containers running and retained the `keycloak-db-data` volume. No app code / csproj / Dockerfile / Render config touched.
+
+### Prompt Log: 2026-11-25 19:46:59 - Add JWT Bearer Authentication Plumbing (Keycloak)
+
+- **User Prompt:**
+  > Task 3: Add JWT bearer authentication to the API, validating tokens issued by the Keycloak realm. Do NOT enforce auth on any endpoint yet (no RequireAuthorization, no policies). Only set up authentication plumbing so a valid Keycloak token populates HttpContext.User and everything otherwise behaves exactly as before. Add the JwtBearer package, a Keycloak config section (Authority/Audience/RequireHttpsMetadata), a small AddKeycloakAuthentication extension method, and UseAuthentication/UseAuthorization in the correct pipeline position. Then run the code-review loop (build, review changed files, append to REVIEW.md, log to PROMPTS.md, fix, rebuild) and run the test suite separating the known forecasting MKL failures from everything else.
+
+- **Summary:** Added JWT bearer authentication plumbing for the Keycloak `campus-canteen` realm via a new `AddKeycloakAuthentication` extension and `KeycloakOptions`, wired into `Program.cs` with `UseAuthentication`/`UseAuthorization` before endpoint execution. No endpoint enforces authorization; v1 and v2 routes remain fully anonymous and behavior-identical.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `dotnet-campus-canteen.csproj` | Modified | Added `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.14 package reference |
+| `Infrastructure/Authentication/KeycloakOptions.cs` | Created | Options class binding `Keycloak` section (Authority, Audience, RequireHttpsMetadata) |
+| `Infrastructure/Authentication/AuthenticationExtensions.cs` | Created | `AddKeycloakAuthentication` registering JwtBearer with issuer/audience/lifetime validation |
+| `Program.cs` | Modified | Called `AddKeycloakAuthentication`; added `UseAuthentication`/`UseAuthorization` before `MapEndpoints` |
+| `appsettings.Development.json` | Modified | Added local `Keycloak` section (localhost authority, RequireHttpsMetadata false) |
+| `appsettings.json` | Modified | Added base `Keycloak` section with safe prod defaults (empty authority, RequireHttpsMetadata true) |
+| `REVIEW.md` | Modified | Appended Task 3 review session (0 High, 0 Medium, 2 Low) |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Non-forecasting integration tests 175/175 passed; non-forecasting unit tests 147/147 passed. The only failures are the known Apple-Silicon ML.NET `MklImports`/`FftUtils` forecasting limitation (7 integration + 21 unit, all in Forecasting classes), plus one flaky `ConcurrentOrderTests` under parallel load that passes in isolation — none related to the auth change. Integration-test stack trace confirms `AuthenticationMiddleware` → `AuthorizationMiddleware` are in the pipeline and anonymous requests still succeed. No `RequireAuthorization`/policies added; Dockerfile/Render/compose/realm JSON untouched.
+
+### Prompt Log: 2026-11-25 20:03:28 - Task 4: Keycloak role mapping + authorization policies
+
+- **User Prompt:**
+  > Task 4: Make Keycloak realm roles usable by ASP.NET authorization and define authorization policies (`KitchenStaff`, `StudentOnly`, `Authenticated`) WITHOUT applying them to any endpoint. Implement role-claim mapping from `realm_access.roles` to `ClaimTypes.Role` (duplicate-guarded), centralize policy-name constants, add unit tests, run the code-review loop, and confirm endpoints stay anonymous.
+
+- **Summary:** Added a `KeycloakRolesClaimsTransformation` (`IClaimsTransformation`) that flattens the nested Keycloak `realm_access.roles` JSON claim into `ClaimTypes.Role` claims with duplicate guarding, defined named authorization policies via the existing `AddKeycloakAuthentication` registration, centralized the policy names and realm-role strings as constants, and added self-contained unit tests covering the mapping and policy evaluation. No policy is applied to any endpoint and no global fallback is set, so all v1/v2 routes remain anonymous.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/Authentication/KeycloakRolesClaimsTransformation.cs` | Created | Parses `realm_access` JSON, adds `ClaimTypes.Role` per role, guards duplicates |
+| `Infrastructure/Authentication/AuthorizationPolicies.cs` | Created | Policy-name constants (`KitchenStaff`/`StudentOnly`/`Authenticated`) and realm-role strings |
+| `Infrastructure/Authentication/AuthenticationExtensions.cs` | Modified | Registered claims transformation and named policies; no `FallbackPolicy` set |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/Authentication/KeycloakRolesClaimsTransformationTests.cs` | Created | 7 tests for role mapping + policy evaluation via `IAuthorizationService` |
+| `REVIEW.md` | Modified | Appended Task 4 review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). The 7 new auth unit tests pass. Full unit suite: 235 passed / 21 failed — all 21 failures are the known Apple-Silicon ML.NET `FftUtils` limitation in `Infrastructure.Forecasting`. Integration suite: 182 passed / 7 failed — all 7 are the same Forecasting limitation (one `ConcurrentOrderTests` flickered under parallel load but passes in isolation). No new failures. Runtime probe confirmed anonymous GETs to `/api/v1/kitchen/menuitem`, `/api/v2/kitchen/menuitem`, and `/api/v1/orders` all return 200 (not 401); no app process left running. Dockerfile/Render/compose/realm JSON untouched.
+
+### Prompt Log: 2026-02-14 00:00:00 - Task 5: Enforce auth on all v2 endpoints (v1 untouched)
+
+- **User Prompt:**
+  > Task 5: enforce authorization on ALL v2 endpoints with role policies while leaving v1 byte-for-byte anonymous. Every /api/v2/... route requires a valid token (401 without). Kitchen order-status + write routes require KitchenStaff (student 403, kitchen 2xx); student routes require StudentOnly; read-only menu/daily browse routes require only Authenticated even inside the kitchen group (student browsing kitchen menu -> 200). Add a Testing-env-only test auth handler so integration tests can act as a role without live Keycloak, update the test base/factory with role clients, add new v2 enforcement integration tests, keep existing v1 tests green, then run the code-review loop (build, review, append REVIEW.md, log PROMPTS.md, fix, rerun) and verify with known forecasting MKL failures separated.
+
+- **Summary:** Applied authorization to the v2 route groups only by branching the shared prefix loops on an `isV2` flag so `RequireAuthorization` is attached exclusively to the v2 `MapGroup` sub-groups (never inside the shared `*Endpoint.Map` methods), keeping v1 fully anonymous. Kitchen orders/stocks/forecast and menu/daily WRITE routes get `KitchenStaff`; read-only menu/daily BROWSE routes get `Authenticated` via sibling browse sub-groups; student account/order routes get `StudentOnly` and student browse routes get `Authenticated`. Added a Testing-env-only `TestAuthHandler` wired through the factory's `ConfigureTestServices`, role-scoped client helpers, and 10 new v2 enforcement integration tests.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Students/StudentEndpoints.cs` | Modified | Branch prefix loop on `isV2`; apply `StudentOnly` to account/order groups and `Authenticated` to menu/daily browse |
+| `Features/Kitchen/KitchenEndpoints.cs` | Modified | Branch on `isV2`; `KitchenStaff` on orders/stocks/forecast/writes, split browse sub-groups to `Authenticated` |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/TestAuthHandler.cs` | Created | Testing-only auth handler reading `X-Test-Role`; builds `ClaimTypes.Role` principal, no header => 401 |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/CanteenWebApplicationFactory.cs` | Modified | Register test scheme via `ConfigureTestServices`; add `CreateStudentClient`/`CreateKitchenClient` using `KeycloakRealmRoles` constants |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/IntegrationTestBase.cs` | Modified | Add lazy `StudentClient`/`KitchenClient` helpers and dispose them |
+| `dotnet-campus-canteen.IntegrationTests/Features/Authorization/V2AuthorizationTests.cs` | Created | 10 tests: 401 no-token, 403 student on kitchen order/write, 2xx kitchen, 2xx student order, 200 student browse, v1 anonymous sanity |
+| `REVIEW.md` | Modified | Appended Task 5 review session (0 High, 0 Medium, 1 Low, fixed) |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). New suite: 10/10 v2 enforcement tests pass. Full integration suite: 192 passed; the only failures are the known Apple-Silicon ML.NET `FftUtils`/MKL forecasting limitation (7 `Forecasting` tests) plus one `ConcurrentOrderTests` flicker under parallel load that was re-run and PASSES in isolation. Unit suite (`UnitTests`): 235 passed / 21 failed — all 21 are the same Forecasting MKL limitation; `tests/` project 4/4 pass. v1-anonymous sanity: `GET /api/v1/student` returns 200 without a token. v2-enforced sanity: `GET /api/v2/student` and `GET /api/v2/kitchen/orders` return 401 without a token; `GET /api/v2/kitchen/menuitem` returns 200 for a student (Authenticated browse exception) and 401 anonymously. Production `Program.cs`/`AuthenticationExtensions` untouched (test scheme is Testing-env only). Dockerfile/Render/compose/realm JSON untouched; no containers left running.
+
+
+### Prompt Log: 2026-11-25 20:46:00 - Task 6: Swagger OAuth2 login + auth docs
+
+- **User Prompt:**
+  > Task 6 (final): Make Swagger UI able to authenticate against Keycloak (an "Authorize" button) so a developer can log in as a seed user and call the protected v2 endpoints from the browser, and fully document the local auth flow. Part A — add an OAuth2 AuthorizationCode (PKCE) security definition + security requirement to AddSwaggerGen pointing at the Keycloak realm auth/token endpoints, and configure UseSwaggerUI (OAuthClientId campus-canteen-api, OAuthUsePkce, app name, no secret). Drive URLs/clientId from the Keycloak config where reasonable; Swagger-only, do not change endpoint authorization or the auth handler. Part B — document running Keycloak locally, the --import-realm re-import gotcha (down -v), the v2 auth model, two ways to get a token (Swagger Authorize + curl password grant), a frontend bearer-header note, and the redirect-port caveat. Then run the code-review loop (build, review, append REVIEW.md, log PROMPTS.md, fix), verify swagger.json advertises the scheme + /swagger loads, and run the test suites separating the known arm64 ML.NET forecasting failures.
+
+- **Summary:** Added a Keycloak OAuth2 (Authorization Code + PKCE) security definition and a global security requirement to `AddSwaggerGen`, with auth/token URLs derived from `KeycloakOptions.Authority` and the whole block guarded so environments without a configured authority emit no OAuth scheme; configured `UseSwaggerUI` with the public client id, PKCE, app name, and scopes (no secret). Documented the full local auth model and flow in README.md (new "Authentication" section) and HOWTORUN.md (re-import gotcha, Swagger "Authorize" steps, two token-fetch methods, frontend bearer note, redirect-port caveat). Endpoint authorization and the JWT auth handler were left untouched.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Program.cs` | Modified | Added OAuth2 AuthorizationCode(PKCE) security definition + requirement in AddSwaggerGen (URLs from Authority), configured UseSwaggerUI with client id, PKCE, scopes, no secret |
+| `README.md` | Modified | Added "Authentication" section: identity provider, v2 role/policy table, two login methods, frontend bearer-header guidance |
+| `HOWTORUN.md` | Modified | Added realm re-import gotcha (down -v), Swagger "Authorize" login steps, two token-fetch methods, seed users, redirect-port caveat |
+| `REVIEW.md` | Modified | Appended Task 6 code-review session (0 High, 0 Medium, 1 Low) with full checklist outcome |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Ran the app in Development on `http://localhost:5119`: `swagger.json` `components.securitySchemes.keycloak` is `oauth2`/`authorizationCode` with the realm auth+token URLs and `openid`/`profile` scopes, and top-level `security` serializes as `[{"keycloak":["openid","profile"]}]`; `/swagger/index.html` and `/swagger/oauth2-redirect.html` both return HTTP 200; app stopped afterward (no containers/apps left running). Tests: integration 192 passed / 7 failed (all 7 the known arm64 ML.NET `FftUtils`/MKL Forecasting limitation; no `ConcurrentOrderTests` flake observed); unit 235 passed / 21 failed (all 21 the same Forecasting MKL limitation — `SsaDemandForecasterTests`/`MenuItemDemandForecasterTests`). No new non-forecasting failures. Endpoint authorization, auth handler, realm JSON, Dockerfile/Render/compose untouched.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 1 (notifier port & contract)
+
+> go ahead, dispatch the agents ... after implementing something, call the code review skill and solve the issues ... after completing each task, show me a short report.
+
+**Task 1 of 14 — Order status notifier port and notification contract (Part A, SignalR notifications).**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Orders/Notifications/IOrderStatusNotifier.cs` | Added | Port for pushing order status transitions; documents the "never throw into a handler" contract |
+| `Features/Orders/Notifications/OrderStatusChangedNotification.cs` | Added | Immutable notification record (OrderId, StudentId, Status, EstimatedReadyFrom/To, OccurredAt) with a `From(order, occurredAt)` factory |
+| `Features/Orders/Notifications/NoOpOrderStatusNotifier.cs` | Added | Default do-nothing implementation so handlers can depend on the port unconditionally |
+| `Features/HandlerExtensions.cs` | Modified | Registered `NoOpOrderStatusNotifier` as the default `IOrderStatusNotifier` via `TryAddSingleton` |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/OrderStatusChangedNotificationTests.cs` | Added | 3 unit tests for the `From` factory (confirmed order maps estimate, placed order has null estimate, null order throws) |
+| `REVIEW.md` | Modified | Appended Task 1 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build dotnet-campus-canteen.csproj` succeeded (0 warnings, 0 errors). New unit tests: 3 passed / 0 failed. No behavior change — the no-op default leaves all existing paths unaffected.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 2 (notify from single-order handlers)
+
+> go ahead with task 2
+
+**Task 2 of 14 — Inject the notifier into the five single-order transition handlers (Part A, SignalR notifications).**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Orders/Notifications/OrderStatusNotifierExtensions.cs` | Added | Shared `NotifyStatusChangedSafelyAsync` helper: builds the notification from the order + now and calls the notifier in a log-and-swallow try/catch |
+| `Features/Orders/ConfirmOrder/ConfirmOrderHandler.cs` | Modified | Injected `IOrderStatusNotifier`; notifies (Cooking) after a successful update |
+| `Features/Orders/MarkOrderReady/MarkOrderReadyHandler.cs` | Modified | Injected `IOrderStatusNotifier` + `TimeProvider` (was absent); notifies (Ready) after a successful update |
+| `Features/Orders/MarkOrderPickedUp/MarkOrderPickedUpHandler.cs` | Modified | Injected `IOrderStatusNotifier`; notifies (PickedUp) after a successful update |
+| `Features/Orders/MarkOrderNoShow/MarkOrderNoShowHandler.cs` | Modified | Injected `IOrderStatusNotifier`; notifies (NoShow) after a successful update |
+| `Features/Orders/CancelOrder/CancelOrderHandler.cs` | Modified | Injected `IOrderStatusNotifier`; notifies (Cancelled) after the transactional persistence result succeeds |
+| `dotnet-campus-canteen.UnitTests/TestDoubles/FakeOrderStatusNotifier.cs` | Added | Records notifications; `ThrowOnNotify` simulates a transport failure |
+| `dotnet-campus-canteen.UnitTests/TestDoubles/FakeRepositories.cs` | Modified | Added a settable `UpdateResult` to `FakeOrderRepository` to test the update-fails path |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/OrderStatusNotificationTests.cs` | Added | 15 tests (3 per handler): notifies once on success, no notify when update fails, command still succeeds when the notifier throws |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/OrderStatusHandlersTests.cs` | Modified | Updated handler factories for the new constructor signatures |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/ConfirmOrderHandlerTests.cs` | Modified | Updated constructor for the new notifier parameter |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/CancelOrderHandlerTests.cs` | Modified | Updated handler factory for the new notifier parameter |
+| `REVIEW.md` | Modified | Appended Task 2 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` succeeded (0 warnings, 0 errors). Orders unit tests: 53 passed / 0 failed (includes the 15 new notification tests). No behavior change in production — the no-op notifier remains the registered default until Task 5.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 3 (notify from bulk/background handlers)
+
+> next
+
+**Task 3 of 14 — Inject the notifier into the two bulk/background transition handlers (Part A, SignalR notifications).**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Orders/MarkAlmostReadyOrders/MarkAlmostReadyOrdersHandler.cs` | Modified | Injected `IOrderStatusNotifier`; notifies (AlmostReady) once per successfully-updated order in the loop |
+| `Features/Orders/ProcessExpiredOrders/ProcessExpiredOrdersHandler.cs` | Modified | Injected `IOrderStatusNotifier`; notifies (NoShow) once per successfully-updated order in the loop |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/MarkAlmostReadyOrdersHandlerTests.cs` | Modified | Updated constructor; added bulk-notify assertion + 2 tests (one notification per marked order; no notify when update fails) |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/ProcessExpiredOrdersHandlerTests.cs` | Modified | Refactored to a shared `CreateHandler` helper with the notifier; added per-marked-order notify assertions + 2 tests (one per marked order; no notify when update fails) |
+| `REVIEW.md` | Modified | Appended Task 3 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` succeeded (0 warnings, 0 errors). Orders unit tests: 57 passed / 0 failed (+4 new bulk-notification tests over Task 2). Notification fires only after the per-order domain transition and `UpdateAsync` both succeed; a per-order notifier exception is swallowed and does not abort the batch. No production behavior change until Task 5.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 4 (SignalR hub + authorization)
+
+> next
+
+**Task 4 of 14 — Add the SignalR order status hub, its authorization, and WebSocket token wiring (Part A, SignalR notifications).**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/Notifications/OrderNotificationGroups.cs` | Added | Central group naming (`student:{id}`), client method name, and subject-claim resolution shared by hub and notifier |
+| `Infrastructure/Notifications/OrderStatusHub.cs` | Added | `[Authorize(Authenticated)]` push-only hub; on connect, joins the caller's `student:{sub}` group |
+| `Program.cs` | Modified | `AddSignalR()` and `MapHub<OrderStatusHub>("/hubs/orders")` |
+| `Infrastructure/Authentication/AuthenticationExtensions.cs` | Modified | JWT `OnMessageReceived` reads `access_token` from the query string only for `/hubs/orders` (WebSocket can't send an Authorization header) |
+| `dotnet-campus-canteen.IntegrationTests/dotnet-campus-canteen.IntegrationTests.csproj` | Modified | Added `Microsoft.AspNetCore.SignalR.Client` 10.0.14 (avoids advisory in 10.0.0) |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/CanteenWebApplicationFactory.cs` | Modified | `CreateHubConnection(role, subject)` routes a SignalR client through the in-memory test server (long polling) |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/TestAuthHandler.cs` | Modified | Optional `X-Test-Subject` header to pin the NameIdentifier; defaults to `test-{role}` (backward compatible) |
+| `dotnet-campus-canteen.IntegrationTests/Features/Notifications/OrderStatusHubConnectionTests.cs` | Added | 2 tests: authenticated student connects; anonymous connection refused |
+| `REVIEW.md` | Modified | Appended Task 4 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build` of web + integration projects succeeded (0 warnings, 0 errors; no NU1903 after pinning the client to 10.0.14). New hub tests: 2 passed / 0 failed. Existing `V2AuthorizationTests`: 10 passed / 0 failed (TestAuthHandler change is backward compatible). SignalR server needs no web package reference (shared framework). Notifier wiring and live push come in Task 5.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 5 (SignalR notifier + activation)
+
+> next
+
+**Task 5 of 14 — Implement the SignalR notifier and make it the active implementation (Part A, SignalR notifications).**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/Notifications/SignalROrderStatusNotifier.cs` | Added | `IOrderStatusNotifier` over `IHubContext<OrderStatusHub>`; sends `OrderStatusChanged` to group `student:{StudentId}` |
+| `Infrastructure/Notifications/NotificationOptions.cs` | Added | `Notifications:Enabled` (default true) |
+| `Infrastructure/Notifications/NotificationExtensions.cs` | Added | `AddOrderNotifications`: configures options, `AddSignalR`, and `Replace`s the no-op with the SignalR notifier when enabled |
+| `Program.cs` | Modified | Replaced the bare `AddSignalR()` with `AddOrderNotifications(builder.Configuration)` |
+| `dotnet-campus-canteen.IntegrationTests/Features/Notifications/OrderStatusNotificationDeliveryTests.cs` | Added | 2 end-to-end tests: connected student gets one event per transition (Cooking→Ready→PickedUp) in order; a different student gets nothing |
+| `REVIEW.md` | Modified | Appended Task 5 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build` of the web project succeeded (0 warnings, 0 errors). Notifications tests: 4 passed / 0 failed (2 connection + 2 delivery). Orders integration suite: 46 passed / 0 failed with the live notifier active (sends to zero connected clients are a harmless no-op). `Notifications:Enabled` defaults true; when false the no-op stays registered. Part A (real-time notifications) is now functionally complete end-to-end.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 6 (heuristic ready-time estimator)
+
+> next
+
+**Task 6 of 14 — Add a non-ML heuristic ready-time estimator (Part B, ML resilience fallback).**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/ReadyTimes/HeuristicReadyTimeEstimator.cs` | Added | `IReadyTimeEstimator` implemented as a transparent linear formula (base + per-item + per-ingredient + per-queued + rush bump), coefficients mirroring `SyntheticPreparationTimeGenerator`; clamps to `MinimumMinutes`, fixed ±1.5 min interval; no ML.NET, no training, never throws |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/ReadyTimes/HeuristicReadyTimeEstimatorTests.cs` | Added | 9 tests: interval ordering/floor, monotonicity (items/ingredients/queue), rush-hour bump (12/13), empty-order clamp, negative-input handling, exact linear-formula value |
+| `REVIEW.md` | Modified | Appended Task 6 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Heuristic unit tests: 9 passed / 0 failed. All ML-free, so they run on macOS where ML.NET native libraries fail. No DI wiring change yet (Task 7 adds the resilient decorator that engages this on ML failure).
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 7 (resilient ready-time estimation)
+
+> next
+
+**Task 7 of 14 — Make ready-time estimation resilient to ML failure (Part B, ML resilience fallback).**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/ReadyTimes/ResilientReadyTimeEstimator.cs` | Added | Decorator: lazily builds the SDCA estimator; on any exception from construction or `Estimate`, logs once and permanently delegates to `HeuristicReadyTimeEstimator`. Construction never touches ML.NET |
+| `Infrastructure/ReadyTimes/ReadyTimeExtensions.cs` | Modified | Registers the resilient decorator as `IReadyTimeEstimator` with a lazy SDCA factory + heuristic fallback (deferred SDCA construction so native failures can't crash DI/startup) |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/ReadyTimes/ResilientReadyTimeEstimatorTests.cs` | Added | 5 tests: primary used when it works; fallback used when construction throws; fallback used when Estimate throws; failed construction not retried (factory called once); permanent degrade after an Estimate failure |
+| `REVIEW.md` | Modified | Appended Task 7 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` succeeded (0 warnings, 0 errors). Resilient unit tests: 5 passed / 0 failed. ConfirmOrder + Notifications integration tests: 7 passed / 0 failed. Note: on this machine the SDCA regression path initializes fine (the real macOS ML failure is the SSA Forecasting path, handled in Task 8), so ConfirmOrder runs through the transparent primary; fallback engagement is proven by the unit tests that force ML failure.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 8 (resilient demand forecasting)
+
+> next
+
+**Task 8 of 14 — Make demand forecasting resilient to ML failure (Part B, ML resilience fallback). Completes Part B.**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/Forecasting/ResilientDemandForecaster.cs` | Added | Decorator over `SsaDemandForecaster`; catches ML exceptions in `Forecast`/`ForecastWithInterval` and returns `BaselineForecaster` results, logging once. Transparent on the happy path; `MinHistoryDays` delegates to inner |
+| `Infrastructure/Forecasting/ForecastingExtensions.cs` | Modified | Registers `ResilientDemandForecaster` wrapping `SsaDemandForecaster` as the active `IDemandForecaster`; `MenuItemDemandForecaster` and the menu-suggestion path inherit the fallback |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/Forecasting/ResilientDemandForecasterTests.cs` | Added | 6 tests: transparent on success (both methods); baseline output when inner throws (both methods, asserted equal to BaselineForecaster); fallback used every call; `MinHistoryDays` delegates |
+| `REVIEW.md` | Modified | Appended Task 8 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx` succeeded (0 warnings, 0 errors). Resilient unit tests: 6 passed / 0 failed. **Decisive macOS result:** raw `SsaDemandForecasterTests` fail here with the native `FftUtils` error (15 failed), but all 14 Forecasting integration tests now pass — the decorator catches that exact failure and serves baseline forecasts, so `/api/v1/forecast/orders|menuitems|stock-needs` return 200 instead of 500. Part B (ML resilience fallback) is complete.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 9 (SDK pin + net11 baseline)
+
+> next
+
+**Task 9 of 14 — Pin the SDK and establish the .NET 11 baseline (Part C, migration).**
+
+| File | Status | Description |
+|---|---|---|
+| `global.json` | Added | Pins SDK `11.0.100` with `rollForward: latestMinor` |
+| `REVIEW.md` | Modified | Appended Task 9 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Environment check (plan-required):** `dotnet --list-sdks` shows 10.0.401 and 11.0.100; runtimes include Microsoft.NETCore.App 11.0.0. The .NET 11 SDK is present, so the migration can proceed.
+- **Verification:** With `global.json`, `dotnet --version` resolves 11.0.100. The still-`net10.0` solution builds under the pinned 11 SDK (0 warnings, 0 errors), and 78 ML-independent unit tests pass — confirming the 11 SDK is backward compatible with the current net10 targets before any TFM change. No project TFMs changed yet (Task 10).
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 10 (web project -> net11)
+
+> next
+
+**Task 10 of 14 — Migrate the web project to net11.0 + framework packages (Part C, migration).**
+
+| File | Status | Description |
+|---|---|---|
+| `dotnet-campus-canteen.csproj` | Modified | `TargetFramework` net10.0 -> net11.0; `JwtBearer`, EF Core `Design` + `Sqlite` 10.0.14 -> 11.0.0 (EF trio identical); Swashbuckle 10.3.0 and ML.NET 5.0.1 held (restore did not require a bump) |
+| `REVIEW.md` | Modified | Appended Task 10 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Version resolution:** queried the live NuGet feed — 11.0.0 is the only stable 11.x published for all three framework packages at migration time.
+- **Verification:** restore succeeded; `dotnet build -c Release` on net11 produced the assembly with 0 warnings, 0 errors. Live Development run on net11: `/swagger/index.html` 200, `/api/v1/kitchen/menuitem` 200, `/api/v1/forecast/orders?days=3` 200 with real baseline data (Task 8 fallback working in-process on arm64 macOS). App stopped afterward; nothing left running.
+- **Transient state:** the three test projects still target net10 and reference this now-net11 project, so the full solution intentionally does not build until Task 11 migrates them.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 11 (test projects -> net11)
+
+> yes
+
+**Task 11 of 14 — Migrate the three test projects to net11.0 (Part C, migration).**
+
+| File | Status | Description |
+|---|---|---|
+| `dotnet-campus-canteen.UnitTests.csproj` | Modified | `net10.0` -> `net11.0` (TFM only; no framework package refs) |
+| `dotnet-campus-canteen.IntegrationTests.csproj` | Modified | `net11.0`; `Mvc.Testing` 10.0.0 -> 11.0.0, `SignalR.Client` 10.0.14 -> 11.0.0, EF `Sqlite` -> 11.0.0 (matches production) |
+| `tests/dotnet-campus-canteen.Tests.csproj` | Modified | `net11.0`; EF `Sqlite` -> 11.0.0 (matches production) |
+| `REVIEW.md` | Modified | Appended Task 11 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Held:** FluentAssertions 7.2.0 (license) in all three; xUnit / xunit.runner.visualstudio / Microsoft.NET.Test.Sdk / coverlet held (restore did not require a bump).
+- **Verification:** full-solution restore + `dotnet build -c Release` succeeded — all four projects on net11, 0 warnings, 0 errors, no NU1903. 84 ML-independent unit tests run and pass on the net11.0 runtime. Full test matrix (incl. ML + SQLite integration + coverage) is Task 12.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 12 (full test matrix on net11)
+
+> next
+
+**Task 12 of 14 — Run the full test matrix on net11 and resolve fallout (Part C, migration).**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Kitchen/KitchenEndpoints.cs` | Modified | Fixed a pre-existing bug surfaced during triage: registered `GetDailyMenuSuggestionEndpoint.Map(dailyBrowseGroup)` — the suggestion endpoint had never been wired, so `/dailymenus/suggestion` returned 404 |
+| `coveragereport/` | Regenerated | HTML coverage report rebuilt from net11 cobertura output |
+| `REVIEW.md` | Modified | Appended Task 12 code-review session (1 High fixed) |
+
+- **net11 results:** Unit 352/376 pass — the 24 failures are exclusively the raw-SSA ML classes with the known arm64 macOS `FftUtils` native error (excluding those three classes: 340/340). Integration 221/221 pass (forecast/suggestion endpoints work via the Task 8 baseline fallback). `tests/` 4/4. Coverage collection + reportgenerator work on net11. Part A Notifications 4/4 and Part B fallback unit tests 20/20 pass.
+- **Fallout assessment:** no net11 / EF Core 11 behavioral regressions. The only non-ML failure was the suggestion endpoint 404, confirmed pre-existing at git HEAD (not caused by the migration) and fixed in source.
+- **Verification:** `dotnet build -c Release` 0 warnings/0 errors; all non-ML suites green on net11.
+
+---
+
+## Prompt: Real-time notifications + ML fallback + .NET 11 migration — Task 13 (container + CI to .NET 11)
+
+> next
+
+**Task 13 of 14 — Update the container and CI environments to .NET 11 (Part C, migration).**
+
+| File | Status | Description |
+|---|---|---|
+| `Dockerfile` | Modified | Build stage `sdk:10.0 -> 11.0`; runtime stage `aspnet:10.0 -> 11.0` |
+| `.github/workflows/ci.yml` | Modified | `dotnet-version: '10.0.x' -> '11.0.x'`; `libomp`/MKL step left intact (OS-level, runtime-version-independent) |
+| `REVIEW.md` | Modified | Appended Task 13 code-review session (0 High, 0 Medium, 0 Low) |
+
+- **Base images:** confirmed `mcr.microsoft.com/dotnet/sdk:11.0` and `aspnet:11.0` exist on MCR; `sdk:11.0` satisfies the `global.json` 11.0.100 `latestMinor` pin.
+- **Docker daemon unavailable on this host**, so a live `docker build` could not run. Validated the container's build/runtime steps locally on net11 instead: the Dockerfile's exact `dotnet publish -c Release /p:UseAppHost=false` succeeds; running the published framework-dependent DLL on the net11 runtime boots, honors `PORT` (listens 0.0.0.0), `/` -> 302 redirect, `/swagger/index.html` -> 200. App stopped afterward; nothing left running. Image-layer assembly via `docker build` still to be confirmed when a daemon is available.
+- **CI note:** CI installs `libomp`, so the raw-SSA ML tests that fail on arm64 macOS pass on the Linux runner; `dotnet test` there runs the full suite.
+
+---
+
+### Prompt Log: 2026-12-02 21:05:00 - .NET 11 migration + SignalR notifications + ML resilience (Task 14, final report)
+
+- **User Prompt:**
+  > next
+
+- **Summary:** Completed a 14-task effort delivering three improvements together — real-time SignalR order notifications, an ML resilience fallback that keeps forecasting and ready-time estimation working when ML.NET native libraries fail, and a full .NET 10 → .NET 11 migration across all four projects, Docker, and CI. This final task wrote the combined `MIGRATION_NET11.md` report and logged the consolidated outcome. Every task was individually code-reviewed (`REVIEW.md`) and prompt-logged.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `MIGRATION_NET11.md` | Created | Combined report: notifications, ML fallback, migration; package before/after table; net11/EF11 findings; verification checklist |
+| `global.json` | Created | Pins SDK 11.0.100 with rollForward latestMinor |
+| `Features/Orders/Notifications/` | Created | `IOrderStatusNotifier`, `OrderStatusChangedNotification`, `NoOpOrderStatusNotifier`, `OrderStatusNotifierExtensions` |
+| `Infrastructure/Notifications/` | Created | `OrderStatusHub`, `SignalROrderStatusNotifier`, `OrderNotificationGroups`, `NotificationOptions`, `NotificationExtensions` |
+| `Infrastructure/ReadyTimes/HeuristicReadyTimeEstimator.cs` | Created | Non-ML linear ready-time estimator (fallback) |
+| `Infrastructure/ReadyTimes/ResilientReadyTimeEstimator.cs` | Created | Lazily builds SDCA; falls back to heuristic on ML failure |
+| `Infrastructure/Forecasting/ResilientDemandForecaster.cs` | Created | Wraps SSA; falls back to BaselineForecaster on ML failure |
+| `Program.cs` | Modified | `AddOrderNotifications`, `MapHub<OrderStatusHub>` |
+| `Features/HandlerExtensions.cs` | Modified | Registered no-op notifier default |
+| `Features/Orders/{ConfirmOrder,MarkOrderReady,MarkOrderPickedUp,MarkOrderNoShow,CancelOrder,MarkAlmostReadyOrders,ProcessExpiredOrders}/*Handler.cs` | Modified | Notify owning student after a persisted transition |
+| `Features/Kitchen/KitchenEndpoints.cs` | Modified | Fixed pre-existing bug: registered the daily-menu-suggestion endpoint |
+| `Infrastructure/Authentication/AuthenticationExtensions.cs` | Modified | JWT reads access_token query string for the hub path |
+| `Infrastructure/ReadyTimes/ReadyTimeExtensions.cs` | Modified | Registers the resilient ready-time estimator |
+| `Infrastructure/Forecasting/ForecastingExtensions.cs` | Modified | Registers the resilient demand forecaster |
+| `dotnet-campus-canteen.csproj` | Modified | net11.0; JwtBearer + EF Core 11.0.0 |
+| `dotnet-campus-canteen.UnitTests.csproj`, `dotnet-campus-canteen.IntegrationTests.csproj`, `tests/dotnet-campus-canteen.Tests.csproj` | Modified | net11.0; test framework packages to 11.0.0; FluentAssertions held 7.2.0 |
+| `Dockerfile` | Modified | sdk/aspnet base images 10.0 → 11.0 |
+| `.github/workflows/ci.yml` | Modified | dotnet-version 10.0.x → 11.0.x |
+| Unit + integration test files / test doubles | Created/Modified | Notification, heuristic, resilient-decorator, and hub tests; fakes and harness updates |
+| `REVIEW.md` | Modified | 14 code-review sessions appended (one per task) |
+
+- **Verification:** `dotnet build dotnet-campus-canteen.slnx -c Release` — 0 warnings, 0 errors on net11. Unit 340/340 pass excluding the raw-SSA ML classes (the 24 SSA failures are the known arm64-macOS `FftUtils` native limitation; they pass on CI with libomp). Integration 221/221 pass (forecast/suggestion endpoints work via the baseline fallback). `tests/` 4/4. Coverage collection + reportgenerator work on net11. Live checks: SignalR delivers one event per transition with per-student isolation; `/api/v1/forecast/orders` returns 200 baseline data; the published net11 app boots and serves `/swagger` (200). Open item: a live `docker build` was not run (daemon unavailable); the publish + runtime boot were validated locally instead.
+- **Not mine (pre-existing, untouched this session):** `docker-compose.yaml`, `Domain/Ingredients/Ingredient.cs`, `keycloak/import/campus-canteen-realm.json`, `CampusCanteen.Flow.postman_collection.json`, and `web/` were already modified/untracked before this work began and were not altered here.
+
+## [2026-12-02] — Account-linked v2 slices, admin role and their integration tests
+
+### Prompt
+Add real accounts with roles to the web client (student / kitchen / admin), building on the existing Keycloak setup: link a Keycloak account to a Student, let a student see and cancel only their own orders, add an admin role, expose the forecast history for charts, and cover it with integration tests without changing the existing tests.
+
+### Skill used
+cqrs (new slices) and integration-testing (SKILL.md as of 2026-12-02)
+
+### Inspection findings
+| Method | Route | Policy | Success | Failures |
+|---|---|---|---|---|
+| GET | /api/v2/me | Authenticated | 200 (Student null until the profile exists) | 401 |
+| POST | /api/v2/me/profile | StudentOnly | 201 | 400 invalid phone, 403 wrong role, 409 profile already exists |
+| GET/POST | /api/v2/me/orders | StudentOnly | 200 / 201 | 404 no profile, 400 domain rules (allergens, cutoff, stock) |
+| GET | /api/v2/me/orders/{id}, /{id}/ready-time | StudentOnly | 200 | 404 missing or another student's order |
+| POST | /api/v2/me/orders/{id}/cancel | StudentOnly | 200 | 404 another student's order, 400 status rules |
+| GET | /api/v2/me/penalty-status | StudentOnly | 200 | 404 no profile |
+| GET | /api/v2/admin/reports/daily | Admin | 200 | 401, 403 |
+| GET | /api/v2/kitchen/forecast/orders/history | KitchenStaff (admin included) | 200 | 400 days outside 1–365, 403 |
+
+Domain rules: one account ↔ one student (`StudentAccounts`, unique StudentId); another student's order is reported as 404, like a missing one.
+
+### Files created or modified
+| File | Action | Reason |
+|---|---|---|
+| Domain/Accounts/*, Infrastructure/SqliteStudentAccountRepository.cs, Infrastructure/Configurations/StudentAccountConfiguration.cs | Created | account ↔ student link |
+| Features/Me/**, Features/Forecasting/GetOrderHistory/**, Features/AccountFeatureExtensions.cs | Created | new slices, reusing existing handlers |
+| Infrastructure/Authentication/AuthorizationPolicies.cs, AuthenticationExtensions.cs | Modified | Admin policy; KitchenStaff also accepts admin |
+| Features/HandlerExtensions.cs, Features/EndpointExtensions.cs | Modified (one line each) | register services and routes |
+| dotnet-campus-canteen.IntegrationTests/Infrastructure/TestAuthHandler.cs | Modified | optional X-Test-User header (two distinct students in one test); unchanged without it |
+| dotnet-campus-canteen.IntegrationTests/Features/Me/*, Features/Authorization/AdminRoleAuthorizationTests.cs | Created | 27 tests |
+
+### Test results
+- New tests: 27 passed, 0 failed. Full suite: see the final run in the session report (all existing tests unchanged and passing).
+
+### Skill changes made
+None. Deviation noted: the new Me handlers depend on existing handler interfaces (composition) in addition to repositories, so ownership is added without duplicating business rules.
+
+### Outcome
+Ownership is enforced server-side from the token; existing v1 routes stay anonymous by team decision.
+
+---
+
+## [2026-12-09] — Domain events + transactional outbox to RabbitMQ + typed persistence/concurrency
+
+### Prompt
+"go ahead and implement it, you're in default mode. you can dispatch as many agents as
+necessary... full permission... don't commit stuff though". Preceded by: add suggested
+improvements 1 (domain events) and 2 (typed persistence + optimistic concurrency), use
+RabbitMQ as the broker, and a detailed wave-based plan with per-task code review, per-wave
+tests (property-based where possible), a per-wave stop for user review, and a wave-by-wave
+implementation report.
+
+### Wave 0 — Infrastructure scaffolding
+- Files modified: `dotnet-campus-canteen.csproj` (+RabbitMQ.Client 7.3.0),
+  `dotnet-campus-canteen.UnitTests/dotnet-campus-canteen.UnitTests.csproj` (+FsCheck.Xunit 3.6.0),
+  `docker-compose.yaml` (+rabbitmq:3-management service), `appsettings.json` (+RabbitMq/Outbox
+  sections), `appsettings.Testing.json` (broker + relay/consumer disabled).
+- Files created: `dotnet-campus-canteen.UnitTests/FsCheckSmokeTests.cs` (property harness smoke test),
+  `docs/IMPLEMENTATION_REPORT.md` (report, Wave 0 section).
+- Review: appended "Wave 0" session to `REVIEW.md` — 0 issues.
+- Tests: `dotnet build` 0/0; `docker compose config` valid; FsCheck smoke property passes.
+
+### Wave 1 — Domain events
+- Files created: `Domain/Common/IDomainEvent.cs` (marker interface, nullable `OccurredAt`),
+  `Domain/Common/AggregateRoot.cs` (base class: `_domainEvents`, read-only `DomainEvents`,
+  `protected Raise`, `ClearDomainEvents`), `Domain/Orders/Events/OrderStatusChanged.cs`
+  (domain event `record : IDomainEvent`),
+  `dotnet-campus-canteen.UnitTests/Domain/Orders/OrderDomainEventsTests.cs`,
+  `dotnet-campus-canteen.UnitTests/Domain/Orders/OrderDomainEventsPropertyTests.cs` (FsCheck).
+- Files modified: `Domain/Orders/Order.cs` (inherit `AggregateRoot`; raise one
+  `OrderStatusChanged` on each transition's success path — `MarkCooking`, `Confirm`,
+  `MarkAlmostReady`, `MarkReady`, `Cancel`, `MarkPickedUp`, `MarkNoShow`; `MarkAsNoShow`
+  delegates without double-raising; failures raise nothing; `Confirm` stamps `confirmedAt`),
+  `Infrastructure/Configurations/OrderConfiguration.cs` (`builder.Ignore(o => o.DomainEvents)`),
+  `docs/IMPLEMENTATION_REPORT.md` (Wave 1 section), `REVIEW.md` (Wave 1 review).
+- Decisions: `MarkCooking` raises (it is a real transition); EF Ignore done on the
+  `DomainEvents` property in `OrderConfiguration` (not a model-level `Ignore<T>`), since EF's
+  convention would otherwise map the public `IReadOnlyList<IDomainEvent>` navigation.
+- Review: "Wave 1 (Domain events)" session appended to `REVIEW.md` — 0 issues.
+- Tests: app `dotnet build` 0/0; new unit tests 13 facts + 1 FsCheck property green
+  (71 `Domain/Orders` total); integration suite 253 passed. 24 ML.NET forecasting unit
+  tests fail in this environment (native `FftUtils` init) — pre-existing, confirmed on the
+  clean baseline, unrelated to Wave 1.
+
+### Wave 3 — Typed persistence + concurrency
+- Prompt: implement Wave 3 (typed persistence boundary + optimistic concurrency), independent
+  of Wave 1, no git commits.
+- Files created: `Infrastructure/Migrations/20261209181730_AddConcurrencyTokens.cs`
+  (+ `.Designer.cs`), `dotnet-tools.json` (local `dotnet-ef` 11.0.0 tool manifest),
+  `dotnet-campus-canteen.IntegrationTests/Infrastructure/ConcurrencyConflictTests.cs`
+  (3 facts: stale Order update → `OrderConflict`/409, stale StockItem save → Version token
+  raises `DbUpdateConcurrencyException`, unknown-order update → `OrderNotFound`/404),
+  `dotnet-campus-canteen.UnitTests/Features/Common/ErrorKindMappingPropertyTests.cs`
+  (2 FsCheck properties: any `*Conflict` → `ErrorKind.Conflict`, any `*NotFound` →
+  `ErrorKind.NotFound`).
+- Files modified: `Infrastructure/StockItem.cs` (`int Version`),
+  `Infrastructure/Configurations/StockItemConfiguration.cs` (`.IsConcurrencyToken()`),
+  `Infrastructure/Configurations/OrderConfiguration.cs` (shadow `Version` concurrency token),
+  `Infrastructure/CampusCanteenDbContext.cs` (`BumpConcurrencyTokens()` in `SaveChangesAsync`),
+  `Infrastructure/SqliteOrderRepository.cs`, `SqliteStockRepository.cs`,
+  `SqliteDailyMenuRepository.cs`, `SqliteMenuItemRepository.cs`, `SqliteStudentRepository.cs`,
+  `SqliteStudentAccountRepository.cs` (added `catch (DbUpdateConcurrencyException)` → `*Conflict`
+  before the generic `DatabaseError` catch), `Infrastructure/SqliteUnitOfWork.cs` (removed the
+  process-wide write `SemaphoreSlim`; bounded retry-on-conflict instead),
+  `Features/Common/ErrorExtensions.cs` (`Conflict` suffix → `ErrorKind.Conflict`),
+  `Infrastructure/Migrations/CampusCanteenDbContextModelSnapshot.cs` (regenerated),
+  `docs/IMPLEMENTATION_REPORT.md` (Wave 3 section), `REVIEW.md` (Wave 3 review).
+- Migration: `AddConcurrencyTokens` — `AddColumn` for `Version` on `Orders` and `Stocks`;
+  applies cleanly to a fresh SQLite DB; app migrates on startup.
+- Semaphore decision: removed (option a). The last-portion race stays correct via the stock
+  repository's own short `_stockLock` + `ReloadAsync` and the Version token; `ConcurrentOrderTests`
+  passed 5/5 and the full integration suite showed no lock flakiness.
+- Review: "Wave 3 (Typed persistence + concurrency)" session appended to `REVIEW.md` — 0 issues.
+- Tests: app `dotnet build` 0/0; new 3 integration facts + 2 FsCheck properties green;
+  integration suite 255/256 (the one failure, `ProcessExpiredOrders`, is caused by in-flight
+  Wave 1 domain edits and reproduces on the pristine pre-Wave-3 UnitOfWork). 24 ML.NET
+  forecasting unit tests fail in this environment (`MklImports.dylib` missing) — pre-existing,
+  unrelated to Wave 3.
+- Blocker: global `dotnet ef` was 10.0.14; installed a local tool pinned to EF 11.0.0 to scaffold
+  the migration.
+
+### Wave 1+3 reconciliation (orchestrator)
+- Found a High-severity defect in the merged Wave 3 output: the `Order` concurrency token was
+  an EF shadow property, which is lost on `AsNoTracking` + detached `Update()`, making every
+  status-transition update throw `DbUpdateConcurrencyException` (caught `ProcessExpiredOrdersTests`
+  failing; would have broken all load-then-update handlers).
+- Fix: promoted to a real `Order.Version` property (private setter) mapped with
+  `builder.Property(o => o.Version).IsConcurrencyToken()`. Column unchanged, so the
+  `AddConcurrencyTokens` migration/snapshot still match.
+- Files modified: `Domain/Orders/Order.cs`, `Infrastructure/Configurations/OrderConfiguration.cs`.
+- Review: appended "Wave 1+3 reconciliation" session to `REVIEW.md` (1 High, fixed).
+- Tests after fix: integration 256/256; unit 369 passed (24 ML.NET native-MKL failures are
+  pre-existing/environmental — `FftUtils`/`MklImports.dylib` type-init, unrelated to any wave).
+- Note: two stray root files (`FEATURES_EXPLAINED.md`, `MIGRATION_NET11.md`) were generated
+  off-target by a Wave 3 agent; they describe the earlier .NET 11 effort, not these waves.
+  Left in place for the user to review/delete (not committed).
+
+### Wave 2 — Outbox write path
+- Prompt: implement Wave 2 (transactional outbox write path) per `docs/OUTBOX_PLAN.md` — drain
+  domain events into an outbox table inside the same SaveChanges/transaction as the aggregate
+  change, and route the seven status handlers through `IUnitOfWork` while dropping the inline
+  fire-and-forget notifier. No git commits.
+- Files created: `Infrastructure/OutboxMessage.cs`,
+  `Infrastructure/Configurations/OutboxMessageConfiguration.cs`,
+  `Infrastructure/Migrations/20261209185442_AddOutboxMessages.cs` (+ `.Designer.cs`),
+  `dotnet-campus-canteen.IntegrationTests/Features/Orders/OutboxWritePathTests.cs` (4 facts),
+  `dotnet-campus-canteen.UnitTests/Infrastructure/OutboxDrainPropertyTests.cs` (1 FsCheck property).
+- Files modified: `Infrastructure/CampusCanteenDbContext.cs` (optional `TimeProvider` ctor param,
+  `DbSet<OutboxMessage>`, `DrainDomainEventsToOutbox()` before `base.SaveChangesAsync`),
+  `Infrastructure/Migrations/CampusCanteenDbContextModelSnapshot.cs` (regenerated),
+  the seven handlers `Features/Orders/{ConfirmOrder,MarkOrderReady,MarkOrderPickedUp,
+  MarkOrderNoShow,CancelOrder}/*Handler.cs` and
+  `{MarkAlmostReadyOrders,ProcessExpiredOrders}/*Handler.cs` (wrap update in
+  `IUnitOfWork.ExecuteAsync`, optional `IUnitOfWork? = null` ctor param, notifier removed; loop
+  handlers wrap each per-order update in its own `ExecuteAsync`),
+  `dotnet-campus-canteen.UnitTests/Features/Orders/{ConfirmOrderHandlerTests,CancelOrderHandlerTests,
+  OrderStatusHandlersTests,ProcessExpiredOrdersHandlerTests,MarkAlmostReadyOrdersHandlerTests}.cs`
+  (dropped the fake notifier; replaced notifier assertions with marked-order/state assertions),
+  `dotnet-campus-canteen.IntegrationTests/Features/Notifications/OrderStatusNotificationDeliveryTests.cs`
+  (retargeted from inline SignalR receipt to the Wave 2 outbox-row contract),
+  `docs/IMPLEMENTATION_REPORT.md` (Wave 2 section), `REVIEW.md` (Wave 2 review).
+- Files deleted: `dotnet-campus-canteen.UnitTests/Features/Orders/OrderStatusNotificationTests.cs`
+  (it only tested the removed inline-notifier behavior).
+- Migration: `AddOutboxMessages` — `CreateTable "OutboxMessages"` + composite index on
+  `(ProcessedAt, NextAttemptAt)`; applies cleanly to a fresh SQLite DB; app migrates on startup.
+- Atomic-drain guarantee: `DrainDomainEventsToOutbox()` runs before `base.SaveChangesAsync`, so
+  outbox rows are `Added` in the same `SaveChanges`; `IUnitOfWork.ExecuteAsync` puts that save in
+  one transaction, so the order UPDATE and outbox INSERTs commit together. Added rows are skipped
+  by `BumpConcurrencyTokens` (not `Modified`, no `Version`), so the order's token bump is intact.
+- Review: "Wave 2 (Outbox write path)" session appended to `REVIEW.md` — 0 issues (High/Medium: 0).
+- Tests: build 0/0; no notifier references remain in the seven handlers; integration 260/260
+  (incl. 4 new outbox facts); unit 355 pass + the 24 known ML.NET `MklImports.dylib`/`FftUtils`
+  native failures (environmental, pre-existing, untouched); new FsCheck property green.
+- Note: `IOrderStatusNotifier`/`NoOpOrderStatusNotifier`/`SignalROrderStatusNotifier`/
+  `AddOrderNotifications` left in place (Wave 5). The background dispatcher that delivers outbox
+  rows over SignalR is Wave 4; until then rows accumulate unprocessed by design.
+
+### Wave 4 — RabbitMQ relay + consumer
+- Files created (all under `Infrastructure/Messaging/`): `RabbitMqOptions.cs`, `OutboxOptions.cs`,
+  `IEventBusPublisher.cs` (transport-agnostic port), `RabbitMqConnectionProvider.cs` (singleton,
+  lazy recovery-enabled connection, declares durable topic exchange once, `IAsyncDisposable`),
+  `RabbitMqEventBusPublisher.cs` (persistent publish with publisher confirms), `NoOpEventBusPublisher.cs`,
+  `MessagingExtensions.cs` (`AddMessaging`: options + provider + publisher selection by `RabbitMq:Enabled`),
+  `OutboxRelayBackgroundService.cs` (polls outbox, publishes, capped-exponential backoff, dead-letters
+  at `MaxAttempts`; batch logic extracted to internal `ProcessBatchAsync`),
+  `OrderEventConsumerBackgroundService.cs` (durable queue bound with routing key `OrderStatusChanged`,
+  `AsyncEventingBasicConsumer`, maps domain event → transport DTO, pushes via `IHubContext<OrderStatusHub>`
+  to `student:{StudentId}`, ack on success / nack-no-requeue on failure).
+- Files modified: `Program.cs` (`AddMessaging` + two `AddHostedService` registrations after
+  `AddOrderNotifications`), `dotnet-campus-canteen.csproj` (`InternalsVisibleTo` for the unit test assembly).
+- Tests created: `dotnet-campus-canteen.UnitTests/TestDoubles/FakeEventBusPublisher.cs`,
+  `dotnet-campus-canteen.UnitTests/Infrastructure/OutboxRelayBackgroundServiceTests.cs` (8 unit tests:
+  success→processed, failure→attempts+backoff, growing backoff to cap, future-gate skip, dead-letter at
+  MaxAttempts, one bad row doesn't abort batch, BatchSize limit),
+  `dotnet-campus-canteen.UnitTests/Infrastructure/OutboxRelayPropertyTests.cs` (FsCheck: Attempts
+  monotonic, never republished after ProcessedAt, NextAttemptAt strictly increasing until cap),
+  `dotnet-campus-canteen.IntegrationTests/Features/Messaging/OutboxRabbitMqRelayTests.cs` (broker-gated
+  end-to-end publish→consume→SignalR, skips cleanly unless `RABBITMQ_TEST=1`).
+- Decisions: RabbitMQ.Client v7 async API; durable topic exchange + specific routing key; publisher
+  confirms (awaited ack → failed publish throws → relay retries); at-least-once with harmless duplicate
+  pushes; dead-letter after `MaxAttempts`; broker-optional no-op publisher; consumer re-maps the domain
+  event to the transport DTO at the delivery boundary. SQLite's EF provider cannot ORDER BY / compare
+  `DateTimeOffset`, so the relay filters `ProcessedAt == null` in SQL (capped read) and orders/gates
+  client-side.
+- Review: appended "Wave 4" session to `REVIEW.md` — 0 High, 0 Medium, 2 Low (both documented decisions).
+- Tests run: `dotnet build` 0/0; unit 363 passed + 24 pre-existing ML.NET native failures (ignored),
+  0 new failures; integration 261 passed / 0 failed / 0 skipped (gated broker test returns cleanly
+  without a broker). Live broker test not run here (Docker unavailable in this environment).
+
+### Wave 4 live-broker verification (orchestrator)
+- User confirmed Docker was up; ran the broker-gated e2e test (`OutboxRabbitMqRelayTests`)
+  against a live `rabbitmq:3-management` container (`docker compose up -d rabbitmq`,
+  `RABBITMQ_TEST=1`). It FAILED initially — the SignalR push never arrived.
+- Diagnosed two High-severity production bugs the unit tests could not catch:
+  1. `MessagingExtensions` picked the publisher implementation from a registration-time
+     config read; under layered config the no-op publisher was registered, so the relay
+     marked every outbox row processed while `publish_in = 0` on the broker (silent total
+     event loss). Fix: register `RabbitMqEventBusPublisher` unconditionally, make
+     `IOptions<RabbitMqOptions>` the single runtime source of truth, and gate the relay on
+     `RabbitMq:Enabled` too.
+  2. Publish-before-bind race: only the exchange was declared eagerly; the durable queue +
+     binding lived in the consumer, so the topic exchange dropped the event published during
+     the consumer's startup window. Fix: declare the queue + binding in the connection
+     provider's one-time topology setup.
+- Files modified: `Infrastructure/Messaging/MessagingExtensions.cs`,
+  `RabbitMqConnectionProvider.cs`, `OutboxRelayBackgroundService.cs` (+ ctor arg), and the
+  two relay unit/property test files (new ctor arg). `NoOpEventBusPublisher` left in place,
+  now unused (Wave 6 cleanup decision).
+- Review: appended "Wave 4 live-broker verification" session to `REVIEW.md` (2 High, both fixed).
+- Tests after fix: live e2e PASSES, stable across 3 runs (~1s each); integration 261/261
+  (broker test skips in normal mode); unit 363 passing + 24 known ML native failures; relay
+  unit/property tests 8/8.
+
+### Wave 5 — cutover + cleanup (orchestrator)
+- Retired the inline notifier path now that the outbox→RabbitMQ→consumer→SignalR path is
+  verified end-to-end. Deleted (dead code): `Features/Orders/Notifications/IOrderStatusNotifier.cs`,
+  `NoOpOrderStatusNotifier.cs`, `OrderStatusNotifierExtensions.cs`,
+  `Infrastructure/Notifications/SignalROrderStatusNotifier.cs`, and
+  `UnitTests/TestDoubles/FakeOrderStatusNotifier.cs`.
+- Rewired `AddOrderNotifications` to register only `AddSignalR()` (hub still mapped; consumer
+  pushes via IHubContext). Removed the no-op notifier registration from `AddFeatureHandlers`.
+  Updated the `OrderStatusChangedNotification` doc comment (dangling `IOrderStatusNotifier`
+  reference). Kept the DTO, hub, and groups.
+- Hosted services (relay + consumer) were already registered in `Program.cs` (Wave 4).
+- Review: appended "Wave 5 (cutover + cleanup)" session to `REVIEW.md` — 0 issues.
+- Tests: integration 261/261; unit 363 passing + 24 known ML native failures; live broker
+  e2e still green (consumer is now the sole delivery mechanism).
+
+### Wave 6 — Hardening + docs
+- Final wave: outbox retention sweep, observability, and the real-time-notifications docs.
+- Retention: added `OutboxRetentionBackgroundService : BackgroundService` modeled on the
+  relay/`AlmostReadyBackgroundService` (scoped per tick, `PeriodicTimer` on the injected
+  `TimeProvider`, per-tick try/catch). On an hourly timer it deletes processed rows
+  (`ProcessedAt != null`) older than `now - Outbox:RetentionHours`. Honours the SQLite
+  `DateTimeOffset` limitation like the relay: SQL filters only the translatable
+  `ProcessedAt != null` and `Take(RetentionBatchSize)`, then the `ProcessedAt < cutoff`
+  comparison runs CLIENT-SIDE; delete is batched. Work lives in internal `SweepAsync`
+  (covered by the existing `InternalsVisibleTo`) so it is unit-testable directly.
+- Options: added `RetentionEnabled` (default true), `RetentionSweepIntervalMinutes` (60),
+  `RetentionBatchSize` (500) to `OutboxOptions`; added the keys to `appsettings.json` and
+  disabled the sweep in `appsettings.Testing.json`. Registered the service in `Program.cs`
+  next to the relay/consumer (self-disables via options).
+- Observability: added `OutboxMetrics` — one `System.Diagnostics.Metrics.Meter`
+  (`CampusCanteen.Outbox`) with counters `published`, `dead_lettered`, `consumed`, `nacked`,
+  `pruned`. Added one per-tick Information summary log to the relay
+  (`published {Count} rows this tick`) and the sweep (`pruned {Count}`); failures already
+  logged at Warning/Error. No per-row info logs in the hot path.
+- Docs: added a "Real-time order notifications (outbox + RabbitMQ)" section to `HOWTORUN.md`
+  (architecture diagram, run steps, `RabbitMq`/`Outbox` config-key table, management UI,
+  at-least-once/duplicates, dead-lettering, retention, off-by-default, observability, and the
+  broker-gated e2e command) and a shorter summary + cross-link in `README.md`.
+- Tests: new `OutboxRetentionBackgroundServiceTests` (7 facts over real SQLite: old-processed
+  deleted; recent/unprocessed/exactly-at-cutoff kept; mixed set; batching; empty) and
+  `OutboxRetentionPropertyTests` (1 FsCheck property: after a sweep every survivor is
+  unprocessed OR newer than cutoff, every deleted row was processed AND older). Added a second
+  broker-gated resilience test (`Given_ManyOutboxRows_When_Relayed_Then_AllAreReceived`, 25
+  rows drain) to `OutboxRabbitMqRelayTests`, gated on `RABBITMQ_TEST=1`.
+- Review: appended "Wave 6 (hardening + docs)" session to `REVIEW.md` — 0 issues.
+- Verification: `dotnet build` 0/0. Retention unit 7/7 + property 1/1. Both broker-gated e2e
+  tests PASS live against the running `rabbitmq:3-management` container (`RABBITMQ_TEST=1`,
+  ~2s). Integration 262/262 normal (broker-gated tests return cleanly without the env var).
+  Unit 371 passing + 24 pre-existing ML.NET `MklImports.dylib`/`FftUtils` native failures
+  (unchanged, environmental). No domain or handler code touched.
+
+## [2026-12-09] — Oferte de ultim moment din comenzile NoShow + recomandarea intervalului de ridicare
+
+### Prompt
+Două extinderi aditive pe `elenathea/dev`. (1) **Oferte de ultim moment:** porțiile din comenzile NoShow de azi pot fi rezervate de alt student la preț redus (reducere și durată configurabile), revendicarea e atomică (index unic), proprietarul nu poate rezerva, stocul nu se atinge; endpoint-uri student/bucătar/admin („porții salvate vs aruncate”) și interfață. (2) **Recomandarea intervalului:** încărcarea fiecărui interval + intervalul recomandat + motivul în română, refolosind logica existentă a intervalelor și estimatorul de gătire; selector cu bară de încărcare în interfață. Fără schimbări de comportament în codul existent, fără timp real, fără comenzi git care modifică, documentație în română.
+
+### Fișiere create
+- Domeniu: `Domain/Offers/` (`LastMinuteOffer`, `LastMinuteOfferPolicy`, `OfferClaim`, `OfferClaimStatus`, `IOfferClaimRepository`, `FoodRescueSummary`, `FoodRescueCalculator`), `Domain/PickupRecommendations/` (`PickupWindowRecommender`, `PickupWindowLoad`, `PickupRecommendation`, `PickupWindowUnavailableReason`).
+- Infrastructură: `Infrastructure/Configurations/OfferClaimConfiguration.cs` (tabel `OfferClaims`, index unic pe `SourceLineId`, `Version` ca jeton de concurență), `Infrastructure/SqliteOfferClaimRepository.cs` (încălcarea indexului unic → `OfferClaimConflict`/409), migrarea `20261209213041_AddOfferClaims`.
+- Feature-uri (CQRS, după skill-ul `cqrs`): `Features/Offers/*` (GetMyOffers, ClaimOffer, GetMyOfferClaims, GetKitchenOfferClaims, MarkOfferClaimPickedUp, GetFoodRescueSummary), `Features/PickupRecommendations/GetPickupRecommendation/*`, `Features/OfferFeatureExtensions.cs`, `Features/PickupRecommendationFeatureExtensions.cs`.
+- Teste unitare (skill `unit-testing`): `UnitTests/Domain/Offers/*`, `UnitTests/Domain/PickupRecommendations/*`, `UnitTests/Features/Offers/*`, `UnitTests/Features/PickupRecommendations/*`, `UnitTests/TestDoubles/FakeOffers.cs`.
+- Teste de integrare (skill `integration-testing`): `IntegrationTests/Features/Offers/*` (inclusiv `ConcurrentOfferClaimTests`), `IntegrationTests/Features/PickupRecommendations/*`, `IntegrationTests/Infrastructure/OfferClaimRepositoryTests.cs`, `IntegrationTests/Infrastructure/FileDatabaseWebApplicationFactory.cs`.
+- Web: `web/src/pages/student/LastMinuteOffers.tsx`, `web/src/pages/kitchen/OfferClaimsPanel.tsx`, `web/src/pages/admin/FoodSavedTile.tsx`.
+
+### Fișiere existente modificate (minim)
+- `Features/HandlerExtensions.cs`, `Features/EndpointExtensions.cs`: câte două linii de înregistrare.
+- `appsettings.json`: secțiunea `LastMinuteOffers` (`DiscountPercent` 50, `OfferDurationMinutes` 60).
+- `Infrastructure/Migrations/CampusCanteenDbContextModelSnapshot.cs`: regenerat de EF (doar adăugări).
+- `web/src/api/client.ts`, `types.ts`, `errors.ts`: apeluri, tipuri și mesaje în română pentru rutele noi.
+- `web/src/pages/student/StudentMenu.tsx` (secțiunea de oferte + recomandare și bară de încărcare la intervale), `web/src/pages/kitchen/KitchenBoard.tsx` (panoul de oferte rezervate), `web/src/pages/admin/DailyReport.tsx` (caseta „porții salvate”), `web/src/styles.css` (stiluri noi, adăugate la final).
+- Documentație: `README.md` (secțiune nouă în română), `docs/WEB_SETUP.md` (secțiunea 9), `web/README.md` (o notă).
+
+### Decizii
+- Ofertele **nu** sunt stocate: se derivă din comenzile NoShow, iar id-ul ofertei e id-ul liniei. Procesarea repetată nu poate dubla nimic. Se salvează doar rezervarea.
+- Atomicitatea vine din indexul unic din baza de date, nu dintr-un lacăt în proces. Verificarea dinainte de INSERT e doar pentru un mesaj clar.
+- Testul de concurență folosește un fișier SQLite temporar (fiecare cerere are conexiunea ei) în loc de conexiunea `:memory:` partajată, care ar serializa cererile. Cursa exactă e forțată determinist printr-un interceptor EF.
+
+### Rezultate
+- `dotnet build -c Release`: 0 avertismente. `dotnet test -c Release`: 476 unitare + 303 integrare + 4 (`tests/`), toate trec. `ConcurrentOfferClaimTests` 5/5 rulări.
+- Acoperirea codului nou: 811/815 linii (99,5%), 141/144 ramuri (97,9%). Neacoperite: ramurile de eroare imposibile din două endpoint-uri de citire și `menuItemIds ?? []`.
+- `web/`: `npm ci` + `npm run build` (inclusiv `tsc -b`) trec.

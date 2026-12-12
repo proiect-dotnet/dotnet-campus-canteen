@@ -1,10 +1,15 @@
 // Infrastructure/CanteenWebApplicationFactory.cs
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using dotnet_campus_canteen.Infrastructure;
+using dotnet_campus_canteen.Infrastructure.Authentication;
 
 namespace dotnet_campus_canteen.Tests.Infrastructure;
 
@@ -36,15 +41,15 @@ public class CanteenWebApplicationFactory : WebApplicationFactory<Program>, IAsy
         {
             // Remove the production DbContext registration.
             var toRemove = services
-                .Where(d => d.ServiceType == typeof(DbContextOptions<AppDbContext>))
+                .Where(d => d.ServiceType == typeof(DbContextOptions<CampusCanteenDbContext>))
                 .ToList();
             foreach (var d in toRemove)
                 services.Remove(d);
 
-            // Point AppDbContext at the same named in-memory SQLite database.
+            // Point CampusCanteenDbContext at the same named in-memory SQLite database.
             // Cache=Shared lets EF Core open new connections to the same DB.
-            services.AddDbContext<AppDbContext>(options =>
-                options.UseSqlite(_keepAliveConnection));
+            services.AddDbContext<CampusCanteenDbContext>(options =>
+                options.UseSqlite(_keepAliveConnection.ConnectionString));
 
             // Replace TimeProvider with our test provider
             var timeProviderDescriptors = services
@@ -55,6 +60,64 @@ public class CanteenWebApplicationFactory : WebApplicationFactory<Program>, IAsy
 
             services.AddSingleton<TimeProvider>(new FixedTimeProvider(_timeOfDay));
         });
+
+        // Replace the real Keycloak JWT scheme with the test scheme. This runs
+        // after the app's own service registration, so it wins. It is confined
+        // to this factory (the "Testing" environment) — production/dev keep the
+        // real Keycloak JWT bearer. The authorization POLICIES are left intact,
+        // so KitchenStaff / StudentOnly / Authenticated evaluate exactly as in
+        // production against the identity the test handler builds.
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddAuthentication(TestAuthHandler.SchemeName)
+                .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(
+                    TestAuthHandler.SchemeName, _ => { });
+        });
+    }
+
+    /// <summary>
+    /// An HttpClient that authenticates as a Keycloak "student" on every request.
+    /// </summary>
+    public HttpClient CreateStudentClient() => CreateClientForRole(KeycloakRealmRoles.Student);
+
+    /// <summary>
+    /// An HttpClient that authenticates as a Keycloak "kitchen-staff" on every request.
+    /// </summary>
+    public HttpClient CreateKitchenClient() => CreateClientForRole(KeycloakRealmRoles.KitchenStaff);
+
+    private HttpClient CreateClientForRole(string role)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Add(TestAuthHandler.RoleHeader, role);
+        return client;
+    }
+
+    /// <summary>
+    /// Builds a SignalR <see cref="HubConnection"/> to the order hub that routes through
+    /// this factory's in-memory test server. Pass a Keycloak realm role (or null for an
+    /// anonymous, unauthenticated connection). When a role is given, the test auth header
+    /// is attached and a stable subject is supplied so the hub can form the student group.
+    /// The in-memory test server does not support raw WebSockets, so long polling is used.
+    /// </summary>
+    public HubConnection CreateHubConnection(string? role, string? subject = null)
+    {
+        var server = Server;
+        var builder = new HubConnectionBuilder()
+            .WithUrl(new Uri(server.BaseAddress, "/hubs/orders"), HttpTransportType.LongPolling, options =>
+            {
+                options.HttpMessageHandlerFactory = _ => server.CreateHandler();
+                if (role is not null)
+                {
+                    options.Headers[TestAuthHandler.RoleHeader] = role;
+                }
+
+                if (subject is not null)
+                {
+                    options.Headers[TestAuthHandler.SubjectHeader] = subject;
+                }
+            });
+
+        return builder.Build();
     }
 
     public new async ValueTask DisposeAsync()

@@ -1,4 +1,5 @@
 using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Features.Orders.GetOrders;
 
 namespace dotnet_campus_canteen.Features.Orders.GetOrderById;
 
@@ -8,4 +9,6 @@ public record GetOrderByIdResponse(
     OrderPickupWindowDto PickupWindow,
     OrderStatus Status,
     IReadOnlyList<OrderLineDto> Lines,
-    OrderPriceDto Total);
+    OrderPriceDto Total,
+    bool HasFeedback = false,
+    OrderFeedbackSummaryDto? Feedback = null);

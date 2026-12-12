@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -13,7 +14,7 @@ public class UpdateDailyMenuEndpoint
   private static async Task<Results<Ok<UpdateDailyMenuResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
       UpdateDailyMenuRequest request,
-      ICommandHandler<UpdateDailyMenuCommand, UpdateDailyMenuResponse> handler
+      [FromServices] ICommandHandler<UpdateDailyMenuCommand, UpdateDailyMenuResponse> handler
       )
   {
     var command = new UpdateDailyMenuCommand(id, request.MenuDate, request.Date);

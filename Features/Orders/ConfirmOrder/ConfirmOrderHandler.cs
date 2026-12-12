@@ -13,19 +13,22 @@ public class ConfirmOrderHandler : ICommandHandler<ConfirmOrderCommand, ConfirmO
   private readonly IReadyTimeEstimator _estimator;
   private readonly TimeProvider _timeProvider;
   private readonly ILogger<ConfirmOrderHandler> _logger;
+  private readonly IUnitOfWork? _unitOfWork;
 
   public ConfirmOrderHandler(
       IOrderRepository orderRepo,
       IMenuItemRepository menuItemRepo,
       IReadyTimeEstimator estimator,
       TimeProvider timeProvider,
-      ILogger<ConfirmOrderHandler> logger)
+      ILogger<ConfirmOrderHandler> logger,
+      IUnitOfWork? unitOfWork = null)
   {
     _orderRepo = orderRepo;
     _menuItemRepo = menuItemRepo;
     _estimator = estimator;
     _timeProvider = timeProvider;
     _logger = logger;
+    _unitOfWork = unitOfWork;
   }
 
   public async Task<Result<ConfirmOrderResponse>> HandleAsync(ConfirmOrderCommand command)
@@ -39,10 +42,11 @@ public class ConfirmOrderHandler : ICommandHandler<ConfirmOrderCommand, ConfirmO
       return Result.Failure<ConfirmOrderResponse>(error);
     }
 
-    var allOrders = await _orderRepo.GetAllAsync();
+    var allOrders = await _orderRepo.GetByStatusesAsync([OrderStatus.Cooking, OrderStatus.AlmostReady]);
     var ordersInQueue = allOrders.Count(o => o.Id != order.Id && (o.Status == OrderStatus.Cooking || o.Status == OrderStatus.AlmostReady));
 
-    var menuItems = await _menuItemRepo.GetAllAsync();
+    var menuItemIds = order.Lines.Select(line => line.MenuItemId).Distinct().ToList();
+    var menuItems = await _menuItemRepo.GetByIdsAsync(menuItemIds);
     var menuItemsMap = menuItems.ToDictionary(m => m.Id);
 
     var now = _timeProvider.GetUtcNow();
@@ -56,15 +60,28 @@ public class ConfirmOrderHandler : ICommandHandler<ConfirmOrderCommand, ConfirmO
       return Result.Failure<ConfirmOrderResponse>(confirmResult.Error!);
     }
 
-    var updateResult = await _orderRepo.UpdateAsync(order);
-    if (updateResult.IsFailure)
+    async Task<Result<ConfirmOrderResponse>> PersistAsync()
     {
-      _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", command.Id, updateResult.Error!.Message);
-      return Result.Failure<ConfirmOrderResponse>(updateResult.Error!);
+      var updateResult = await _orderRepo.UpdateAsync(order);
+      if (updateResult.IsFailure)
+      {
+        _logger.LogWarning("Failed to update Order with ID {Id} in database: {Message}", command.Id, updateResult.Error!.Message);
+        return Result.Failure<ConfirmOrderResponse>(updateResult.Error!);
+      }
+
+      return Result.Success(new ConfirmOrderResponse(order.Id, order.Status, order.ConfirmedAt, order.EstimatedReadyFrom, order.EstimatedReadyTo));
+    }
+
+    var persistenceResult = _unitOfWork is null
+        ? await PersistAsync()
+        : await _unitOfWork.ExecuteAsync(PersistAsync);
+    if (persistenceResult.IsFailure)
+    {
+      return persistenceResult;
     }
 
     _logger.LogInformation("Successfully confirmed Order with ID {Id}, estimated ready between {From} and {To} minutes (queue: {Queue})",
       command.Id, estimate.FromMinutes, estimate.ToMinutes, ordersInQueue);
-    return Result.Success(new ConfirmOrderResponse(order.Id, order.Status, order.ConfirmedAt, order.EstimatedReadyFrom, order.EstimatedReadyTo));
+    return persistenceResult;
   }
 }

@@ -6,9 +6,9 @@ namespace dotnet_campus_canteen.Infrastructure;
 
 public class SqliteDailyMenuRepository : IDailyMenuRepository
 {
-  private readonly AppDbContext _context;
+  private readonly CampusCanteenDbContext _context;
 
-  public SqliteDailyMenuRepository(AppDbContext context)
+  public SqliteDailyMenuRepository(CampusCanteenDbContext context)
   {
     _context = context;
   }
@@ -26,6 +26,10 @@ public class SqliteDailyMenuRepository : IDailyMenuRepository
       await _context.DailyMenus.AddAsync(item);
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("DailyMenuConflict", "The daily menu was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {
@@ -46,6 +50,10 @@ public class SqliteDailyMenuRepository : IDailyMenuRepository
       _context.DailyMenus.Remove(item);
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("DailyMenuConflict", "The daily menu was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {
@@ -89,6 +97,10 @@ public class SqliteDailyMenuRepository : IDailyMenuRepository
 
       await _context.SaveChangesAsync();
       return Result.Success();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      return Result.Failure(new Error("DailyMenuConflict", "The daily menu was modified by another request. Please retry with the latest version."));
     }
     catch (Exception ex)
     {

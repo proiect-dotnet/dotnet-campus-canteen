@@ -6,7 +6,6 @@ using dotnet_campus_canteen.Tests.Infrastructure;
 using dotnet_campus_canteen.Features.Students.CreateStudent;
 using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
-using dotnet_campus_canteen.Domain.MenuItems;
 
 namespace dotnet_campus_canteen.Tests.Features.Students;
 

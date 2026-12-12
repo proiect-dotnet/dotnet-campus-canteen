@@ -1,5 +1,4 @@
 using dotnet_campus_canteen.Domain.Forecasting;
-using dotnet_campus_canteen.Domain.MenuItems;
 
 namespace dotnet_campus_canteen.Tests.TestDoubles;
 

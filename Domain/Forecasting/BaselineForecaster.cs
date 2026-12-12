@@ -21,6 +21,7 @@ public static class BaselineForecaster
   // Interval with a normal approximation: past errors of the same rule when they exist, otherwise the spread of the history.
   private static double ErrorSpread(IReadOnlyList<int> history)
   {
+    // Need at least one full week of lagged errors (DaysPerWeek) plus 2 more days so the squared-error average is meaningful.
     if (history.Count >= DaysPerWeek + 2)
     {
       var errors = Enumerable.Range(DaysPerWeek, history.Count - DaysPerWeek).Select(i => (double)(history[i] - history[i - DaysPerWeek]));

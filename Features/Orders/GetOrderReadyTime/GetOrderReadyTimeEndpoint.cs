@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using dotnet_campus_canteen.Features.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +13,7 @@ public class GetOrderReadyTimeEndpoint
 
   private static async Task<Results<Ok<GetOrderReadyTimeResponse>, BadRequest<string>, NotFound<string>, Conflict<string>>> Handle(
       Guid id,
-      IQueryHandler<GetOrderReadyTimeQuery, GetOrderReadyTimeResponse> handler)
+      [FromServices] IQueryHandler<GetOrderReadyTimeQuery, GetOrderReadyTimeResponse> handler)
   {
     var result = await handler.HandleAsync(new GetOrderReadyTimeQuery(id));
     if (result.IsFailure)

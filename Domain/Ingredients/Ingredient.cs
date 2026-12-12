@@ -1,5 +1,8 @@
+using System.Text.Json.Serialization;
+
 namespace dotnet_campus_canteen.Domain.Ingredients;
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum Ingredient
 {
   Potato,

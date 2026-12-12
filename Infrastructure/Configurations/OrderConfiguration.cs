@@ -21,9 +21,18 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
     builder.HasIndex(o => o.Status);
 
     builder.Ignore(o => o.Total);
+    builder.Ignore(o => o.DomainEvents);
 
     builder.Property(o => o.StudentId)
       .IsRequired();
+
+    // Optimistic concurrency token. Backed by the real Order.Version property so the value
+    // round-trips through AsNoTracking loads and detached Update() calls (a shadow property
+    // would be lost on a detached POCO, making every update look stale). SQLite has no
+    // native rowversion, so this int is bumped in CampusCanteenDbContext.SaveChangesAsync
+    // for modified orders.
+    builder.Property(o => o.Version)
+      .IsConcurrencyToken();
 
     builder.Property(o => o.Status)
       .HasConversion<string>()
@@ -59,36 +68,6 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         json => (JsonSerializer.Deserialize<List<OrderLine>>(json, jsonOptions) ?? new List<OrderLine>())
       )
       .Metadata.SetValueComparer(lineListComparer);
-
-    var asm = builder.Metadata.GetType().Assembly;
-    var constructorBindingType = asm.GetType("Microsoft.EntityFrameworkCore.Metadata.ConstructorBinding")!;
-    var propertyParameterBindingType = asm.GetType("Microsoft.EntityFrameworkCore.Metadata.PropertyParameterBinding")!;
-    var parameterBindingType = asm.GetType("Microsoft.EntityFrameworkCore.Metadata.ParameterBinding")!;
-
-    var ctor = typeof(Order).GetConstructors(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)[0];
-    var idProp = builder.Metadata.FindProperty(nameof(Order.Id))!;
-    var studentIdProp = builder.Metadata.FindProperty(nameof(Order.StudentId))!;
-    var pwProp = builder.Metadata.FindProperty(nameof(Order.PickupWindow))!;
-    var linesProp = builder.Metadata.FindProperty("_lines")!;
-
-    var bId = Activator.CreateInstance(propertyParameterBindingType, idProp);
-    var bStudentId = Activator.CreateInstance(propertyParameterBindingType, studentIdProp);
-    var bPw = Activator.CreateInstance(propertyParameterBindingType, pwProp);
-    var bLines = Activator.CreateInstance(propertyParameterBindingType, linesProp);
-
-    var bindingsArray = Array.CreateInstance(parameterBindingType, 4);
-    bindingsArray.SetValue(bId, 0);
-    bindingsArray.SetValue(bStudentId, 1);
-    bindingsArray.SetValue(bPw, 2);
-    bindingsArray.SetValue(bLines, 3);
-
-    var binding = Activator.CreateInstance(constructorBindingType, ctor, bindingsArray)!;
-
-    var configSourceType = asm.GetType("Microsoft.EntityFrameworkCore.ConfigurationSource") ?? asm.GetType("Microsoft.EntityFrameworkCore.Metadata.ConfigurationSource")!;
-    var explicitValue = Enum.Parse(configSourceType, "Explicit");
-
-    var setBindingMethod = builder.Metadata.GetType().GetMethod("SetConstructorBinding", new[] { asm.GetType("Microsoft.EntityFrameworkCore.Metadata.InstantiationBinding")!, configSourceType });
-    setBindingMethod!.Invoke(builder.Metadata, new object[] { binding, explicitValue });
   }
 }
 

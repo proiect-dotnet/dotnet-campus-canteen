@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Orders;
 using dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
@@ -54,6 +55,42 @@ public sealed class MarkAlmostReadyOrdersHandlerTests
         result.Value.CheckedAt.Should().Be(Noon.AddMinutes(7));
         result.Value.MarkedOrderIds.Should().ContainSingle().Which.Should().Be(order.Id);
         order.Status.Should().Be(OrderStatus.AlmostReady);
+    }
+
+    [Fact]
+    public async Task Given_MultipleDueOrders_When_Checking_Then_MarksEachOnce()
+    {
+        // Arrange: two due Cooking orders, plus a Placed order that must not be touched.
+        var due1 = ACookingOrder(readyFromMinutes: 10);
+        var due2 = ACookingOrder(readyFromMinutes: 10);
+        var placed = APlacedOrder();
+        _orderRepo.Orders.AddRange([due1, due2, placed]);
+        _clock.Advance(TimeSpan.FromMinutes(7));
+
+        // Act
+        var result = await _handler.HandleAsync(new MarkAlmostReadyOrdersCommand());
+
+        // Assert
+        result.Value.MarkedOrderIds.Should().BeEquivalentTo([due1.Id, due2.Id]);
+        due1.Status.Should().Be(OrderStatus.AlmostReady);
+        due2.Status.Should().Be(OrderStatus.AlmostReady);
+        placed.Status.Should().Be(OrderStatus.Placed);
+    }
+
+    [Fact]
+    public async Task Given_UpdateFails_When_Checking_Then_MarksNothing()
+    {
+        // Arrange
+        var order = ACookingOrder(readyFromMinutes: 10);
+        _orderRepo.Orders.Add(order);
+        _orderRepo.UpdateResult = Result.Failure(new Error("DbError", "update failed"));
+        _clock.Advance(TimeSpan.FromMinutes(7));
+
+        // Act
+        var result = await _handler.HandleAsync(new MarkAlmostReadyOrdersCommand());
+
+        // Assert
+        result.Value.MarkedOrderIds.Should().BeEmpty();
     }
 
     [Fact]

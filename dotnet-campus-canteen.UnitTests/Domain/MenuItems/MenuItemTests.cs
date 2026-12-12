@@ -1,5 +1,4 @@
 using FluentAssertions;
-using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 
 namespace dotnet_campus_canteen.Tests.Domain.MenuItems;
