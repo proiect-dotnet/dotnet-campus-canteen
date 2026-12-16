@@ -67,6 +67,7 @@ Vin din `keycloak/import/campus-canteen-realm.json`. Parolele sunt publice în r
 - ID-ul studentului nu se trimite din browser: rutele `/api/v2/me/...` îl iau din token.
 - Adresa Keycloak vine din variabila `VITE_KEYCLOAK_URL` (implicit `http://localhost:8080`), vezi `.env.example`.
 - Ofertele de ultim moment și recomandarea intervalului folosesc rutele noi `/api/v2/me/offers`, `/api/v2/me/offer-claims`, `/api/v2/kitchen/offer-claims`, `/api/v2/admin/reports/food-saved` și `/api/v2/menus/{date}/pickup-windows/recommendation`. Ecranele sunt descrise în [`docs/WEB_SETUP.md`](../docs/WEB_SETUP.md#9-oferte-de-ultim-moment-și-recomandarea-intervalului). Nu există plată: prețurile sunt demonstrative.
+- Hub-urile SignalR (`/hubs/stock` pentru alertele de stoc, `/hubs/orders` pentru statusul comenzilor) trec tot prin proxy-ul Vite, cu WebSocket. Conexiunea e deschisă de un singur modul, `src/realtime/realtime.ts`, cu token-ul Keycloak și reconectare automată. Paginile noi, „Stoc live”, „Cumpărături” și „Feedback pe feluri”, sunt descrise în [`docs/WEB_SETUP.md`](../docs/WEB_SETUP.md#10-feedback-pe-feluri-alerte-de-stoc-și-actualizări-live).
 
 ## Probleme frecvente
 

@@ -2000,3 +2000,36 @@ Două extinderi aditive pe `elenathea/dev`. (1) **Oferte de ultim moment:** por�
 - `dotnet build -c Release`: 0 avertismente. `dotnet test -c Release`: 476 unitare + 303 integrare + 4 (`tests/`), toate trec. `ConcurrentOfferClaimTests` 5/5 rulări.
 - Acoperirea codului nou: 811/815 linii (99,5%), 141/144 ramuri (97,9%). Neacoperite: ramurile de eroare imposibile din două endpoint-uri de citire și `menuItemIds ?? []`.
 - `web/`: `npm ci` + `npm run build` (inclusiv `tsc -b`) trec.
+
+## [2026-12-16] — Feedback pe feluri (ratinguri în sugestia de meniu) + alerte de stoc și listă de cumpărături, live
+
+### Prompt
+Două funcții aditive pe `elenathea/dev`. (1) **Feedbackul devine informație:** nota pe comandă se atribuie felurilor, se agregă pe fel (medie bayesiană, prag minim, distribuție 1–5, tendință 14 vs 14 zile, comentarii anonime), are un endpoint pentru bucătar/admin, câmpuri opționale în meniul studentului și un factor mic, configurabil, în sugestia de meniu, cu test de regresie că fără feedback sugestia rămâne identică. (2) **Alerte de stoc live:** stocul de acum față de necesarul estimat (refolosind `StockNeedsCalculator`), niveluri ok/atenție/critic, alerte cu cooldown și rezolvare automată, trimise prin SignalR doar bucătarilor și adminilor; lista de cumpărături cu marjă și CSV; un modul web comun pentru SignalR. Fără comenzi git care modifică, documentație în română.
+
+### Fișiere create
+- Domeniu: `Domain/Feedback/` (`FeedbackInsightsSettings`, `MenuItemRatingInsight`, `MenuItemRatingInsights`), `Domain/MenuSuggestions/MenuItemRatingAdjustment.cs`, `Domain/StockAlerts/` (`StockRisk`, `StockAlertBook`, `ShoppingListCalculator`).
+- Feature-uri (CQRS, după skill-ul `cqrs`): `Features/Feedback/*` (`MenuItemRatingService`, `FeedbackInsightsOptions`, `GetMenuItemRatings`), `Features/StockAlerts/*` (`StockDemandService`, `StockAlertEvaluator`, `StockAlertOptions`, `GetStockAlerts`, `CheckStockAlerts` + `StockAlertBackgroundService`, `GetShoppingList` + CSV, `Realtime/StockAlertHub`), `Features/FeedbackFeatureExtensions.cs`, `Features/StockAlertFeatureExtensions.cs`.
+- Teste unitare (skill `unit-testing`): `UnitTests/Domain/Feedback/*`, `UnitTests/Domain/MenuSuggestions/DailyMenuSelectorRatingTests.cs`, `UnitTests/Domain/StockAlerts/*`, `UnitTests/Features/Feedback/*`, `UnitTests/Features/StockAlerts/*`, `UnitTests/TestDoubles/RatingTestData.cs`.
+- Teste de integrare (skill `integration-testing`): `IntegrationTests/Features/Feedback/*`, `IntegrationTests/Features/StockAlerts/*` (inclusiv conexiuni SignalR reale).
+- Web: `web/src/realtime/` (`realtime.ts`, `LiveIndicator.tsx`), `web/src/components/StockAlertBanner.tsx`, `web/src/components/charts/StockLevelsChart.tsx`, `web/src/pages/kitchen/` (`StockLivePage.tsx`, `ShoppingListPage.tsx`, `DishFeedbackPage.tsx`), `web/src/styles/live.css`.
+
+### Fișiere existente modificate (minim)
+- `Domain/MenuSuggestions/DailyMenuSelector.cs`, `DailyMenuSuggestionInput.cs`, `Infrastructure/MenuSuggestions/ForecastDailyMenuSuggester.cs`, `Features/DailyMenus/GetDailyMenuSuggestion/GetDailyMenuSuggestionHandler.cs`: parametru opțional cu ratingurile (null = comportamentul vechi).
+- `Features/MenuItems/GetMenuItems/GetMenuItemsResponse.cs`, `GetMenuItemsHandler.cs`, `Features/DailyMenus/GetDailyMenuByDate/GetDailyMenuByDateHandler.cs`: câmpurile opționale `smoothedRating` și `enoughRatings`.
+- `Features/HandlerExtensions.cs`, `Features/EndpointExtensions.cs`: câte două linii de înregistrare.
+- `Infrastructure/Authentication/AuthenticationExtensions.cs`: `access_token` din query acceptat și pentru `/hubs/stock`.
+- `appsettings.json` (secțiunile `FeedbackInsights` și `StockAlerts`), `appsettings.Testing.json` (verificarea de fundal oprită).
+- Web: `package.json`/`package-lock.json` (`@microsoft/signalr`), `vite.config.ts` (proxy `/hubs`), `api/client.ts`, `api/types.ts`, `api/labels.ts`, `App.tsx`, `components/Layout.tsx`, `auth/AuthProvider.tsx`, `components/charts/BarList.tsx` (prop opțional `format`), `pages/student/StudentMenu.tsx`, `pages/student/MyOrders.tsx`, `pages/student/OrderPage.tsx`, `scripts/e2e.mjs`.
+- Documentație: `README.md`, `docs/WEB_SETUP.md` (secțiunea 10), `web/README.md`.
+
+### Decizii
+- Nota comenzii se atribuie fiecărui fel distinct din comandă. Nu am adăugat o notă separată pe fel (ar fi cerut migrație și un formular nou).
+- Factorul din sugestie schimbă doar ordinea (între −12,5% și +7,5% din cererea prezisă, cu valorile implicite). Sub prag sau fără feedback, rezultatul e identic.
+- Alertele compară cu necesarul de **mâine** (prima zi a prognozei pe feluri) și nu arată o oră a epuizării: nu există date de consum pe ore.
+- Alertele merg pe un hub nou, direct (`/hubs/stock`), nu prin outbox și RabbitMQ: sunt stare recalculată, nu evenimente care trebuie livrate garantat, și funcționează și fără broker.
+- Fără migrații noi.
+
+### Rezultate
+- `dotnet build`: 0 avertismente, 0 erori. `dotnet test`: 597 unitare + 335 integrare + 4 (`tests/`), toate trec (baseline: 493 + 307 + 4, toate treceau).
+- Acoperirea codului nou: 855/856 linii (99,9%), 224/228 ramuri (98,2%). Neacoperite: ramurile de eroare ale endpoint-urilor de alertă (evaluatorul nu poate eșua pentru ziua de mâine), o valoare de rezervă pentru `since` și o linie de oprire a serviciului de fundal.
+- `web/`: `npm run build` (inclusiv `tsc -b`) trece. Scriptul e2e a fost extins, dar nu a fost rulat: Keycloak nu era disponibil local.
