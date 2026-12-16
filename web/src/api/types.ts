@@ -82,6 +82,9 @@ export interface MenuItem {
   dietaryTags?: string[] | null;
   averageRating?: number | null;
   ratingCount?: number;
+  /** Nota netezită (medie bayesiană); null sub pragul minim de evaluări. Câmp opțional, poate lipsi. */
+  smoothedRating?: number | null;
+  enoughRatings?: boolean | null;
 }
 
 export interface DailyMenu {
@@ -337,4 +340,94 @@ export interface PickupRecommendation {
   windows: PickupWindowLoad[];
   recommended: PickupWindowLoad | null;
   reason: string;
+}
+
+// ---------- Feedback pe feluri (Features/Feedback) ----------
+
+/** 0 stabil, 1 în creștere, 2 în scădere. */
+export type RatingTrendDirection = 0 | 1 | 2;
+
+export interface MenuItemRating {
+  menuItemId: Guid;
+  name: string;
+  ratingCount: number;
+  /** null sub pragul minim de evaluări */
+  smoothedRating: number | null;
+  enoughRatings: boolean;
+  /** [nota 1, nota 2, nota 3, nota 4, nota 5] */
+  distribution: number[];
+  trend: {
+    recentAverage: number;
+    recentCount: number;
+    previousAverage: number;
+    previousCount: number;
+    direction: RatingTrendDirection;
+  } | null;
+  /** fără nume sau id de student */
+  recentComments: { score: number; comment: string; createdAt: string }[];
+}
+
+export interface MenuItemRatings {
+  minRatings: number;
+  priorMean: number;
+  trendWindowDays: number;
+  totalRatings: number;
+  items: MenuItemRating[];
+}
+
+// ---------- Alerte de stoc și lista de cumpărături (Features/StockAlerts) ----------
+
+/** 0 ajunge, 1 atenție, 2 nu ajunge. */
+export type StockLevel = 0 | 1 | 2;
+
+export interface IngredientRisk {
+  ingredient: IngredientName;
+  inStock: number;
+  needed: number;
+  missing: number;
+  level: StockLevel;
+}
+
+export interface StockAlerts {
+  /** ziua pentru care se compară (mâine) */
+  date: string;
+  evaluatedAt: string;
+  warningMarginPercent: number;
+  usesPublishedMenu: boolean;
+  menuItemCount: number;
+  predictedPortions: number;
+  orderedPortions: number;
+  items: IngredientRisk[];
+  active: { ingredient: IngredientName; level: StockLevel; since: string }[];
+}
+
+/** Mesajul SignalR „StockAlertChanged" de pe /hubs/stock. */
+export interface StockAlertChange {
+  ingredient: IngredientName;
+  level: StockLevel;
+  previousLevel: StockLevel;
+  inStock: number;
+  needed: number;
+  missing: number;
+  resolved: boolean;
+  occurredAt: string;
+}
+
+export interface ShoppingList {
+  date: string;
+  marginPercent: number;
+  usesPublishedMenu: boolean;
+  menuItemCount: number;
+  predictedPortions: number;
+  orderedPortions: number;
+  totalEstimatedCost: number;
+  items: {
+    ingredient: IngredientName;
+    needed: number;
+    neededWithMargin: number;
+    inStock: number;
+    toBuy: number;
+    unitPrice: number;
+    estimatedCost: number;
+  }[];
 }

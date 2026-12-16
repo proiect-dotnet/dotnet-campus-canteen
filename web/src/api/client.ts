@@ -27,7 +27,10 @@ import type {
   PickupRecommendation,
   PickupWindow,
   PickupWindowCapacity,
+  MenuItemRatings,
   ProcessExpiredResponse,
+  ShoppingList,
+  StockAlerts,
   ReadyTime,
   StatusChange,
   Stock,
@@ -58,6 +61,11 @@ let auth: AuthBridge = { getToken: async () => null, onUnauthorized: () => {} };
 /** Legătura cu sesiunea; o setează AuthProvider. */
 export function connectAuth(bridge: AuthBridge) {
   auth = bridge;
+}
+
+/** Token-ul curent (reînnoit dacă e nevoie), pentru conexiunile SignalR din realtime/. */
+export function accessToken(): Promise<string | null> {
+  return auth.getToken();
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -209,4 +217,39 @@ export const api = {
       patch<unknown>(`/kitchen/menuitem/${id}/price`, { price, currency }),
     deleteMenuItem: (id: Guid) => del<void>(`/kitchen/menuitem/${id}`),
   },
+
+  /** Feedback pe feluri (bucătar și admin): note netezite, distribuție, tendință, comentarii anonime. */
+  ratings: {
+    menuItems: (comments = 3) => get<MenuItemRatings>(`/kitchen/feedback/menuitems?comments=${comments}`),
+  },
+
+  /** Alerte de stoc și lista de cumpărături (bucătar și admin). */
+  stock: {
+    alerts: () => get<StockAlerts>(`/kitchen/stock-alerts`),
+    shoppingList: (date: string, marginPercent: number) =>
+      get<ShoppingList>(`/kitchen/shopping-list?date=${date}&marginPercent=${marginPercent}`),
+    /** CSV-ul cere și el token, deci îl descărcăm ca blob și îl salvăm din browser. */
+    shoppingListCsv: (date: string, marginPercent: number) =>
+      download(`/kitchen/shopping-list/csv?date=${date}&marginPercent=${marginPercent}`),
+  },
 };
+
+async function download(path: string): Promise<Blob> {
+  const token = await auth.getToken();
+  if (!token) {
+    auth.onUnauthorized();
+    throw new ApiError(401, "Session expired");
+  }
+  let res: Response;
+  try {
+    res = await fetch(BASE + path, { headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    throw new ApiError(0, "Network error");
+  }
+  if (res.status === 401) {
+    auth.onUnauthorized();
+    throw new ApiError(401, "Unauthorized");
+  }
+  if (!res.ok) throw new ApiError(res.status, (await res.text()).split("\n")[0] ?? "");
+  return res.blob();
+}

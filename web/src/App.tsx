@@ -10,8 +10,11 @@ import { ForecastPage } from "./pages/admin/ForecastPage";
 import { ProductsPage } from "./pages/admin/ProductsPage";
 import { StockPage } from "./pages/admin/StockPage";
 import { NoRole, Welcome } from "./pages/auth/Welcome";
+import { DishFeedbackPage } from "./pages/kitchen/DishFeedbackPage";
 import { KitchenBoard } from "./pages/kitchen/KitchenBoard";
 import { KitchenMenu } from "./pages/kitchen/KitchenMenu";
+import { ShoppingListPage } from "./pages/kitchen/ShoppingListPage";
+import { StockLivePage } from "./pages/kitchen/StockLivePage";
 import { MyOrders } from "./pages/student/MyOrders";
 import { OrderPage } from "./pages/student/OrderPage";
 import { StudentArea } from "./pages/student/StudentArea";
@@ -57,6 +60,9 @@ export function App() {
               <Routes>
                 <Route index element={<KitchenBoard />} />
                 <Route path="meniu" element={<KitchenMenu />} />
+                <Route path="stoc" element={<StockLivePage />} />
+                <Route path="cumparaturi" element={<ShoppingListPage />} />
+                <Route path="feedback" element={<DishFeedbackPage />} />
                 <Route path="*" element={<Navigate to="/bucatarie" replace />} />
               </Routes>
             </RequireRole>
