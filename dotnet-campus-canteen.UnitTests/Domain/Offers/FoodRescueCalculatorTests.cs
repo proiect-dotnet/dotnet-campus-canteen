@@ -18,8 +18,8 @@ public sealed class FoodRescueCalculatorTests
         pickedUp.MarkPickedUp();
 
         var offers = LastMinuteOfferPolicy.CreateOffers(noShow, 50, TimeSpan.FromHours(1), TimeZoneInfo.Utc);
-        var burgerClaim = OfferClaim.Create(Guid.NewGuid(), offers.Single(o => o.MenuItemId == burger), Guid.NewGuid(), OfferTestData.NoShowAt).Value;
-        var soupClaim = OfferClaim.Create(Guid.NewGuid(), offers.Single(o => o.MenuItemId == soup), Guid.NewGuid(), OfferTestData.NoShowAt).Value;
+        var burgerClaim = OfferClaim.Create(Guid.NewGuid(), offers.Single(o => o.MenuItemId == burger), Guid.NewGuid(), Guid.NewGuid(), OfferTestData.NoShowAt).Value;
+        var soupClaim = OfferClaim.Create(Guid.NewGuid(), offers.Single(o => o.MenuItemId == soup), Guid.NewGuid(), Guid.NewGuid(), OfferTestData.NoShowAt).Value;
         soupClaim.MarkPickedUp(OfferTestData.NoShowAt.AddMinutes(5));
 
         var summary = FoodRescueCalculator.Summarize(Day, [noShow, otherNoShow, pickedUp], [burgerClaim, soupClaim]);
@@ -42,7 +42,7 @@ public sealed class FoodRescueCalculatorTests
     {
         var noShow = OfferTestData.NoShowOrder(Guid.NewGuid(), (Guid.NewGuid(), 1, 8m));
         var otherOrder = OfferTestData.NoShowOrder(Guid.NewGuid(), (Guid.NewGuid(), 5, 8m));
-        var otherClaim = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(otherOrder), Guid.NewGuid(), OfferTestData.NoShowAt).Value;
+        var otherClaim = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(otherOrder), Guid.NewGuid(), Guid.NewGuid(), OfferTestData.NoShowAt).Value;
 
         var summary = FoodRescueCalculator.Summarize(Day, [noShow], [otherClaim]);
 

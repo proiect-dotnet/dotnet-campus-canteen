@@ -2527,3 +2527,198 @@ live; integration 262/262 normal; unit 371 passing + 24 pre-existing ML.NET nati
   ```csharp
   // No change: fresh AsNoTracking reads per assertion are deliberate for an end-to-end walk.
   ```
+
+---
+
+## Code Review: 2026-12-16 21:41:00 - web/ (i18n, currency, Stripe payment fixes)
+
+- **Scope:** `web/src` (files changed for Issues 1–3)
+- **Total Issues Found:** 4 (0 High, 2 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-stale-stripe-return-params) | `web/src/pages/student/OrderPage.tsx:40` | Medium | Error Handling & Results | Stripe return params persist in URL | Accept behavior; notice is init-only |
+| [Issue 2](#issue-2-money-bypass-in-last-minute-offers) | `web/src/pages/student/LastMinuteOffers.tsx:6` | Medium | State & Rendering | Raw money() ignored currency switch | Use useMoney() hook (fixed) |
+| [Issue 3](#issue-3-permissive-translate-type) | `web/src/api/labels.ts:20` | Low | Code Style & Types | `Translate` uses `any` rest args | Documented; needed for TFunction compat |
+| [Issue 4](#issue-4-always-on-blocker-hint) | `web/src/pages/student/PaymentPage.tsx` | Low | Code Style | Blocker hint shown unconditionally | Intentional static guidance note |
+
+### Detailed Findings
+
+#### Issue 1: Stale Stripe return params
+<a id="issue-1-stale-stripe-return-params"></a>
+- **File:Line:** `web/src/pages/student/OrderPage.tsx:40`
+- **Severity:** Medium
+- **Category:** Error Handling & Results
+- **Short Problem:** `redirect_status`/`payment_intent` stay in the URL after a Stripe 3DS redirect return, so a manual page refresh re-shows the payment notice.
+- **Short Fix:** Read the status into notice state once at mount (init-only `useState`), matching the existing `justPaid` navigation-state pattern; the live/10s poll reconciles the real order status regardless.
+- **Context & Impact:** The notice is derived in the `useState` initializer, so it renders once and can be dismissed. A refresh re-derives it, but the underlying order status (from polling) is always authoritative, so there is no incorrect state — only a cosmetic re-appearance. Clearing the query string would need a `navigate(..., { replace: true })` effect; left out to keep the change minimal and avoid an extra history mutation.
+- **Current Code:**
+  ```tsx
+  const redirectStatus = searchParams.get("redirect_status");
+  // ...used only in the notice useState initializer
+  ```
+- **Proposed Fix:**
+  ```tsx
+  // No change: order status is reconciled by polling + live events; the notice is advisory only.
+  ```
+
+#### Issue 2: money() bypass in LastMinuteOffers
+<a id="issue-2-money-bypass-in-last-minute-offers"></a>
+- **File:Line:** `web/src/pages/student/LastMinuteOffers.tsx:6`
+- **Severity:** Medium
+- **Category:** State & Rendering
+- **Short Problem:** The component imported the raw `money(value, currency)` from `labels.ts` (no display settings), so offer prices never converted RON→EUR and never re-rendered on a currency switch.
+- **Short Fix:** Switch to `useMoney()` from `DisplaySettings`, which subscribes to the currency/language/rate context (fixed).
+- **Context & Impact:** This was the Issue 2 root cause for "not-yet-picked-up" amounts: offers render inside `StudentMenu`, so active orders shared the screen with unconverted offer prices. `useMoney()` returns a memoized formatter keyed on `[currency, language, ronPerEur]`, so a context change re-renders every consumer.
+- **Current Code:**
+  ```tsx
+  import { allergenLabel, money } from "../../api/labels";
+  // ...
+  <span className="price">{money(offer.offerPrice, offer.currency)}</span>
+  ```
+- **Proposed Fix:**
+  ```tsx
+  import { useMoney } from "../../i18n/DisplaySettings";
+  const money = useMoney();
+  <span className="price">{money(offer.offerPrice, offer.currency)}</span>
+  ```
+
+#### Issue 3: Permissive Translate type
+<a id="issue-3-permissive-translate-type"></a>
+- **File:Line:** `web/src/api/labels.ts:20`
+- **Severity:** Low
+- **Category:** Code Style & Types
+- **Short Problem:** `Translate` is typed as `(...args: any[]) => unknown` to let react-i18next's heavily-overloaded `TFunction` be passed without a cast.
+- **Short Fix:** Keep it, isolated behind a single `translate()` helper that `String()`-wraps the result; callers never see `any`.
+- **Context & Impact:** `TFunction`'s call signature has required/variadic overloads that no hand-written narrow type satisfies by assignment. Containing the looseness in one module-private helper keeps the component call sites fully typed and avoids scattering casts.
+- **Current Code:**
+  ```ts
+  export type Translate = (...args: any[]) => unknown;
+  function translate(t: Translate, key: string, options?: Record<string, unknown>): string {
+    return String(t(key, options));
+  }
+  ```
+- **Proposed Fix:**
+  ```ts
+  // No change: localized looseness; all public helpers return string.
+  ```
+
+#### Issue 4: Always-on blocker hint
+<a id="issue-4-always-on-blocker-hint"></a>
+- **File:Line:** `web/src/pages/student/PaymentPage.tsx` (StripeCardForm)
+- **Severity:** Low
+- **Category:** Code Style
+- **Short Problem:** The ad/content-blocker hint renders on every card-payment screen, not only when a stall is detected.
+- **Short Fix:** Keep as a static advisory `hint` under the Payment Element, per the task requirement.
+- **Context & Impact:** Detecting a blocked `r.stripe.com/b` beacon from JS is unreliable (the fetch is fire-and-forget inside Stripe.js). A short always-visible note is the pragmatic, non-intrusive choice and matches the task's "add a short note/hint" instruction.
+- **Current Code:**
+  ```tsx
+  <PaymentElement />
+  <p className="hint">{t("checkout.blockerHint")}</p>
+  ```
+- **Proposed Fix:**
+  ```tsx
+  // No change: static advisory note is intentional.
+  ```
+
+---
+
+## Code Review: 2026-12-16 22:20:00 - Last-Minute Offer Claim as Order
+
+- **Scope:** `Features/Offers/ClaimOffer`, `Features/Orders/CreateOrder/OrderPaymentPersister.cs`, `Domain/Offers/OfferClaim.cs`, `Infrastructure/Configurations/OfferClaimConfiguration.cs`, `web/src/pages/student/LastMinuteOffers.tsx`, `web/src/api/client.ts`
+- **Total Issues Found:** 3 (1 High, 0 Medium, 2 Low)
+- **Status:** **All 3 Issues Resolved** (Verified with `dotnet build`, `dotnet test`, `npm run build`)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix | Status |
+|---|---|---|---|---|---|---|
+| [Issue 1](#issue-1-offer-price-rounding-drift) | `Features/Offers/ClaimOffer/ClaimOfferHandler.cs:147` | High | Validation & Invariants | Per-unit rounding drifts charged total from advertised OfferPrice | Use exact (unrounded) unit price; round only the final total | Resolved |
+| [Issue 2](#issue-2-rounding-case-untested) | `dotnet-campus-canteen.UnitTests/Features/Offers/OfferHandlersTests.cs` | Low | Validation & Invariants | Multi-portion non-even offer total untested | Add quantity>1 test asserting charged total == OfferPrice | Resolved |
+| [Issue 3](#issue-3-rollback-untested-in-unit-scope) | `dotnet-campus-canteen.UnitTests/Features/Offers/OfferHandlersTests.cs` | Low | Data & Persistence | Claim+order rollback only covered by integration concurrency test | Add handler test failing a later step, asserting no orphan claim | Resolved |
+
+### Detailed Findings
+
+#### Issue 1: Offer Price Rounding Drift
+<a id="issue-1-offer-price-rounding-drift"></a>
+- **File:Line:** `Features/Offers/ClaimOffer/ClaimOfferHandler.cs:147`
+- **Severity:** High
+- **Category:** Validation & Invariants
+- **Short Problem:** Per-unit rounding drifts the charged total from the advertised OfferPrice.
+- **Short Fix:** Keep the per-unit price at full decimal precision; let the final total round once.
+- **Context & Impact:** `offer.OfferPrice` is a line total. The first implementation rounded the per-unit price to 2 dp (`OfferPrice / Quantity`) and `Order.Total` then recomputed `unit × Quantity`, so for quantities > 1 with a non-even total the charged amount drifted from the price shown on the offer card by up to ±0.05 (verified across ~1.2M realistic price/quantity/discount combinations). The student would be charged a different amount than advertised.
+- **Current Code (before):**
+  ```csharp
+  var unitOfferPrice = new Price(
+    decimal.Round(offer.OfferPrice.Value / offer.Quantity, 2, MidpointRounding.AwayFromZero),
+    offer.OfferPrice.Currency);
+  ```
+- **Proposed Fix (applied):**
+  ```csharp
+  // Full decimal precision, NOT pre-rounded: Order.Total = unit × Quantity rounds back to
+  // exactly the advertised OfferPrice; MoneyMinorUnits rounds the final charge.
+  var unitOfferPrice = new Price(offer.OfferPrice.Value / offer.Quantity, offer.OfferPrice.Currency);
+  ```
+
+#### Issue 2: Rounding Case Untested
+<a id="issue-2-rounding-case-untested"></a>
+- **File:Line:** `dotnet-campus-canteen.UnitTests/Features/Offers/OfferHandlersTests.cs`
+- **Severity:** Low
+- **Category:** Validation & Invariants
+- **Short Problem:** Every existing test used quantity 1 or an evenly-divisible total, hiding the drift.
+- **Short Fix:** Add a quantity-3, 3.33-each case asserting the charged total rounds to the advertised 5.00.
+- **Context & Impact:** Without a non-even multi-portion case the drift regression would pass unnoticed. Added `Given_MultiPortionOfferWithUnevenTotal_When_Claim_Then_ChargedExactlyTheAdvertisedOfferPrice`.
+
+#### Issue 3: Rollback Untested in Unit Scope
+<a id="issue-3-rollback-untested-in-unit-scope"></a>
+- **File:Line:** `dotnet-campus-canteen.UnitTests/Features/Offers/OfferHandlersTests.cs`
+- **Severity:** Low
+- **Category:** Data & Persistence
+- **Short Problem:** Claim-then-order rollback was only exercised by the integration concurrency test.
+- **Short Fix:** Add a handler test that fails the payment insert and asserts no claim row survives.
+- **Context & Impact:** The claim row is written first inside the unit of work; a later failure must roll it back or it would orphan-block the offer line. Added `Given_OrderPersistenceFails_When_Claim_Then_NoClaimRowSurvives` with a rollback-emulating unit-of-work double.
+
+---
+
+## Code Review: 2026-12-16 22:20:00 - web/ Payment confirmation fix
+
+- **Scope:** `web/src/pages/student/PaymentPage.tsx`, `web/src/pages/student/useAwaitOrderPlaced.ts` (changed files for the payment-confirmation bug)
+- **Total Issues Found:** 2 (0 High, 1 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-unguarded-success-timeout-navigate) | `web/src/pages/student/PaymentPage.tsx:179` | Medium | Error Handling & Results | Success `setTimeout` navigate not cleared on unmount | Store timer id in ref, clear on unmount |
+| [Issue 2](#issue-2-poll-fallback-continues-after-live-settle) | `web/src/pages/student/useAwaitOrderPlaced.ts:80` | Low | Performance & Async | Poll loop keeps one in-flight GET after live settles | Loop guard checks `settledRef` each iteration |
+
+### Detailed Findings
+
+#### Issue 1: Unguarded success timeout navigate
+<a id="issue-1-unguarded-success-timeout-navigate"></a>
+- **File:Line:** `web/src/pages/student/PaymentPage.tsx:179`
+- **Severity:** Medium
+- **Category:** Error Handling & Results
+- **Short Problem:** 900ms success `setTimeout` could fire after the component unmounts.
+- **Short Fix:** Keep the timer id in a ref and clear it in an unmount effect.
+- **Context & Impact:** Both StripeCardForm and SimulatePayment show a success Notice for 900ms before navigating. Without a cleanup, an unmount in that window leaves a dangling timer that calls `navigate` on a torn-down component. Router navigate is mostly harmless, but the dangling timer is a leak and a double-navigation vector.
+- **Proposed Fix:**
+  ```tsx
+  const successTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(successTimer.current), []);
+  // ...
+  successTimer.current = window.setTimeout(() => navigate(/* ... */), 900);
+  ```
+- **Resolution:** Applied to both forms.
+
+#### Issue 2: Poll fallback continues after live settle
+<a id="issue-2-poll-fallback-continues-after-live-settle"></a>
+- **File:Line:** `web/src/pages/student/useAwaitOrderPlaced.ts:80`
+- **Severity:** Low
+- **Category:** Performance & Async
+- **Short Problem:** When the live event wins, the poll's current in-flight GET still completes.
+- **Short Fix:** The poll loop condition checks `settledRef`/`mounted` before each iteration, so at most one extra request runs and its result is a no-op in `settle`.
+- **Context & Impact:** Primul semnal câștigă prin `settledRef` în `settle`; o navigare dublă e imposibilă. Costul rezidual este cel mult o cerere GET deja pornită — acceptabil.
+- **Resolution:** Accepted as-is; `settle` is idempotent (first signal wins) and the loop exits at the next check.

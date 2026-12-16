@@ -168,6 +168,223 @@
     "simulateHint": "The payment provider is in demo mode, without Stripe. Press to simulate the payment.",
     "simulate": "Simulate payment (demo)",
     "simulating": "Simulating payment…",
-    "loadingOrder": "Loading the order…"
+    "loadingOrder": "Loading the order…",
+    "blockerHint": "An ad blocker or tracking protection can block Stripe requests. If the screen stalls, disable the blocker for this page (localhost) and try again.",
+    "returnedProcessing": "Your payment is processing. The order status will update in a few moments.",
+    "paymentConfirmed": "Payment confirmed! Your order is with the kitchen.",
+    "couldNotConfirm": "We couldn't confirm your payment just now. Check \"My Orders\" or try again."
+  },
+  "status": {
+    "placed": {
+      "label": "Placed",
+      "hint": "Waiting for the kitchen to confirm"
+    },
+    "cooking": {
+      "label": "Cooking",
+      "hint": "The kitchen is preparing it"
+    },
+    "almostReady": {
+      "label": "Almost ready",
+      "hint": "A few minutes left"
+    },
+    "ready": {
+      "label": "Ready for pickup",
+      "hint": "Waiting for you at the counter"
+    },
+    "pickedUp": {
+      "label": "Picked up",
+      "hint": "The order has been picked up. Enjoy!"
+    },
+    "noShow": {
+      "label": "Not picked up",
+      "hint": "It wasn't picked up in time"
+    },
+    "cancelled": {
+      "label": "Cancelled",
+      "hint": "The order was cancelled"
+    },
+    "awaitingPayment": {
+      "label": "Awaiting payment",
+      "hint": "Complete the card payment so we can send the order to the kitchen"
+    }
+  },
+  "track": {
+    "progressLabel": "Order progress",
+    "done": " (done)",
+    "current": " (now)",
+    "todo": " (upcoming)"
+  },
+  "allergen": {
+    "Gluten": "Gluten",
+    "Dairy": "Dairy",
+    "Eggs": "Eggs",
+    "Peanuts": "Peanuts",
+    "TreeNuts": "Tree nuts",
+    "Soy": "Soy",
+    "Fish": "Fish",
+    "Crustaceans": "Crustaceans",
+    "Molluscs": "Molluscs",
+    "Celery": "Celery",
+    "Mustard": "Mustard",
+    "Sesame": "Sesame",
+    "Sulphites": "Sulphites",
+    "Lupin": "Lupin"
+  },
+  "ingredient": {
+    "Potato": "Potato",
+    "Bread": "Bread",
+    "Ketchup": "Ketchup",
+    "Mayo": "Mayo",
+    "Chicken": "Chicken",
+    "Cheese": "Cheese",
+    "Lettuce": "Lettuce",
+    "Tomato": "Tomato",
+    "Bun": "Bun",
+    "BeefPatty": "Beef patty",
+    "Egg": "Egg",
+    "Rice": "Rice"
+  },
+  "role": {
+    "student": "Student",
+    "kitchen": "Cook",
+    "admin": "Administrator"
+  },
+  "states": {
+    "retry": "Try again",
+    "close": "Close"
+  },
+  "guards": {
+    "checkingSession": "Checking your session…",
+    "noAccessTitle": "You don't have access here",
+    "noAccessLead": "This page is for another role.",
+    "noAccessRole": "Your account is a <0>{{role}}</0> account.",
+    "goToYourArea": "Go to your area",
+    "authUnavailableTitle": "We can't verify your sign-in",
+    "authUnavailableLead": "The authentication server (Keycloak) isn't responding. Check that it's running and try again."
+  },
+  "welcome": {
+    "heading": "Order in the morning, pick up at your time.",
+    "lead": "Students order from the daily menu, the kitchen prepares the orders, and administration tracks stock and demand.",
+    "sessionExpired": "Your session expired. Sign in again; you'll return to the page you were on.",
+    "login": "Sign in",
+    "noAccountQuestion": "Are you a student without an account?",
+    "createStudentAccount": "Create a student account",
+    "accountsHint": "Cook and administrator accounts are created by the administrator. Sign-in and registration happen on the canteen's authentication server (Keycloak).",
+    "testAccountsTitle": "Test accounts (development only)",
+    "tableRole": "Role",
+    "tableUser": "Username",
+    "tablePassword": "Password",
+    "noRoleTitle": "Your account doesn't have a role yet",
+    "noRoleLead": "Ask the administrator to assign you a student or cook role.",
+    "logout": "Sign out"
+  },
+  "penalty": {
+    "restricted": "Account restricted",
+    "nearLimit": "Near the limit",
+    "noRestrictions": "No restrictions",
+    "counter": "No-show incidents (30 days): ",
+    "warningNextNoShow": "Warning: one more order not picked up and the account will be restricted for 7 days.",
+    "restrictedTitle": "Account temporarily restricted:",
+    "restrictedBody": " you have {{count}} orders not picked up in the last 30 days.",
+    "restrictedUntil": " You can't place orders until {{date}}.",
+    "restrictedNoDate": " You can't place orders for now."
+  },
+  "profile": {
+    "loadingProfile": "Loading your profile…",
+    "title": "My profile",
+    "lead": "{{name}} · Update your contact details and allergies.",
+    "updated": "Your profile and allergies have been updated.",
+    "phoneLabel": "Phone",
+    "phoneRequired": "Enter your phone number.",
+    "phoneInvalid": "Use only digits, spaces, dots or dashes (e.g. 0722 123 456).",
+    "phoneHint": "The canteen uses it only if there's a problem with your order.",
+    "allergiesLegend": "Standard allergies (optional)",
+    "allergiesHint": "We warn you before you order a dish that contains one of them.",
+    "saving": "Saving…",
+    "save": "Save changes"
+  },
+  "offers": {
+    "title": "Last-minute offers",
+    "hint": "Cooked portions left unclaimed. Grab them today at a reduced price instead of letting them go to waste.",
+    "loading": "Loading the offers…",
+    "emptyTitle": "No offers right now.",
+    "emptyBody": "They show up here when someone doesn't pick up their order.",
+    "takenNotice": "{{name}}: someone else already reserved it.",
+    "expiredNotice": "{{name}}: the offer expired.",
+    "allergenConfirm": "{{message}} If you know what you're reserving, tap again to confirm.",
+    "originalPriceAria": "Original price {{price}}",
+    "contains": "Contains: ",
+    "yourAllergen": "{{allergen}} (your allergy)",
+    "takenBadge": "× Already taken",
+    "expiredBadge": "× Expired",
+    "minutesLeft": "◷ {{count}} min left",
+    "claimAria": "Order {{name}} for {{price}}",
+    "claiming": "Ordering…",
+    "confirmClaim": "Confirm and order",
+    "claim": "Order",
+    "showLess": "Show fewer",
+    "showAll": "Show all offers ({{count}})"
+  },
+  "stockBanner": {
+    "oneShort": "1 ingredient is short",
+    "manyShort": "{{count}} ingredients are short",
+    "oneLow": "1 ingredient is low",
+    "manyLow": "{{count}} ingredients are low",
+    "summary": "Stock for tomorrow (estimate): {{parts}}.",
+    "viewStock": "View stock",
+    "dismiss": "Dismiss alert",
+    "announceResolved": "{{name}} stock is sufficient for tomorrow again.",
+    "announceCritical": "Warning: {{name}} is short for tomorrow, about {{missing}} units missing.",
+    "announceWarning": "{{name}} is low for tomorrow."
+  },
+  "kitchenBoard": {
+    "colPlaced": "Placed",
+    "colCooking": "Cooking",
+    "colAlmostReady": "Almost ready",
+    "colReady": "Ready for pickup",
+    "actionConfirm": "Confirm",
+    "actionConfirmDone": "The order has started cooking.",
+    "actionReady": "Ready",
+    "actionReadyDone": "The order is ready for pickup.",
+    "actionPickedUp": "Picked up",
+    "actionPickedUpDone": "The order has been picked up.",
+    "title": "Orders for {{day}}",
+    "refreshNote": "The list refreshes automatically every 10 seconds.",
+    "pickupDay": "Pickup day",
+    "loading": "Loading the orders…",
+    "ordersCountAria": "{{count}} orders",
+    "columnEmpty": "No orders here.",
+    "unknownDish": "Unknown dish",
+    "noShowConfirmLabel": "Confirm: the order was not picked up",
+    "noShowQuestion": "Didn't show up?",
+    "noShowYes": "Yes, not picked up",
+    "noShowDone": "marked as not picked up.",
+    "no": "No",
+    "noShow": "Not picked up",
+    "expiredNone": "There are no expired orders to mark.",
+    "expiredMarkedOne": "{{count}} order was marked as not picked up.",
+    "expiredMarkedMany": "{{count}} orders were marked as not picked up.",
+    "expiredConfirmLabel": "Confirm marking expired orders",
+    "expiredConfirmQuestion": "All orders with a past window become “Not picked up”. Continue?",
+    "expiredConfirmYes": "Yes, mark them",
+    "expiredTrigger": "Mark orders with an expired window as not picked up"
+  },
+  "profileSetup": {
+    "eyebrow": "Just one step",
+    "welcome": "Welcome",
+    "welcomeName": "Welcome, {{name}}",
+    "lead": "Before your first order, add your phone number and, if any, your allergies.",
+    "allergiesLegend": "Allergies (optional)",
+    "save": "Save and view the menu"
+  },
+  "customAllergens": {
+    "label": "Other allergens (optional)",
+    "hint": "Add specific allergens that aren't in the list above ({{min}}–{{max}} characters).",
+    "placeholder": "Other allergen...",
+    "add": "+ Add",
+    "lengthError": "The allergen must be between {{min}} and {{max}} characters.",
+    "duplicate": "This allergen is already added.",
+    "addedLabel": "Custom allergens added",
+    "removeAria": "Remove allergen {{tag}}"
   }
 }

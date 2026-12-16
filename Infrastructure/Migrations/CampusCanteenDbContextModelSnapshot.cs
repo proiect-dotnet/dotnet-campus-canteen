@@ -15,7 +15,7 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216165955_AddAppSettings";
+    public override string LastMigrationId => "20261216195646_AddOfferClaimOrderId";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -132,6 +132,9 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.Property<decimal>("OfferPrice")
                     .HasColumnType("TEXT");
 
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("TEXT");
+
                 b.Property<decimal>("OriginalPrice")
                     .HasColumnType("TEXT");
 
@@ -158,6 +161,8 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("ClaimedByStudentId");
+
+                b.HasIndex("OrderId");
 
                 b.HasIndex("SourceLineId")
                     .IsUnique();

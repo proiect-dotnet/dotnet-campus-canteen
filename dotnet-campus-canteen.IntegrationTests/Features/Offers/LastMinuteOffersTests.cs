@@ -2,11 +2,15 @@ using System.Net;
 using System.Net.Http.Json;
 using dotnet_campus_canteen.Domain.Offers;
 using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Domain.Payments;
 using dotnet_campus_canteen.Features.Offers;
 using dotnet_campus_canteen.Features.Offers.GetMyOffers;
+using dotnet_campus_canteen.Features.Orders.CreateOrder;
+using dotnet_campus_canteen.Features.Orders.GetOrders;
 using dotnet_campus_canteen.Features.Orders.ProcessExpiredOrders;
 using dotnet_campus_canteen.Infrastructure.Authentication;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 
 namespace dotnet_campus_canteen.Tests.Features.Offers;
 
@@ -75,7 +79,7 @@ public class LastMinuteOffersTests : OfferTestBase
     }
 
     [Fact]
-    public async Task Given_OpenOffer_When_Claim_Then_Returns201AndPersistsClaimWithoutTouchingStockOrSourceOrder()
+    public async Task Given_OpenOffer_When_ClaimWithCash_Then_Returns201WithPlacedOrderPricedAtOfferPriceVisibleInMyOrdersWithCashDuePayment()
     {
         // Arrange
         var (menuItemId, _, claimerId) = await ArrangeStudentsAndMenuAsync();
@@ -83,46 +87,100 @@ public class LastMinuteOffersTests : OfferTestBase
         var offerId = (await OrderInDatabaseAsync(order.Id)).Lines[0].Id;
         var bunsBefore = await StockAsync(Ingredient.Bun);
 
-        // Act
-        var response = await StudentClientFor(ClaimerUser).PostAsync($"/api/v2/me/offers/{offerId}/claim", null);
+        // Act: claim with cash (default).
+        var response = await StudentClientFor(ClaimerUser).PostAsJsonAsync($"/api/v2/me/offers/{offerId}/claim", new { PaymentMethod = PaymentMethod.Cash });
 
-        // Assert
+        // Assert: a real Placed order, charged the discounted OfferPrice.
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        var claim = await response.Content.ReadFromJsonAsync<OfferClaimResponse>();
-        claim!.OfferId.Should().Be(offerId);
-        claim.OfferPrice.Should().Be(6.00m);
-        claim.Status.Should().Be(OfferClaimStatus.Reserved);
+        var created = (await response.Content.ReadFromJsonAsync<CreateOrderResponse>())!;
+        created.Status.Should().Be(OrderStatus.Placed);
+        created.PaymentMethod.Should().Be(PaymentMethod.Cash);
+        created.Total.Value.Should().Be(6.00m);
+        created.Lines.Should().ContainSingle().Which.UnitPrice.Should().Be(6.00m);
 
-        var stored = (await ClaimsInDatabaseAsync()).Should().ContainSingle().Subject;
-        stored.Id.Should().Be(claim.ClaimId);
-        stored.SourceOrderId.Should().Be(order.Id);
-        stored.ClaimedByStudentId.Should().Be(claimerId);
+        var createdOrder = await OrderInDatabaseAsync(created.Id);
+        createdOrder.StudentId.Should().Be(claimerId);
+        createdOrder.Status.Should().Be(OrderStatus.Placed);
+        createdOrder.Total.Value.Should().Be(6.00m);
+
+        // A CashDue payment accompanies the order (money collected at pickup).
+        var payment = await PaymentForOrderAsync(created.Id);
+        payment.Should().NotBeNull();
+        payment!.Status.Should().Be(PaymentStatus.CashDue);
+
+        // Stock is NOT re-deducted (the portion was already cooked for the no-show order) and the
+        // source order keeps its NoShow status.
         (await StockAsync(Ingredient.Bun)).Should().Be(bunsBefore);
         (await OrderInDatabaseAsync(order.Id)).Status.Should().Be(OrderStatus.NoShow);
 
-        var offersAfter = await StudentClientFor(ClaimerUser).GetFromJsonAsync<List<GetMyOffersResponse>>("/api/v2/me/offers");
-        offersAfter.Should().BeEmpty();
-        var myClaims = await StudentClientFor(ClaimerUser).GetFromJsonAsync<List<OfferClaimResponse>>("/api/v2/me/offer-claims");
-        myClaims.Should().ContainSingle().Which.ClaimId.Should().Be(claim.ClaimId);
+        // The claim row survives as the dedup record, linked to the created order.
+        var storedClaim = (await ClaimsInDatabaseAsync()).Should().ContainSingle().Subject;
+        storedClaim.OrderId.Should().Be(created.Id);
+        storedClaim.ClaimedByStudentId.Should().Be(claimerId);
+
+        // The offer is now a real order: it shows up in "My Orders" and is gone from the offers list.
+        var myOrders = await StudentClientFor(ClaimerUser).GetFromJsonAsync<List<GetOrdersResponse>>("/api/v2/me/orders");
+        myOrders.Should().Contain(o => o.Id == created.Id);
+        (await StudentClientFor(ClaimerUser).GetFromJsonAsync<List<GetMyOffersResponse>>("/api/v2/me/offers")).Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Given_ClaimedOffer_When_SecondStudentClaims_Then_Returns409AlreadyTakenAndKeepsOneClaim()
+    public async Task Given_OpenOffer_When_ClaimWithCard_Then_AwaitingPaymentOrderHiddenFromKitchenUntilPaymentConfirmed()
+    {
+        // Arrange
+        var (menuItemId, _, _) = await ArrangeStudentsAndMenuAsync();
+        var order = await CreateNoShowOrderAsync(menuItemId);
+        var offerId = (await OrderInDatabaseAsync(order.Id)).Lines[0].Id;
+
+        // Act: claim with card.
+        var response = await StudentClientFor(ClaimerUser).PostAsJsonAsync($"/api/v2/me/offers/{offerId}/claim", new { PaymentMethod = PaymentMethod.Card });
+
+        // Assert: AwaitingPayment, with a provider reference the payment screen needs.
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = (await response.Content.ReadFromJsonAsync<CreateOrderResponse>())!;
+        created.Status.Should().Be(OrderStatus.AwaitingPayment);
+        created.PaymentMethod.Should().Be(PaymentMethod.Card);
+        created.PaymentReference.Should().NotBeNullOrEmpty();
+
+        var payment = await PaymentForOrderAsync(created.Id);
+        payment!.Method.Should().Be(PaymentMethod.Card);
+        payment.Status.Should().Be(PaymentStatus.Pending);
+
+        // The unpaid card order is hidden from the kitchen board until payment is confirmed.
+        var kitchenBefore = await KitchenClient.GetFromJsonAsync<List<GetOrdersResponse>>("/api/v2/kitchen/orders");
+        kitchenBefore.Should().NotContain(o => o.Id == created.Id);
+
+        // Confirm payment (Fake provider demo path) → order becomes Placed and the kitchen sees it.
+        var confirm = await StudentClientFor(ClaimerUser).PostAsync($"/api/v1/payments/orders/{created.Id}/confirm", null);
+        confirm.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await OrderInDatabaseAsync(created.Id)).Status.Should().Be(OrderStatus.Placed);
+
+        var kitchenAfter = await KitchenClient.GetFromJsonAsync<List<GetOrdersResponse>>("/api/v2/kitchen/orders");
+        kitchenAfter.Should().Contain(o => o.Id == created.Id);
+    }
+
+    [Fact]
+    public async Task Given_ClaimedOffer_When_SecondStudentClaims_Then_Returns409AndOnlyOneOrderExists()
     {
         // Arrange
         var (menuItemId, _, claimerId) = await ArrangeStudentsAndMenuAsync();
         await CreateProfileAsync(StudentClientFor(SecondClaimerUser), "0744200003");
         var order = await CreateNoShowOrderAsync(menuItemId);
         var offerId = (await OrderInDatabaseAsync(order.Id)).Lines[0].Id;
-        (await StudentClientFor(ClaimerUser).PostAsync($"/api/v2/me/offers/{offerId}/claim", null)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var firstResponse = await StudentClientFor(ClaimerUser).PostAsJsonAsync($"/api/v2/me/offers/{offerId}/claim", new { PaymentMethod = PaymentMethod.Cash });
+        firstResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        var firstOrderId = (await firstResponse.Content.ReadFromJsonAsync<CreateOrderResponse>())!.Id;
 
         // Act
-        var response = await StudentClientFor(SecondClaimerUser).PostAsync($"/api/v2/me/offers/{offerId}/claim", null);
+        var response = await StudentClientFor(SecondClaimerUser).PostAsJsonAsync($"/api/v2/me/offers/{offerId}/claim", new { PaymentMethod = PaymentMethod.Cash });
 
-        // Assert
+        // Assert: the second claim is rejected and no second order was created for this offer line.
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await response.Content.ReadAsStringAsync()).Should().Contain("already been claimed");
         (await ClaimsInDatabaseAsync()).Should().ContainSingle().Which.ClaimedByStudentId.Should().Be(claimerId);
+        var secondStudentOrders = await StudentClientFor(SecondClaimerUser).GetFromJsonAsync<List<GetOrdersResponse>>("/api/v2/me/orders");
+        secondStudentOrders.Should().BeEmpty();
+        (await ClaimsInDatabaseAsync()).Should().ContainSingle().Which.OrderId.Should().Be(firstOrderId);
     }
 
     [Fact]

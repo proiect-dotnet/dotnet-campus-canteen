@@ -25,6 +25,13 @@ export const ROLE_LABEL: Record<Role, string> = {
   [ROLE.admin]: "Administrator",
 };
 
+/** Cheia i18n pentru eticheta fiecărui rol (role.student / role.kitchen / role.admin). */
+export const ROLE_LABEL_KEY: Record<Role, string> = {
+  [ROLE.student]: "role.student",
+  [ROLE.kitchen]: "role.kitchen",
+  [ROLE.admin]: "role.admin",
+};
+
 /** Unde ajunge fiecare rol după login. */
 export const ROLE_HOME: Record<Role, string> = {
   [ROLE.student]: "/student",

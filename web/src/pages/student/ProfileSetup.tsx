@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { allergenLabel } from "../../api/labels";
@@ -10,6 +11,7 @@ const PHONE = /^\+?[0-9][0-9 .-]{5,19}$/;
 
 /** Prima intrare a unui student: legăm contul de un profil (telefon + alergii). Numele vine din cont. */
 export function ProfileSetup({ me, onDone }: { me: Me; onDone: () => void }) {
+  const { t } = useTranslation();
   const [phone, setPhone] = useState("");
   const [touched, setTouched] = useState(false);
   const [allergies, setAllergies] = useState<Allergen[]>([]);
@@ -18,9 +20,9 @@ export function ProfileSetup({ me, onDone }: { me: Me; onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
 
   const phoneError = !phone.trim()
-    ? "Scrie numărul de telefon."
+    ? t("profile.phoneRequired")
     : !PHONE.test(phone.trim())
-      ? "Folosește doar cifre, spații, puncte sau cratime (ex.: 0722 123 456)."
+      ? t("profile.phoneInvalid")
       : null;
 
   async function submit(e: FormEvent) {
@@ -42,13 +44,13 @@ export function ProfileSetup({ me, onDone }: { me: Me; onDone: () => void }) {
 
   return (
     <section className="narrow">
-      <p className="eyebrow">Un singur pas</p>
-      <h1 className="h1">Bun venit{name ? `, ${me.firstName}` : ""}</h1>
-      <p className="lead">Înainte de prima comandă, completează telefonul și, dacă ai, alergiile.</p>
+      <p className="eyebrow">{t("profileSetup.eyebrow")}</p>
+      <h1 className="h1">{name ? t("profileSetup.welcomeName", { name: me.firstName }) : t("profileSetup.welcome")}</h1>
+      <p className="lead">{t("profileSetup.lead")}</p>
 
       <form className="form" onSubmit={submit} noValidate>
         <div className="field">
-          <label htmlFor="phone">Telefon</label>
+          <label htmlFor="phone">{t("profile.phoneLabel")}</label>
           <input
             id="phone"
             type="tel"
@@ -61,12 +63,12 @@ export function ProfileSetup({ me, onDone }: { me: Me; onDone: () => void }) {
             aria-describedby="phone-msg"
           />
           <p id="phone-msg" className={touched && phoneError ? "field__error" : "hint"}>
-            {touched && phoneError ? phoneError : "Îl folosește cantina doar dacă e o problemă cu comanda ta."}
+            {touched && phoneError ? phoneError : t("profile.phoneHint")}
           </p>
         </div>
 
         <fieldset className="chips" aria-describedby="allergies-hint">
-          <legend>Alergii (opțional)</legend>
+          <legend>{t("profileSetup.allergiesLegend")}</legend>
           {ALLERGEN_NAMES.map((_, value) => (
             <label key={value} className="chip">
               <input
@@ -74,19 +76,19 @@ export function ProfileSetup({ me, onDone }: { me: Me; onDone: () => void }) {
                 checked={allergies.includes(value)}
                 onChange={(e) => setAllergies((prev) => (e.target.checked ? [...prev, value] : prev.filter((a) => a !== value)))}
               />
-              {allergenLabel(value)}
+              {allergenLabel(value, t)}
             </label>
           ))}
         </fieldset>
         <p id="allergies-hint" className="hint">
-          Te avertizăm înainte să comanzi un fel care conține unul dintre ei.
+          {t("profile.allergiesHint")}
         </p>
 
         <CustomAllergensInput id="setup-custom-allergens" value={customAllergies} onChange={setCustomAllergies} />
 
         {error && <Notice tone="error">{error}</Notice>}
         <button className="btn btn--primary btn--block" disabled={busy}>
-          {busy ? "Se salvează…" : "Salvează și vezi meniul"}
+          {busy ? t("profile.saving") : t("profileSetup.save")}
         </button>
       </form>
     </section>

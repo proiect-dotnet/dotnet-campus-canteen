@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import type { Me, PenaltyStatus } from "../../api/types";
 import { ErrorState, Loading } from "../../components/States";
@@ -71,9 +72,10 @@ function StudentShell({
  * (telefon, alergii) legat de cont. La prima intrare, profilul se completează aici.
  */
 export function StudentArea({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   const me = useAsync(() => api.me(), []);
 
-  if (me.state.kind === "loading") return <Loading label="Se încarcă profilul…" />;
+  if (me.state.kind === "loading") return <Loading label={t("profile.loadingProfile")} />;
   if (me.state.kind === "error") return <ErrorState error={me.state.error} onRetry={me.reload} />;
   if (!me.state.data.student) return <ProfileSetup me={me.state.data} onDone={me.reload} />;
   return (

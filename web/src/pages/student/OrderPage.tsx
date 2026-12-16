@@ -1,10 +1,10 @@
 import { ArrowLeft } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { errorMessage } from "../../api/errors";
-import { STATUS } from "../../api/labels";
+import { statusHint } from "../../api/labels";
 import { OrderStatus, PaymentMethod, type ReadyTime } from "../../api/types";
 import { useMoney } from "../../i18n/DisplaySettings";
 import { ReadyTimeline } from "../../components/charts/ReadyTimeline";
@@ -36,6 +36,11 @@ export function OrderPage() {
   const money = useMoney();
   const { id = "" } = useParams();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+  // Revenire dintr-un redirect Stripe (ex. 3DS): Stripe adaugă redirect_status la return_url.
+  // „succeeded"/"processing" → tratăm ca plată inițiată; webhook-ul mută comanda în Placed,
+  // iar polling-ul/live-ul de mai jos reflectă statusul final. „failed" → mesaj de reîncercare.
+  const redirectStatus = searchParams.get("redirect_status");
   const justPlaced = (location.state as { justPlaced?: boolean } | null)?.justPlaced ?? false;
   const navState = location.state as
     | { justPlaced?: boolean; paidCash?: boolean; justPaid?: boolean; justAbandoned?: boolean }
@@ -52,9 +57,15 @@ export function OrderPage() {
         ? { tone: "error", text: t("checkout.canceled") }
         : navState?.paidCash
           ? { tone: "success", text: t("checkout.cashPlacedNotice") }
-          : justPlaced
-            ? { tone: "success", text: t("order.placedNotice") }
-            : null,
+          : redirectStatus === "succeeded"
+            ? { tone: "success", text: t("checkout.paidNotice") }
+            : redirectStatus === "processing"
+              ? { tone: "success", text: t("checkout.returnedProcessing") }
+              : redirectStatus === "failed"
+                ? { tone: "error", text: t("checkout.failed") }
+                : justPlaced
+                  ? { tone: "success", text: t("order.placedNotice") }
+                  : null,
   );
 
   // Se reîmprospătează la 10 secunde: „Aproape gata" e setat automat de server.
@@ -123,7 +134,6 @@ export function OrderPage() {
 
   const { order, ready, names } = data.state.data;
   const status = order.status;
-  const info = STATUS[status];
   const day = friendlyDay(localDateOf(order.pickupWindow.start));
   const window = `${formatTime(order.pickupWindow.start)}–${formatTime(order.pickupWindow.end)}`;
   const inTrack = status !== OrderStatus.Cancelled && status !== OrderStatus.NoShow && status !== OrderStatus.AwaitingPayment;
@@ -151,7 +161,7 @@ export function OrderPage() {
       <div className="panel order-status" aria-live="polite">
         {inTrack && <StatusTrack status={status} />}
         <p className="order-status__now">
-          <StatusBadge status={status} /> <span className="muted">{info.hint}</span>
+          <StatusBadge status={status} /> <span className="muted">{statusHint(t, status)}</span>
         </p>
         <Estimate status={status} ready={ready} />
       </div>

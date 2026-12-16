@@ -2506,3 +2506,95 @@ Implementare Wave 3 Task 3.2 „Admin settings page (frontend)" în `web/` (Reac
 | `REVIEW.md` | Modified | Appended code-review session for the new end-to-end test (2 Low, 0 High/Medium) |
 
 - **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Full suite with ML.NET filter (`FullyQualifiedName!~Forecasting&FullyQualifiedName!~MenuSuggestions`): Tests 4 passed, UnitTests 577 passed, IntegrationTests 353 passed; 0 failed, 0 skipped. `npm run build` (web) succeeded. `dotnet ef migrations has-pending-model-changes`: "No changes have been made to the model since the last migration." Both Postman collections validated as JSON; `node --check scripts/e2e.mjs` passed.
+
+### Prompt Log: 2026-12-16 21:42:00 - Frontend i18n, EUR switching, and Stripe payment fixes
+
+- **User Prompt:**
+  > You are fixing three frontend issues in the React + Vite + TypeScript app at web. ISSUE 1: frontend not fully translated (label maps + several pages stay Romanian in EN mode). ISSUE 2: switching to EUR does not update not-yet-picked-up orders. ISSUE 3: card payment "stops loading" after clicking Pay (Stripe). Convert strings to t() keeping ro/en parity, make the STATUS/allergen/ingredient maps language-aware, fix the money bypass, and make confirmPayment robust (return_url, actionable timeout, blocker hint, redirect-return handling). Build must stay green and keep ro/en parity. Run the code-review skill scoped to changed files and log to PROMPTS.md.
+
+- **Summary:** Made the shared STATUS/allergen/ingredient label maps language-aware via i18n keys and converted the student demo flow, shared chrome, and the kitchen board to `t()`, keeping ro/en parity (149 -> 322 keys each). Fixed EUR non-conversion by switching `LastMinuteOffers` from the raw `money()` to `useMoney()`. Hardened the Stripe flow with a `return_url`, a content-blocker hint, and order-page handling of the `redirect_status` return params, with a bounded, actionable timeout message.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `web/src/api/labels.ts` | Modified | STATUS now holds i18n keys; added statusLabel/statusHint and t-aware allergenLabel/ingredientLabel |
+| `web/src/auth/keycloak.ts` | Modified | Added ROLE_LABEL_KEY i18n-key map alongside the Romanian ROLE_LABEL |
+| `web/src/components/Status.tsx` | Modified | Badge/track use statusLabel/statusHint and translated track step states |
+| `web/src/components/States.tsx` | Modified | Loading/ErrorState/Notice/ListSkeleton use t() for defaults and buttons |
+| `web/src/components/Guards.tsx` | Modified | NoAccess/AuthUnavailable/RequireRole translated; role via ROLE_LABEL_KEY |
+| `web/src/components/Layout.tsx` | Modified | Account role label uses t(ROLE_LABEL_KEY) |
+| `web/src/components/StockAlertBanner.tsx` | Modified | Summary/announce/labels translated; ingredientLabel passed t |
+| `web/src/components/CustomAllergensInput.tsx` | Modified | All strings moved to customAllergens.* keys |
+| `web/src/pages/auth/Welcome.tsx` | Modified | Welcome and NoRole fully translated |
+| `web/src/pages/student/OrderPage.tsx` | Modified | statusHint via t; handles Stripe redirect_status return params |
+| `web/src/pages/student/MyOrders.tsx` | Modified | (already useMoney/t; StatusBadge now language-aware) |
+| `web/src/pages/student/StudentMenu.tsx` | Modified | Active-order status + allergen labels via t |
+| `web/src/pages/student/LastMinuteOffers.tsx` | Modified | useMoney() fixes EUR conversion; strings to offers.* keys |
+| `web/src/pages/student/PaymentPage.tsx` | Modified | confirmPayment return_url, blocker hint, kept webhook model |
+| `web/src/pages/student/PenaltyStatusBanner.tsx` | Modified | All penalty strings to penalty.* keys |
+| `web/src/pages/student/ProfileSetup.tsx` | Modified | First-run onboarding translated; allergenLabel passed t |
+| `web/src/pages/student/StudentProfile.tsx` | Modified | Profile edit page translated |
+| `web/src/pages/student/StudentArea.tsx` | Modified | Loading label via t |
+| `web/src/pages/kitchen/KitchenBoard.tsx` | Modified | Columns/actions/confirms and footer counts translated |
+| `web/src/i18n/ro.json` | Modified | Added status/track/allergen/ingredient/role/states/guards/welcome/penalty/profile/offers/stockBanner/kitchenBoard/profileSetup/customAllergens blocks |
+| `web/src/i18n/en.json` | Modified | Mirror English keys for the same blocks (parity preserved) |
+| `REVIEW.md` | Modified | Appended code-review session for the web changes (2 Medium, 2 Low; 0 High) |
+
+- **Verification:** `npm run build` (tsc -b + vite build) succeeded with no type errors. i18n key parity verified programmatically: ro = 322, en = 322, symmetric key sets (no only-ro / only-en keys). No package.json / dependency changes. Backend untouched. Stripe success path and redirect-return were verified by code inspection (real Stripe needs keys + the user must disable their content blocker for localhost, since r.stripe.com is blocked by their browser, not the code).
+
+### Prompt Log: 2026-12-16 22:25:00 - Claim Last-Minute Offer as a Real Order
+
+- **User Prompt:**
+  > Make claiming a Last-Minute Offer behave like placing a REAL ORDER that goes through the existing cash/card payment flow, instead of the current "reservation" (OfferClaim). The claimed offer should become an Order with its own order number, appear in "My Orders", and flow through the same payment gate (card → AwaitingPayment → Stripe payment screen → Placed; cash → Placed) as a normal order. Decide stock semantics; price the line at OfferPrice without breaking normal pricing; preserve the one-claim-per-offer dedup atomically; add a migration if needed; keep ro/en i18n parity; add tests; run the code-review skill and fix High/Medium.
+
+- **Summary:** Turned `ClaimOfferHandler` into an order-creating flow that reuses the normal order+payment machinery. Extracted the card/cash Payment+PaymentIntent block from `CreateOrderHandler` into a shared `OrderPaymentPersister`. A claim now builds a real `Order` (one line, priced at the discounted `OfferPrice`, no stock deduction — the portion was already cooked for the no-show), creates the matching `Payment`, and writes the `OfferClaim` dedup row (now linked to the created `OrderId`) all inside one `IUnitOfWork` transaction, so a concurrent double-claim is still rejected 409 by the unique index and the order never commits on its own. The endpoint keeps path `POST /api/v2/me/offers/{offerId}/claim` but now returns `CreateOrderResponse` and accepts a numeric `PaymentMethod`. Frontend: the offer card offers a Cash/Card choice and navigates like a normal order (card → `/student/plata/{id}` with the create result in router state; cash → `/student/comanda/{id}`); the redundant "reservations" list was removed since offers now appear in "My Orders". Added an EF migration for the new `OfferClaim.OrderId` column + index.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Orders/CreateOrder/OrderPaymentPersister.cs` | Added | Shared card/cash Payment + PaymentIntent creation, returning reference + client secret |
+| `Features/Orders/CreateOrder/CreateOrderHandler.cs` | Modified | Delegates payment creation to `OrderPaymentPersister` (behavior unchanged) |
+| `Features/Offers/ClaimOffer/ClaimOfferHandler.cs` | Modified | Creates a real offer-priced order (no stock deduction) + payment + linked claim atomically; returns `CreateOrderResponse` |
+| `Features/Offers/ClaimOffer/ClaimOfferCommand.cs` | Modified | Carries numeric `PaymentMethod` (Cash=0, Card=1, default Cash) |
+| `Features/Offers/ClaimOffer/ClaimOfferRequest.cs` | Modified | Optional `PaymentMethod` alongside `AcknowledgeAllergens` |
+| `Features/Offers/ClaimOffer/ClaimOfferEndpoint.cs` | Modified | Returns `Created<CreateOrderResponse>`; passes payment method through |
+| `Features/OfferFeatureExtensions.cs` | Modified | Registers `ClaimOfferHandler` as `ICommandHandler<ClaimOfferCommand, CreateOrderResponse>` |
+| `Domain/Offers/OfferClaim.cs` | Modified | Added `OrderId` link; `Create` now takes and validates `orderId` |
+| `Infrastructure/Configurations/OfferClaimConfiguration.cs` | Modified | Maps `OrderId` (required) + index |
+| `Infrastructure/Migrations/20261216195646_AddOfferClaimOrderId.*` | Added | Adds `OfferClaims.OrderId` column + `IX_OfferClaims_OrderId` |
+| `Infrastructure/Migrations/CampusCanteenDbContextModelSnapshot.cs` | Modified | Snapshot updated for the new column/index |
+| `web/src/pages/student/LastMinuteOffers.tsx` | Modified | Cash/Card choice per offer; claim → payment/order page like a normal order; removed reservations list |
+| `web/src/api/client.ts` | Modified | `claimOffer` posts `paymentMethod` and returns `CreateOrderResult`; value-import of `PaymentMethod` |
+| `web/src/styles.css` | Modified | Replaced unused `.offer-reserved` with `.offer-card__pay` / `.offer-pay` styles |
+| `web/src/i18n/ro.json`, `web/src/i18n/en.json` | Modified | Renamed offer reserve keys to claim keys; dropped 4 dead reservation keys (parity kept: 318 each) |
+| `dotnet-campus-canteen.UnitTests/Features/Offers/OfferHandlersTests.cs` | Modified | Rewrote ClaimOffer tests for cash/card order behavior; added drift + rollback tests |
+| `dotnet-campus-canteen.UnitTests/Domain/Offers/OfferClaimTests.cs` | Modified | Updated `Create` calls for `orderId`; added empty-orderId case |
+| `dotnet-campus-canteen.UnitTests/Domain/Offers/FoodRescueCalculatorTests.cs` | Modified | Updated `OfferClaim.Create` calls for `orderId` |
+| `dotnet-campus-canteen.IntegrationTests/Features/Offers/LastMinuteOffersTests.cs` | Modified | Cash/card claim-as-order tests, kitchen visibility, dedup-yields-one-order |
+| `dotnet-campus-canteen.IntegrationTests/Features/Offers/KitchenAndAdminOfferTests.cs` | Modified | Resolves claim id from DB (response is now an order) |
+| `dotnet-campus-canteen.IntegrationTests/Features/Offers/OfferTestBase.cs` | Modified | Added `PaymentForOrderAsync` helper |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/OfferClaimRepositoryTests.cs` | Modified | Updated `OfferClaim.Create` call for `orderId` |
+| `REVIEW.md` | Modified | Appended review session (1 High pricing drift + 2 Low test gaps, all resolved) |
+
+- **Stock decision:** Do NOT deduct stock for an offer claim. A last-minute offer is a portion already cooked for a no-show order, whose ingredient stock was deducted when that order was placed; deducting again would double-count. The source order keeps its NoShow status.
+- **Verification:** `dotnet build` clean (0 warnings, 0 errors). `dotnet test --filter "FullyQualifiedName!~Forecasting&FullyQualifiedName!~MenuSuggestions"`: UnitTests 581 passed, IntegrationTests 354 passed, Tests 4 passed; 0 failed, 0 skipped. `dotnet ef migrations has-pending-model-changes`: no pending changes; migration applies to a fresh DB (SchemaMigrationTests green). `npm run build` (web) clean. i18n parity verified: ro = en = 318 keys, identical key sets. `web/package.json` + lockfile unchanged.
+
+## [2026-12-16] — Fix: ecranul de plată rămânea blocat pe „processing" după confirmarea prin webhook (frontend)
+
+- **Asked:** În app-ul React/Vite/TS din `web/`, PaymentPage rămânea pe spinner după o plată reușită cu cardul (webhook-ul confirma comanda ca Placed, dar ecranul nu anunța niciodată succesul). Cerut: detecție fiabilă combinând polling-ul mărginit existent cu abonarea SignalR `OrderStatusChanged` (ORDERS_HUB), feedback explicit de succes ȘI de eșec (fără spinner infinit), fără navigare dublă, cu aceeași tratare pentru calea Stripe și calea Simulate (demo). i18n ro/en la paritate. Fără modificări backend, fără dependențe noi.
+- **Skill that ran:** `code-review` (aplicat în spirit pe TS/React: curse de navigare dublă, dezabonare lipsă, căi rămase pe spinner). A adăugat o sesiune în `REVIEW.md`.
+- **Payload SignalR folosit:** `OrderStatusChangedNotification` (din `Features/Orders/Notifications/OrderStatusChangedNotification.cs`), serializat camelCase → `{ orderId, studentId, status, estimatedReadyFrom, estimatedReadyTo, occurredAt }`. Handler-ul live filtrează pe `orderId` și reacționează la `status` Placed/Cancelled.
+- **Result:**
+
+| File | Status | Change |
+|---|---|---|
+| `web/src/pages/student/useAwaitOrderPlaced.ts` | Added | Hook partajat: combină evenimentul live `OrderStatusChanged` cu polling-ul de rezervă (1.5s, 30s). Primul semnal câștigă (`settledRef`), restul sunt no-op; întoarce `"placed" | "cancelled" | "timeout"`. |
+| `web/src/pages/student/PaymentPage.tsx` | Modified | StripeCardForm și SimulatePayment folosesc hook-ul; la Placed → Notice de succes „Plată confirmată" apoi navigare la comandă cu `{ justPaid: true }`; la Cancelled → `checkout.canceled`; la timeout → `checkout.couldNotConfirm`; eroare card → `result.error.message`. Fază nouă `success`; timer-ul de succes e curățat la demontare. Scos `pollUntilPlaced` local. |
+| `web/src/i18n/ro.json` | Modified | Adăugat `checkout.paymentConfirmed`, `checkout.couldNotConfirm`. |
+| `web/src/i18n/en.json` | Modified | Adăugat `checkout.paymentConfirmed`, `checkout.couldNotConfirm`. |
+| `REVIEW.md` | Modified | Sesiune nouă de review (0 High, 1 Medium rezolvat, 1 Low acceptat). |
+
+- **Review findings:** Medium — `setTimeout` de navigare la succes necurățat la demontare (rezolvat cu `useRef` + cleanup în ambele formulare). Low — polling-ul poate lăsa o cerere GET în zbor după ce live-ul rezolvă (acceptat: `settle` e idempotent, bucla iese la următoarea verificare).
+- **Verification:** `npm run build` (tsc -b + vite build) curat. Paritate i18n: ro = en = 320 chei, seturi identice. `web/package.json` + lockfile neschimbate. Fără modificări backend.

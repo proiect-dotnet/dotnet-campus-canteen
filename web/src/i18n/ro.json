@@ -168,6 +168,223 @@
     "simulateHint": "Providerul de plată este în modul demo, fără Stripe. Apasă pentru a simula plata.",
     "simulate": "Simulează plata (demo)",
     "simulating": "Se simulează plata…",
-    "loadingOrder": "Se încarcă comanda…"
+    "loadingOrder": "Se încarcă comanda…",
+    "blockerHint": "Un ad-blocker sau protecția la urmărire poate bloca cererile Stripe. Dacă ecranul se blochează, dezactivează blocker-ul pentru această pagină (localhost) și încearcă din nou.",
+    "returnedProcessing": "Plata se procesează. Statusul comenzii se actualizează în câteva momente.",
+    "paymentConfirmed": "Plată confirmată! Comanda a ajuns la bucătărie.",
+    "couldNotConfirm": "Nu am putut confirma plata acum. Verifică „Comenzile mele” sau încearcă din nou."
+  },
+  "status": {
+    "placed": {
+      "label": "Plasată",
+      "hint": "Așteaptă confirmarea bucătăriei"
+    },
+    "cooking": {
+      "label": "Se gătește",
+      "hint": "Bucătăria o pregătește"
+    },
+    "almostReady": {
+      "label": "Aproape gata",
+      "hint": "Mai sunt câteva minute"
+    },
+    "ready": {
+      "label": "Gata de ridicat",
+      "hint": "Te așteaptă la ghișeu"
+    },
+    "pickedUp": {
+      "label": "Ridicată",
+      "hint": "Comanda a fost ridicată. Poftă bună!"
+    },
+    "noShow": {
+      "label": "Neridicată",
+      "hint": "Nu a fost ridicată la timp"
+    },
+    "cancelled": {
+      "label": "Anulată",
+      "hint": "Comanda a fost anulată"
+    },
+    "awaitingPayment": {
+      "label": "Așteaptă plata",
+      "hint": "Finalizează plata cu cardul ca să trimitem comanda la bucătărie"
+    }
+  },
+  "track": {
+    "progressLabel": "Progresul comenzii",
+    "done": " (încheiat)",
+    "current": " (acum)",
+    "todo": " (urmează)"
+  },
+  "allergen": {
+    "Gluten": "Gluten",
+    "Dairy": "Lactate",
+    "Eggs": "Ouă",
+    "Peanuts": "Arahide",
+    "TreeNuts": "Fructe cu coajă",
+    "Soy": "Soia",
+    "Fish": "Pește",
+    "Crustaceans": "Crustacee",
+    "Molluscs": "Moluște",
+    "Celery": "Țelină",
+    "Mustard": "Muștar",
+    "Sesame": "Susan",
+    "Sulphites": "Sulfiți",
+    "Lupin": "Lupin"
+  },
+  "ingredient": {
+    "Potato": "Cartofi",
+    "Bread": "Pâine",
+    "Ketchup": "Ketchup",
+    "Mayo": "Maioneză",
+    "Chicken": "Pui",
+    "Cheese": "Brânză",
+    "Lettuce": "Salată verde",
+    "Tomato": "Roșii",
+    "Bun": "Chiflă",
+    "BeefPatty": "Chiftea de vită",
+    "Egg": "Ou",
+    "Rice": "Orez"
+  },
+  "role": {
+    "student": "Student",
+    "kitchen": "Bucătar",
+    "admin": "Administrator"
+  },
+  "states": {
+    "retry": "Încearcă din nou",
+    "close": "Închide"
+  },
+  "guards": {
+    "checkingSession": "Se verifică sesiunea…",
+    "noAccessTitle": "Nu ai acces aici",
+    "noAccessLead": "Pagina aceasta e pentru alt rol.",
+    "noAccessRole": "Contul tău este de <0>{{role}}</0>.",
+    "goToYourArea": "Mergi la zona ta",
+    "authUnavailableTitle": "Nu putem verifica autentificarea",
+    "authUnavailableLead": "Serverul de autentificare (Keycloak) nu răspunde. Verifică dacă rulează și încearcă din nou."
+  },
+  "welcome": {
+    "heading": "Comanzi dimineața, ridici la ora ta.",
+    "lead": "Studenții comandă din meniul zilei, bucătăria pregătește comenzile, administrația urmărește stocul și cererea.",
+    "sessionExpired": "Sesiunea a expirat. Intră din nou în cont; te întorci la pagina la care erai.",
+    "login": "Intră în cont",
+    "noAccountQuestion": "Ești student și nu ai cont?",
+    "createStudentAccount": "Creează cont de student",
+    "accountsHint": "Conturile de bucătar și de administrator le creează administratorul. Login-ul și înregistrarea se fac pe serverul de autentificare al cantinei (Keycloak).",
+    "testAccountsTitle": "Conturi de test (doar pentru dezvoltare)",
+    "tableRole": "Rol",
+    "tableUser": "Utilizator",
+    "tablePassword": "Parolă",
+    "noRoleTitle": "Contul nu are încă un rol",
+    "noRoleLead": "Cere administratorului să-ți atribuie rolul de student sau de bucătar.",
+    "logout": "Ieși din cont"
+  },
+  "penalty": {
+    "restricted": "Cont restricționat",
+    "nearLimit": "Aproape de limită",
+    "noRestrictions": "Fără restricții",
+    "counter": "Abateri NoShow (30 zile): ",
+    "warningNextNoShow": "Atenție: la următoarea comandă neridicată contul va fi restricționat 7 zile.",
+    "restrictedTitle": "Cont restricționat temporar:",
+    "restrictedBody": " ai {{count}} comenzi neridicate în ultimele 30 de zile.",
+    "restrictedUntil": " Nu poți plasa comenzi până la {{date}}.",
+    "restrictedNoDate": " Nu poți plasa comenzi deocamdată."
+  },
+  "profile": {
+    "loadingProfile": "Se încarcă profilul…",
+    "title": "Profilul meu",
+    "lead": "{{name}} · Actualizează datele de contact și alergiile tale.",
+    "updated": "Profilul și alergiile au fost actualizate.",
+    "phoneLabel": "Telefon",
+    "phoneRequired": "Scrie numărul de telefon.",
+    "phoneInvalid": "Folosește doar cifre, spații, puncte sau cratime (ex.: 0722 123 456).",
+    "phoneHint": "Îl folosește cantina doar dacă e o problemă cu comanda ta.",
+    "allergiesLegend": "Alergii standard (opțional)",
+    "allergiesHint": "Te avertizăm înainte să comanzi un fel care conține unul dintre ei.",
+    "saving": "Se salvează…",
+    "save": "Salvează modificările"
+  },
+  "offers": {
+    "title": "Oferte de ultim moment",
+    "hint": "Porții gătite, rămase neridicate. Le iei azi, la preț redus, în loc să fie aruncate.",
+    "loading": "Se încarcă ofertele…",
+    "emptyTitle": "Nicio ofertă acum.",
+    "emptyBody": "Apar aici când cineva nu-și ridică comanda.",
+    "takenNotice": "{{name}}: altcineva a rezervat-o deja.",
+    "expiredNotice": "{{name}}: oferta a expirat.",
+    "allergenConfirm": "{{message}} Dacă știi ce rezervi, apasă din nou pentru a confirma.",
+    "originalPriceAria": "Preț inițial {{price}}",
+    "contains": "Conține: ",
+    "yourAllergen": "{{allergen}} (alergia ta)",
+    "takenBadge": "× Luată deja",
+    "expiredBadge": "× Expirată",
+    "minutesLeft": "◷ încă {{count}} min",
+    "claimAria": "Comandă {{name}} cu {{price}}",
+    "claiming": "Se comandă…",
+    "confirmClaim": "Confirm și comand",
+    "claim": "Comandă",
+    "showLess": "Arată mai puține",
+    "showAll": "Arată toate ofertele ({{count}})"
+  },
+  "stockBanner": {
+    "oneShort": "1 ingredient nu ajunge",
+    "manyShort": "{{count}} ingrediente nu ajung",
+    "oneLow": "1 ingredient e la limită",
+    "manyLow": "{{count}} ingrediente sunt la limită",
+    "summary": "Stoc pentru mâine (estimare): {{parts}}.",
+    "viewStock": "Vezi stocul",
+    "dismiss": "Ascunde alerta",
+    "announceResolved": "Stocul de {{name}} ajunge din nou pentru mâine.",
+    "announceCritical": "Atenție: {{name}} nu ajunge pentru mâine, lipsesc aproximativ {{missing}} bucăți.",
+    "announceWarning": "{{name}} e la limită pentru mâine."
+  },
+  "kitchenBoard": {
+    "colPlaced": "Plasate",
+    "colCooking": "Se gătesc",
+    "colAlmostReady": "Aproape gata",
+    "colReady": "Gata de ridicat",
+    "actionConfirm": "Confirmă",
+    "actionConfirmDone": "Comanda a intrat la gătit.",
+    "actionReady": "Gata",
+    "actionReadyDone": "Comanda e gata de ridicat.",
+    "actionPickedUp": "Ridicată",
+    "actionPickedUpDone": "Comanda a fost ridicată.",
+    "title": "Comenzi pentru {{day}}",
+    "refreshNote": "Lista se actualizează singură la fiecare 10 secunde.",
+    "pickupDay": "Ziua ridicării",
+    "loading": "Se încarcă comenzile…",
+    "ordersCountAria": "{{count}} comenzi",
+    "columnEmpty": "Nicio comandă aici.",
+    "unknownDish": "Fel necunoscut",
+    "noShowConfirmLabel": "Confirmă: comanda nu a fost ridicată",
+    "noShowQuestion": "Nu a venit?",
+    "noShowYes": "Da, neridicată",
+    "noShowDone": "marcată ca neridicată.",
+    "no": "Nu",
+    "noShow": "Neridicată",
+    "expiredNone": "Nu există comenzi expirate de marcat.",
+    "expiredMarkedOne": "{{count}} comandă a fost marcată ca neridicată.",
+    "expiredMarkedMany": "{{count}} comenzi au fost marcate ca neridicate.",
+    "expiredConfirmLabel": "Confirmă marcarea comenzilor expirate",
+    "expiredConfirmQuestion": "Toate comenzile cu fereastra trecută devin „Neridicate”. Continui?",
+    "expiredConfirmYes": "Da, marchează",
+    "expiredTrigger": "Marchează ca neridicate comenzile cu fereastra expirată"
+  },
+  "profileSetup": {
+    "eyebrow": "Un singur pas",
+    "welcome": "Bun venit",
+    "welcomeName": "Bun venit, {{name}}",
+    "lead": "Înainte de prima comandă, completează telefonul și, dacă ai, alergiile.",
+    "allergiesLegend": "Alergii (opțional)",
+    "save": "Salvează și vezi meniul"
+  },
+  "customAllergens": {
+    "label": "Alți alergeni (opțional)",
+    "hint": "Adaugă alergeni specifici care nu sunt în lista de mai sus ({{min}}–{{max}} caractere).",
+    "placeholder": "Alt alergen...",
+    "add": "+ Adaugă",
+    "lengthError": "Alergenul trebuie să aibă între {{min}} și {{max}} caractere.",
+    "duplicate": "Acest alergen este deja adăugat.",
+    "addedLabel": "Alergeni personalizați adăugați",
+    "removeAria": "Șterge alergenul {{tag}}"
   }
 }
