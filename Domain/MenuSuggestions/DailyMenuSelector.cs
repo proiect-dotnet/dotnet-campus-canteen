@@ -20,7 +20,8 @@ public static class DailyMenuSelector
     IReadOnlyCollection<MenuItemCandidate> candidates,
     IReadOnlyDictionary<Ingredient, int> stock,
     IReadOnlyCollection<Guid> previousDayMenuItemIds,
-    int size)
+    int size,
+    IReadOnlyDictionary<Guid, MenuItemRatingAdjustment>? ratings = null)
   {
     // Ties are broken by name and then by id, so the same input always gives the same menu.
     var byDemand = candidates
@@ -29,11 +30,14 @@ public static class DailyMenuSelector
       .ThenBy(c => c.MenuItem.Id)
       .ToList();
 
+    // Student rating (optional): without ratings the ranking is exactly the demand ranking above.
+    var ranked = ratings is null || ratings.Count == 0 ? byDemand : RankWithRatings(byDemand, ratings);
+
     // Variety: the items of yesterday's menu are used only when there are not enough other items.
     var previous = previousDayMenuItemIds.ToHashSet();
-    var ordered = byDemand
+    var ordered = ranked
       .Where(c => !previous.Contains(c.MenuItem.Id))
-      .Concat(byDemand.Where(c => previous.Contains(c.MenuItem.Id)))
+      .Concat(ranked.Where(c => previous.Contains(c.MenuItem.Id)))
       .ToList();
 
     // Stock: an item is skipped when the ingredients left after the items already chosen do not cover its predicted portions.
@@ -60,8 +64,38 @@ public static class DailyMenuSelector
         c.MenuItem.Id,
         c.MenuItem.Name,
         c.PredictedPortions,
-        Reason(c, byDemand.IndexOf(c), byDemand.Count, stock, previous, ReferenceEquals(c, balancedIn))))
+        WithRatingNote(
+          Reason(c, byDemand.IndexOf(c), byDemand.Count, stock, previous, ReferenceEquals(c, balancedIn)),
+          c, byDemand, ranked, ratings)))
       .ToList();
+  }
+
+  // Demand weighted by the rating factor (1 for dishes without enough ratings). Same tie-breaks as the demand ranking.
+  private static List<MenuItemCandidate> RankWithRatings(
+    List<MenuItemCandidate> byDemand,
+    IReadOnlyDictionary<Guid, MenuItemRatingAdjustment> ratings) =>
+    byDemand
+      .OrderByDescending(c => c.PredictedPortions * (ratings.TryGetValue(c.MenuItem.Id, out var r) ? r.Factor : 1.0))
+      .ThenBy(c => c.MenuItem.Name, StringComparer.Ordinal)
+      .ThenBy(c => c.MenuItem.Id)
+      .ToList();
+
+  // The rating is mentioned only when it changed the dish's place compared with the pure demand ranking.
+  private static string WithRatingNote(
+    string reason,
+    MenuItemCandidate candidate,
+    List<MenuItemCandidate> byDemand,
+    List<MenuItemCandidate> ranked,
+    IReadOnlyDictionary<Guid, MenuItemRatingAdjustment>? ratings)
+  {
+    if (ratings is null || !ratings.TryGetValue(candidate.MenuItem.Id, out var adjustment))
+    {
+      return reason;
+    }
+
+    var demandRank = byDemand.IndexOf(candidate);
+    var ratedRank = ranked.IndexOf(candidate);
+    return ratedRank == demandRank ? reason : $"{reason}, {adjustment.Describe(ratedRank < demandRank)}";
   }
 
   // Quick/slow balance: when every suggested item is slower than the median dish, the last (least wanted) one

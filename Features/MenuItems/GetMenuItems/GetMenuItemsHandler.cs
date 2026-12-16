@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Feedback;
 using dotnet_campus_canteen.Features.Orders;
 
 namespace dotnet_campus_canteen.Features.MenuItems.GetMenuItems;
@@ -14,19 +15,22 @@ public class GetMenuItemsHandler : IQueryHandler<GetMenuItemsQuery, IReadOnlyLis
   private readonly ILogger<GetMenuItemsHandler> _logger;
   private readonly IOrderRepository? _orderRepo;
   private readonly IOrderFeedbackRepository? _feedbackRepo;
+  private readonly IMenuItemRatingService? _ratingService;
 
   public GetMenuItemsHandler(
       IMenuItemRepository menuItemRepo,
       IStockRepository stockRepo,
       ILogger<GetMenuItemsHandler> logger,
       IOrderRepository? orderRepo = null,
-      IOrderFeedbackRepository? feedbackRepo = null)
+      IOrderFeedbackRepository? feedbackRepo = null,
+      IMenuItemRatingService? ratingService = null)
   {
     _menuItemRepo = menuItemRepo;
     _stockRepo = stockRepo;
     _logger = logger;
     _orderRepo = orderRepo;
     _feedbackRepo = feedbackRepo;
+    _ratingService = ratingService;
   }
 
   public async Task<Result<IReadOnlyList<GetMenuItemsResponse>>> HandleAsync(GetMenuItemsQuery query)
@@ -78,6 +82,11 @@ public class GetMenuItemsHandler : IQueryHandler<GetMenuItemsQuery, IReadOnlyLis
     IReadOnlyList<GetMenuItemsResponse> response = items
       .Select(item => MapToResponse(item, ratings.GetValueOrDefault(item.Id)))
       .ToList();
+    if (_ratingService is not null)
+    {
+      response = await _ratingService.AddRatingsAsync(response);
+    }
+
     return Result.Success(response);
   }
 

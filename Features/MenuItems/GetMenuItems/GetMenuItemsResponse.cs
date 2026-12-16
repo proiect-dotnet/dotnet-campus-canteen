@@ -17,4 +17,7 @@ public record class GetMenuItemsResponse(
     IReadOnlyCollection<string>? CustomAllergens = null,
     IReadOnlyCollection<string>? DietaryTags = null,
     double? AverageRating = null,
-    int RatingCount = 0);
+    int RatingCount = 0,
+    // Optional, added by the feedback insights: smoothed (Bayesian) score, null below the minimum number of ratings.
+    double? SmoothedRating = null,
+    bool? EnoughRatings = null);
