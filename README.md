@@ -95,7 +95,7 @@ The OpenAPI document (`/swagger/v1/swagger.json`) now advertises the `keycloak` 
 security scheme and a security requirement on the operations. A generated client (NSwag,
 `openapi-typescript`, etc.) must obtain a Keycloak token and send
 `Authorization: Bearer <token>` on every `/api/v2/...` request; v1 routes need no header.
-No frontend exists in this repo yet — this is guidance only.
+A React + Vite + TypeScript frontend lives in [`web/`](web/README.md): it logs in with `keycloak-js` and sends `Authorization: Bearer <token>` on every `/api/v2/...` request.
 
 
 ## Real-time order notifications (outbox + RabbitMQ)
@@ -115,9 +115,10 @@ status transition ─(same tx)→ outbox row → relay → RabbitMQ (order.event
 - **Dead-lettering:** after `Outbox:MaxAttempts` failed publishes a row is marked processed
   (not retried forever), with the last error kept for diagnostics.
 - **Retention:** a background sweep prunes processed rows older than `Outbox:RetentionHours`.
-- **Off by default:** the broker hop is `RabbitMq:Enabled=false` by default and fully disabled
-  in the test environment, so the app and tests run with no broker — transitions still persist
-  their outbox rows durably and wait for the relay to be enabled.
+- **Configuration:** `RabbitMqOptions.Enabled` defaults to `false` in code, but `appsettings.json`
+  sets `RabbitMq:Enabled` to `true`, so a local run expects a broker on `localhost:5672`. The test
+  environment (`appsettings.Testing.json`) disables it, so the tests run with no broker; transitions
+  still persist their outbox rows durably and wait for the relay to be enabled.
 
 The architecture, the `RabbitMq`/`Outbox` config keys, the management UI, how to run it
 locally, the observability (structured logs + `CampusCanteen.Outbox` metrics), and the
@@ -200,7 +201,7 @@ If `stock-needs` (or `/api/v1/stocks`) returns `no such table: Stocks`, your loc
 - **Model:** ML.NET SDCA linear regression (`Infrastructure/ReadyTimes/SdcaReadyTimeEstimator.cs`) behind the `IReadyTimeEstimator` port (`Domain/ReadyTimes`). Features: portions, ingredients to prepare, orders already cooking, hour of day (+ rush-hour flag 12:00-13:59). Label: preparation minutes.
 - **The data is synthetic:** no real preparation times exist yet. `SyntheticPreparationTimeGenerator` creates 2000 samples with a fixed seed (42). The last 20% are held out: **model MAE 1.19 min** vs **5.47 min** for the global-average baseline. The interval is `prediction +/- held-out MAE`.
 - **Almost-ready rule:** a `Cooking` order becomes `AlmostReady` when `now >= estimatedReadyFrom - ReadyTime:AlmostReadyThresholdMinutes` (default 3). The background check is disabled in the `Testing` environment (`appsettings.Testing.json`).
-- **No authentication exists:** "kitchen only" means "only mapped under `/kitchen`"; nothing stops a caller from using those routes.
+- **Authentication:** the `/api/v1/...` routes above require no token ("kitchen only" means "only mapped under `/kitchen`"). The `/api/v2/kitchen/...` routes require a Keycloak token with the `kitchen-staff` or `admin` role (see [Authentication](#authentication)).
 - Enums are sent and returned as **numbers** in JSON (for example `status` `6` = `AlmostReady`).
 
 This feature added three columns to `Orders` (`ConfirmedAt`, `EstimatedReadyFrom`, `EstimatedReadyTo`). The app does not migrate an existing database file, so an old `campus_canteen.db` fails with `no such column: o.ConfirmedAt`. Delete or rename it (or run with `--recreate-db`).
