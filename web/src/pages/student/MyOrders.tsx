@@ -1,10 +1,11 @@
 import { ChevronRight } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import { errorMessage } from "../../api/errors";
-import { money } from "../../api/labels";
 import { OrderStatus, type Order } from "../../api/types";
+import { useMoney } from "../../i18n/DisplaySettings";
 import { Empty, ErrorState, ListSkeleton, Notice } from "../../components/States";
 import { StatusBadge } from "../../components/Status";
 import { formatTime, friendlyDay, localDateOf } from "../../lib/dates";
@@ -25,6 +26,7 @@ function OrderFeedbackBox({
   order: Order;
   onSubmitted: () => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [score, setScore] = useState(5);
   const [comment, setComment] = useState("");
@@ -38,10 +40,10 @@ function OrderFeedbackBox({
   if (order.hasFeedback && order.feedback) {
     return (
       <div className="order-feedback order-feedback--done">
-        <span className="order-feedback__stars" aria-label={`Evaluare: ${order.feedback.score} din 5 stele`}>
+        <span className="order-feedback__stars" aria-label={t("myOrders.ratingAria", { score: order.feedback.score })}>
           {renderStars(order.feedback.score)}
         </span>
-        <span className="num order-feedback__score">{order.feedback.score}/5</span>
+        <span className="num order-feedback__score">{t("myOrders.feedbackScore", { score: order.feedback.score })}</span>
         {order.feedback.comment && <span className="order-feedback__comment">„{order.feedback.comment}”</span>}
       </div>
     );
@@ -58,7 +60,7 @@ function OrderFeedbackBox({
             setError(null);
           }}
         >
-          Evaluează comanda
+          {t("myOrders.rate")}
         </button>
       </div>
     );
@@ -81,36 +83,36 @@ function OrderFeedbackBox({
 
   return (
     <form className="order-feedback-form" onSubmit={submit} noValidate>
-      <div className="star-picker" role="group" aria-label="Alege nota de la 1 la 5 stele">
+      <div className="star-picker" role="group" aria-label={t("feedback.chooseStars")}>
         {[1, 2, 3, 4, 5].map((value) => (
           <button
             key={value}
             type="button"
             className={`star-btn ${value <= score ? "is-active" : ""}`}
-            aria-label={`${value} ${value === 1 ? "stea" : "stele"}`}
+            aria-label={t(value === 1 ? "feedback.starOne" : "feedback.starOther", { count: value })}
             aria-pressed={score === value}
             onClick={() => setScore(value)}
           >
             ★
           </button>
         ))}
-        <span className="num star-picker__label">{score}/5</span>
+        <span className="num star-picker__label">{t("myOrders.feedbackScore", { score })}</span>
       </div>
       <input
         type="text"
         value={comment}
         maxLength={500}
-        placeholder="Comentariu opțional..."
-        aria-label="Comentariu opțional"
+        placeholder={t("feedback.commentPlaceholder")}
+        aria-label={t("feedback.commentAria")}
         onChange={(e) => setComment(e.target.value)}
       />
       {error && <Notice tone="error">{error}</Notice>}
       <div className="order-feedback-form__actions">
         <button type="submit" className="btn btn--primary btn--small" disabled={busy}>
-          {busy ? "Se trimite…" : "Trimite"}
+          {busy ? t("common.sending") : t("feedback.submit")}
         </button>
         <button type="button" className="link link--small" onClick={() => setOpen(false)} disabled={busy}>
-          Renunță
+          {t("common.cancel")}
         </button>
       </div>
     </form>
@@ -118,6 +120,8 @@ function OrderFeedbackBox({
 }
 
 export function MyOrders() {
+  const { t } = useTranslation();
+  const money = useMoney();
   const data = useAsync(
     async () => {
       const [orders, items] = await Promise.all([api.student.orders(), api.student.menuItems()]);
@@ -134,14 +138,14 @@ export function MyOrders() {
 
   return (
     <section className="narrow">
-      <h1 className="h1">Comenzile mele</h1>
+      <h1 className="h1">{t("myOrders.title")}</h1>
       <PenaltyStatusBanner />
       {data.state.kind === "loading" && <ListSkeleton rows={3} />}
       {data.state.kind === "error" && <ErrorState error={data.state.error} onRetry={data.reload} />}
       {data.state.kind === "ready" && data.state.data.orders.length === 0 && (
-        <Empty title="Nu ai nicio comandă încă.">
+        <Empty title={t("myOrders.empty")}>
           <Link to="/student" className="link">
-            Vezi meniul și comandă
+            {t("myOrders.emptyCta")}
           </Link>
         </Empty>
       )}
@@ -149,7 +153,9 @@ export function MyOrders() {
         <ul className="order-list">
           {data.state.data.orders.map((o) => {
             const names = data.state.kind === "ready" ? data.state.data.names : new Map<string, string>();
-            const summary = o.lines.map((l) => `${l.quantity}× ${names.get(l.menuItemId) ?? "fel"}`).join(", ");
+            const summary = o.lines
+              .map((l) => t("myOrders.lineSummary", { quantity: l.quantity, name: names.get(l.menuItemId) ?? t("myOrders.fallbackDish") }))
+              .join(", ");
             return (
               <li key={o.id} className="order-item">
                 <Link to={`/student/comanda/${o.id}`} className="order-row">
@@ -159,7 +165,7 @@ export function MyOrders() {
                   </span>
                   <span className="order-row__what">{summary}</span>
                   <span className="order-row__meta">
-                    <span className="order-row__code num" aria-label={`Cod ridicare ${orderCode(o.id)}`}>
+                    <span className="order-row__code num" aria-label={t("myOrders.pickupCodeAria", { code: orderCode(o.id) })}>
                       {orderCode(o.id)}
                     </span>
                     <StatusBadge status={o.status} />

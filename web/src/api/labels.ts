@@ -27,6 +27,7 @@ export const STATUS: Record<OrderStatus, StatusInfo> = {
   [OrderStatus.PickedUp]: { label: "Ridicată", hint: "Comanda a fost ridicată. Poftă bună!", symbol: "✓", tone: "closed" },
   [OrderStatus.NoShow]: { label: "Neridicată", hint: "Nu a fost ridicată la timp", symbol: "!", tone: "problem" },
   [OrderStatus.Cancelled]: { label: "Anulată", hint: "Comanda a fost anulată", symbol: "×", tone: "closed" },
+  [OrderStatus.AwaitingPayment]: { label: "Așteaptă plata", hint: "Finalizează plata cu cardul ca să trimitem comanda la bucătărie", symbol: "€", tone: "soon" },
 };
 
 /** Firul de status arătat studentului (ordinea reală din Domain/Orders/Order.cs). */
@@ -134,7 +135,43 @@ export function suggestionReason(reason: string): string {
 
 const CURRENCY_CODE: Record<Currency, string> = { 0: "USD", 1: "EUR", 2: "RON" };
 
-export function money(value: number, currency: Currency): string {
+/** Codul ISO și locale-ul pentru valuta de afișare aleasă de utilizator. */
+export type DisplayCurrency = "RON" | "EUR";
+
+export interface MoneyDisplay {
+  /** Valuta în care vrea utilizatorul să vadă prețurile. */
+  currency: DisplayCurrency;
+  /** Locale-ul de formatare, legat de limba aleasă ("ro-RO" / "en-US"). */
+  locale: string;
+  /** RON pentru 1 EUR (cursul live sau fallback-ul 5.0). */
+  ronPerEur: number;
+}
+
+/**
+ * Formatează o sumă.
+ *
+ * Forma clasică `money(value, currency)` formatează valoarea ca atare în română — folosită de
+ * paginile încă nemigrate.
+ *
+ * Forma `money(value, currency, display)` ține cont de valuta și limba alese de utilizator.
+ * Prețurile din aplicație sunt în RON, deci conversia RON→EUR (eur = ron / ronPerEur) se aplică
+ * DOAR când sursa e RON și utilizatorul a ales EUR. O sumă care nu e în RON e formatată în
+ * propria ei valută (cu locale-ul ales), ca să nu împărțim greșit la curs. Conversia e doar
+ * pentru afișare și nu schimbă datele salvate.
+ */
+export function money(value: number, currency: Currency, display?: MoneyDisplay): string {
+  if (display) {
+    const sourceCode = CURRENCY_CODE[currency] ?? "RON";
+    // Convertim doar RON→EUR; orice altă combinație se afișează în valuta sursă.
+    const convertToEur = display.currency === "EUR" && sourceCode === "RON";
+    const amount = convertToEur ? value / display.ronPerEur : value;
+    const code = display.currency === "RON" ? sourceCode : convertToEur ? "EUR" : sourceCode;
+    return new Intl.NumberFormat(display.locale, {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: 2,
+    }).format(amount);
+  }
   return new Intl.NumberFormat("ro-RO", {
     style: "currency",
     currency: CURRENCY_CODE[currency] ?? "USD",

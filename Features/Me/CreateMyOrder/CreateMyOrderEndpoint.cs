@@ -18,7 +18,7 @@ public class CreateMyOrderEndpoint
       ICommandHandler<CreateMyOrderCommand, CreateOrderResponse> handler)
   {
     var result = await handler.HandleAsync(new CreateMyOrderCommand(
-      user.GetUserId(), request.PickupWindow, request.Start, request.End, request.Lines, request.AcknowledgeAllergens));
+      user.GetUserId(), request.PickupWindow, request.Start, request.End, request.Lines, request.AcknowledgeAllergens, request.PaymentMethod));
     if (result.IsFailure)
     {
       return result.Error!.ToHttpResult<Created<CreateOrderResponse>>();

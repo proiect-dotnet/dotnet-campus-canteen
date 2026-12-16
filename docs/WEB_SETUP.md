@@ -217,3 +217,16 @@ Regulile din backend, endpoint-urile și configurarea sunt în [`README.md`](../
 **Limitări:** tabla bucătarului și ofertele de ultim moment nu primesc evenimente din backend, deci rămân pe reîmprospătare periodică. Alertele compară doar cu ziua de mâine. Starea alertelor e în memoria serverului.
 
 **Verificare:** `npm run build`. Scriptul `node scripts/e2e.mjs` are pași noi: `403` pentru student pe rutele noi, agregarea fără date de student, „Feedback pe feluri”, „Stoc live” conectat și descărcarea CSV. Are nevoie de Keycloak pornit.
+
+## 11. Plata, moneda și limba (RON/EUR, cash/card, i18n)
+
+**Plata (cash / card):** la plasarea comenzii studentul alege **numerar** sau **card**. `paymentMethod` călătorește ca **număr** (`Cash = 0`, `Card = 1`). O comandă cu cardul pornește în `AwaitingPayment` și nu apare la bucătărie până nu e confirmată plata; ecranul de plată e la `/student/plata/:id`. Cu provider-ul implicit **Fake** (`Payments:Provider="Fake"`) plata se confirmă automat, fără Stripe real. Regulile de backend (confirm/fail, restock la eșec, webhook semnat) sunt în [`README.md`](../README.md#payments-cash-vs-card).
+
+- `web/.env.example` conține **`VITE_STRIPE_PUBLISHABLE_KEY`** (gol implicit). E nevoie de ea **doar** pentru plata reală cu cardul, când backend-ul rulează cu `Payments:Provider="Stripe"`. Nu pune chei secrete (`sk_...`) în `.env`: fișierul ajunge în pachetul din browser.
+- **Apple Pay / Google Pay** nu apar pe `http://localhost` (au nevoie de origine HTTPS de încredere); introducerea cardului funcționează oricum.
+
+**Moneda (RON canonic, EUR afișat):** prețurile sunt în **RON**. Conversia în EUR e **doar pentru afișare**, dintr-o rată vie (`GET /api/v1/exchange-rate`, Frankfurter, fallback 5.0). Comutatorul de monedă din antet schimbă doar afișarea.
+
+**Limba (react-i18next):** antetul are un comutator de **limbă** (română completă, engleză schițată) și de **monedă** (RON / EUR). Textele vin din `react-i18next`.
+
+**Setări live (admin):** pagina **`/admin/setari`** editează secțiunile operaționale din `appsettings.json` prin `GET`/`PUT /api/v1/admin/settings`, fără repornire. Secretele (chei Stripe, string-uri de conexiune) nu sunt editabile aici.

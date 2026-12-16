@@ -44,6 +44,6 @@ public class GetOrdersHandler : IQueryHandler<GetOrdersQuery, IReadOnlyList<GetO
     var pickupDto = new OrderPickupWindowDto(order.PickupWindow.Start, order.PickupWindow.End);
     var lineDtos = order.Lines.Select(l => new OrderLineDto(l.MenuItemId, l.Quantity, l.UnitPrice.Value, l.UnitPrice.Currency)).ToList();
     var totalDto = new OrderPriceDto(order.Total.Value, order.Total.Currency);
-    return new GetOrdersResponse(order.Id, order.StudentId, pickupDto, order.Status, lineDtos, totalDto);
+    return new GetOrdersResponse(order.Id, order.StudentId, pickupDto, order.Status, lineDtos, totalDto, order.PaymentMethod);
   }
 }

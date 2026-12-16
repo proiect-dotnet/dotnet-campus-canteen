@@ -12,11 +12,30 @@ export const OrderStatus = {
   PickedUp: 4,
   NoShow: 5,
   AlmostReady: 6,
+  // Adăugat la final în enum-ul C# (valoarea 7): o comandă cu plata la card stă aici până
+  // când plata e confirmată (prin webhook-ul Stripe sau confirm manual), apoi devine Placed.
+  AwaitingPayment: 7,
 } as const;
 export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];
 
+/**
+ * Domain/Orders/PaymentMethod.cs. Enum serializat ca NUMĂR pe HTTP (ca OrderStatus/Currency):
+ * backend-ul nu are un convertor de enum-uri în text pe API, deci trimitem/citim 0 și 1.
+ */
+export const PaymentMethod = { Cash: 0, Card: 1 } as const;
+export type PaymentMethod = (typeof PaymentMethod)[keyof typeof PaymentMethod];
+
 /** Domain/MenuItems/Currency.cs: 0 USD, 1 EUR, 2 RON */
 export type Currency = 0 | 1 | 2;
+
+/** GET /api/v1/exchange-rate (anonim). `ronPerEur` = RON pentru 1 EUR; fallback 5.0. */
+export interface ExchangeRate {
+  base: "EUR";
+  quote: "RON";
+  ronPerEur: number;
+  source: "Live" | "Fallback";
+  fetchedAt: string | null;
+}
 
 /** Domain/Ingredients/Ingredient.cs (ordinea contează: indexul e valoarea numerică) */
 export const INGREDIENT_NAMES = [
@@ -168,8 +187,43 @@ export interface Order {
   status: OrderStatus;
   lines: OrderLine[];
   total: { value: number; currency: Currency };
+  /** Metoda de plată aleasă la creare (NUMĂR: 0 numerar, 1 card). Vine în DTO-urile de citire. */
+  paymentMethod: PaymentMethod;
   hasFeedback?: boolean;
   feedback?: OrderFeedbackSummary | null;
+}
+
+/**
+ * Răspunsul la POST /api/v1/orders (CreateOrderResponse). Pentru plata la card întoarce și
+ * `paymentReference` + `paymentClientSecret` (secretul Stripe); ambele sunt null la numerar și
+ * secretul e null și la card când providerul activ e Fake (nu există nimic de confirmat în browser).
+ */
+export interface CreateOrderResult {
+  id: Guid;
+  studentId: Guid;
+  pickupWindow: PickupWindow;
+  status: OrderStatus;
+  lines: OrderLine[];
+  total: { value: number; currency: Currency };
+  paymentMethod: PaymentMethod;
+  paymentReference: string | null;
+  paymentClientSecret: string | null;
+}
+
+/** POST /api/v1/payments/orders/{orderId}/confirm (ConfirmPaymentResponse). */
+export const PaymentStatus = {
+  Pending: 0,
+  Succeeded: 1,
+  Failed: 2,
+  Canceled: 3,
+  CashDue: 4,
+} as const;
+export type PaymentStatus = (typeof PaymentStatus)[keyof typeof PaymentStatus];
+
+export interface ConfirmPaymentResult {
+  orderId: Guid;
+  orderStatus: OrderStatus;
+  paymentStatus: PaymentStatus;
 }
 
 export interface ReadyTime {
@@ -411,6 +465,64 @@ export interface StockAlertChange {
   missing: number;
   resolved: boolean;
   occurredAt: string;
+}
+
+// ---------- Setări operaționale (Features/Admin/Settings, GET/PUT /api/v1/admin/settings) ----------
+// Documentul „efectiv": valorile aplicate acum (override din store sau, în lipsa lui, implicitul din appsettings.json).
+// La PUT, fiecare secțiune și câmp e opțional: trimitem doar ce schimbăm, restul rămâne la valoarea efectivă curentă.
+
+export interface PickupWindowSettings {
+  maxOrdersPerWindow: number;
+}
+
+export interface OrdersSettings {
+  orderCutoffHour: number;
+  orderCutoffMinute: number;
+}
+
+export interface ReadyTimeSettings {
+  almostReadyThresholdMinutes: number;
+  backgroundCheckEnabled: boolean;
+  backgroundCheckIntervalSeconds: number;
+}
+
+export interface LastMinuteOffersSettings {
+  discountPercent: number;
+  offerDurationMinutes: number;
+}
+
+export interface NoShowPenaltySettings {
+  noShowThreshold: number;
+  lookbackWindowDays: number;
+  penaltyDurationDays: number;
+}
+
+export interface DataSeedingSettings {
+  lunchHours: number[];
+  dinnerHours: number[];
+  slotMinutes: number[];
+}
+
+/** GET /api/v1/admin/settings: documentul efectiv + cheile care sunt acum suprascrise. */
+export interface AdminSettings {
+  pickupWindow: PickupWindowSettings;
+  orders: OrdersSettings;
+  readyTime: ReadyTimeSettings;
+  lastMinuteOffers: LastMinuteOffersSettings;
+  noShowPenalty: NoShowPenaltySettings;
+  dataSeeding: DataSeedingSettings;
+  /** Cheile „Secțiune:Câmp" suprascrise acum (prezent = override activ; absent = implicit din appsettings.json). */
+  overriddenKeys: string[];
+}
+
+/** PUT /api/v1/admin/settings: document întreg cu totul opțional (trimiți doar ce schimbi). */
+export interface AdminSettingsUpdate {
+  pickupWindow?: Partial<PickupWindowSettings> | null;
+  orders?: Partial<OrdersSettings> | null;
+  readyTime?: Partial<ReadyTimeSettings> | null;
+  lastMinuteOffers?: Partial<LastMinuteOffersSettings> | null;
+  noShowPenalty?: Partial<NoShowPenaltySettings> | null;
+  dataSeeding?: Partial<DataSeedingSettings> | null;
 }
 
 export interface ShoppingList {

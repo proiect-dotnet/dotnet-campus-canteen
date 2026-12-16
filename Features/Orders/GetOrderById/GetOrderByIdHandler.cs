@@ -29,7 +29,7 @@ public class GetOrderByIdHandler : IQueryHandler<GetOrderByIdQuery, GetOrderById
     var pickupDto = new OrderPickupWindowDto(order.PickupWindow.Start, order.PickupWindow.End);
     var lineDtos = order.Lines.Select(l => new OrderLineDto(l.MenuItemId, l.Quantity, l.UnitPrice.Value, l.UnitPrice.Currency)).ToList();
     var totalDto = new OrderPriceDto(order.Total.Value, order.Total.Currency);
-    var response = new GetOrderByIdResponse(order.Id, order.StudentId, pickupDto, order.Status, lineDtos, totalDto);
+    var response = new GetOrderByIdResponse(order.Id, order.StudentId, pickupDto, order.Status, lineDtos, totalDto, order.PaymentMethod);
 
     _logger.LogInformation("Successfully fetched Order with ID {Id}", query.Id);
     return Result.Success(response);

@@ -80,13 +80,25 @@ await s.screenshot({ path: `${OUT}/03-student-fara-acces.png`, fullPage: true })
 
 const api = (path, token) => fetch(`${WEB}/api/v2${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
 expect((await api("/me")).status === 401, "fără token → 401");
-step("API fără token", "GET /api/v2/me → 401");
-expect((await api("/admin/reports/daily", tokenNew)).status === 403, "student pe raport → 403");
+step("API fără token", "GET /api/v2/me → 401");expect((await api("/admin/reports/daily", tokenNew)).status === 403, "student pe raport → 403");
 step("API cu rol greșit", "student → GET /api/v2/admin/reports/daily → 403");
 expect((await api("/kitchen/orders", tokenNew)).status === 403, "student pe comenzi bucătărie → 403");
 step("API cu rol greșit", "student → GET /api/v2/kitchen/orders → 403");
 expect((await api(`/me/orders/${orderId}`, await tokenFor(ACCOUNTS.student))).status === 404, "alt student nu vede comanda");
 step("alt student nu vede comanda", "student1 → GET /api/v2/me/orders/{id} → 404");
+
+// Rata de schimb EUR→RON e publică (fără token) și expune sursa (Live/Fallback).
+const rateRes = await fetch(`${WEB}/api/v1/exchange-rate`);
+const rate = await rateRes.json();
+expect(rateRes.status === 200 && rate.base === "EUR" && rate.quote === "RON" && typeof rate.ronPerEur === "number", `răspuns exchange-rate: ${JSON.stringify(rate)}`);
+expect(rate.source === "Live" || rate.source === "Fallback", `sursa ratei: ${rate.source}`);
+step("rata de schimb (public)", `1 EUR = ${rate.ronPerEur} RON, sursă ${rate.source}`);
+
+// Comanda plasată mai sus (numerar, implicit) e Plasată și poartă metoda de plată numeric.
+const myOrderRes = await api(`/me/orders/${orderId}`, tokenNew);
+const myOrder = await myOrderRes.json();
+expect(myOrderRes.status === 200 && myOrder.paymentMethod === 0, `comandă numerar: status ${myOrderRes.status}, paymentMethod ${myOrder.paymentMethod}`);
+step("comanda numerar prin /me/orders", `paymentMethod=${myOrder.paymentMethod} (Cash), status ${myOrder.status}`);
 
 // ---------- 4. Bucătăria mută comanda pe statusuri ----------
 const kitchenCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });

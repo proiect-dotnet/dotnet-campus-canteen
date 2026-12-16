@@ -8,6 +8,7 @@ import { CooksPage } from "./pages/admin/CooksPage";
 import { DailyReport } from "./pages/admin/DailyReport";
 import { ForecastPage } from "./pages/admin/ForecastPage";
 import { ProductsPage } from "./pages/admin/ProductsPage";
+import { SettingsPage } from "./pages/admin/SettingsPage";
 import { StockPage } from "./pages/admin/StockPage";
 import { NoRole, Welcome } from "./pages/auth/Welcome";
 import { DishFeedbackPage } from "./pages/kitchen/DishFeedbackPage";
@@ -17,6 +18,7 @@ import { ShoppingListPage } from "./pages/kitchen/ShoppingListPage";
 import { StockLivePage } from "./pages/kitchen/StockLivePage";
 import { MyOrders } from "./pages/student/MyOrders";
 import { OrderPage } from "./pages/student/OrderPage";
+import { PaymentPage } from "./pages/student/PaymentPage";
 import { StudentArea } from "./pages/student/StudentArea";
 import { StudentMenu } from "./pages/student/StudentMenu";
 import { StudentProfile } from "./pages/student/StudentProfile";
@@ -45,6 +47,7 @@ export function App() {
                   <Route index element={<StudentMenu />} />
                   <Route path="comenzi" element={<MyOrders />} />
                   <Route path="comanda/:id" element={<OrderPage />} />
+                  <Route path="plata/:id" element={<PaymentPage />} />
                   <Route path="profil" element={<StudentProfile />} />
                   <Route path="*" element={<Navigate to="/student" replace />} />
                 </Routes>
@@ -79,6 +82,7 @@ export function App() {
                 <Route path="stoc" element={<StockPage />} />
                 <Route path="produse" element={<ProductsPage />} />
                 <Route path="bucatari" element={<CooksPage />} />
+                <Route path="setari" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/admin" replace />} />
               </Routes>
             </RequireRole>

@@ -4,9 +4,14 @@
 // nu se trimite niciodată din browser: backend-ul îl ia din token (/api/v2/me/...).
 import type {
   Allergen,
+  AdminSettings,
+  AdminSettingsUpdate,
+  ConfirmPaymentResult,
+  CreateOrderResult,
   Currency,
   DailyMenu,
   DailyReport,
+  ExchangeRate,
   FoodSavedSummary,
   Guid,
   Ingredient,
@@ -23,6 +28,7 @@ import type {
   OrderFeedbackResponse,
   OrderForecastDay,
   OrderHistoryDay,
+  PaymentMethod,
   PenaltyStatus,
   PickupRecommendation,
   PickupWindow,
@@ -78,9 +84,13 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
+  // Rutele încep de obicei cu „/" și primesc prefixul /api/v2; o rută care își dă singură
+  // prefixul /api/ (ex. endpoint-urile /api/v1) e lăsată neatinsă.
+  const url = path.startsWith("/api/") ? path : BASE + path;
+
   let res: Response;
   try {
-    res = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw new ApiError(0, "Network error");
   }
@@ -115,10 +125,34 @@ const put = <T>(path: string, body?: unknown) => request<T>("PUT", path, body);
 const patch = <T>(path: string, body?: unknown) => request<T>("PATCH", path, body);
 const del = <T>(path: string) => request<T>("DELETE", path);
 
+/**
+ * GET fără token, pentru endpoint-urile anonime (ex. /api/v1/exchange-rate).
+ * Rutele /api/ sunt lăsate neatinse, ca și în `request`.
+ */
+async function getAnonymous<T>(path: string): Promise<T> {
+  const url = path.startsWith("/api/") ? path : BASE + path;
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "GET" });
+  } catch {
+    throw new ApiError(0, "Network error");
+  }
+  const text = await res.text();
+  if (res.status >= 500 && text.trim() === "") throw new ApiError(0, "API unreachable");
+  if (!res.ok) throw new ApiError(res.status, text.split("\n")[0] ?? "");
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+/**
+ * O comandă nouă. `paymentMethod` e opțional: lipsa lui înseamnă numerar (Cash=0, ca pe backend).
+ * E un NUMĂR pe fir (0 numerar, 1 card), la fel ca OrderStatus/Currency. ID-ul studentului NU se
+ * trimite: endpoint-ul /me/orders îl ia din token.
+ */
 export interface NewOrder {
   pickupWindow: PickupWindow;
   lines: { menuItemId: Guid; quantity: number }[];
   acknowledgeAllergens?: boolean;
+  paymentMethod?: PaymentMethod;
 }
 
 export interface NewMenuItem {
@@ -145,6 +179,9 @@ export const api = {
   /** Contul logat (orice rol). `student` e null până când studentul își completează profilul. */
   me: () => get<Me>(`/me`),
 
+  /** Cursul de schimb EUR→RON (GET /api/v1/exchange-rate, anonim). Folosit doar pentru afișare. */
+  exchangeRate: () => getAnonymous<ExchangeRate>(`/api/v1/exchange-rate`),
+
   student: {
     createProfile: (phoneNumber: string, allergies: Allergen[], customAllergies: string[] = []) =>
       post<{ studentId: Guid }>(`/me/profile`, { phoneNumber, allergies, customAllergies }),
@@ -161,7 +198,25 @@ export const api = {
     cancel: (id: Guid) => post<Order>(`/me/orders/${id}/cancel`),
     submitFeedback: (orderId: Guid, score: number, comment?: string) =>
       post<OrderFeedbackResponse>(`/me/orders/${orderId}/feedback`, { score, comment: comment?.trim() || null }),
-    placeOrder: (order: NewOrder) => post<Order>(`/me/orders`, order),
+    /**
+     * Plasează o comandă prin POST /api/v2/me/orders (studentul vine din token). `paymentMethod`
+     * e opțional (implicit numerar pe backend); pentru plata la card întoarce AwaitingPayment +
+     * `paymentReference` + secretul Stripe (`paymentClientSecret`, null la numerar / provider Fake).
+     */
+    placeOrder: (order: NewOrder) =>
+      post<CreateOrderResult>(`/me/orders`, {
+        pickupWindow: order.pickupWindow,
+        lines: order.lines,
+        acknowledgeAllergens: order.acknowledgeAllergens ?? false,
+        ...(order.paymentMethod !== undefined ? { paymentMethod: order.paymentMethod } : {}),
+      }),
+    /**
+     * Confirmă plata unei comenzi la card (POST /api/v1/payments/orders/{id}/confirm). Calea
+     * reală Stripe NU folosește asta: webhook-ul backend-ului confirmă după ce Stripe.js
+     * finalizează în browser. Se folosește doar pentru providerul Fake (demo fără chei Stripe).
+     */
+    confirmPayment: (orderId: Guid) =>
+      post<ConfirmPaymentResult>(`/api/v1/payments/orders/${orderId}/confirm`),
     menuItems: () => get<MenuItem[]>(`/student/menuitem`),
     dailyMenuByDate: (date: string) => get<DailyMenu>(`/student/dailymenus/date/${date}`),
     pickupWindows: (date: string) => get<PickupWindowCapacity[]>(`/menus/${date}/pickup-windows`),
@@ -216,6 +271,9 @@ export const api = {
     setMenuItemPrice: (id: Guid, price: number, currency: Currency) =>
       patch<unknown>(`/kitchen/menuitem/${id}/price`, { price, currency }),
     deleteMenuItem: (id: Guid) => del<void>(`/kitchen/menuitem/${id}`),
+    /** Setările operaționale efective + cheile suprascrise (GET/PUT /api/v1/admin/settings). */
+    settings: () => get<AdminSettings>(`/api/v1/admin/settings`),
+    updateSettings: (payload: AdminSettingsUpdate) => put<AdminSettings>(`/api/v1/admin/settings`, payload),
   },
 
   /** Feedback pe feluri (bucătar și admin): note netezite, distribuție, tendință, comentarii anonime. */

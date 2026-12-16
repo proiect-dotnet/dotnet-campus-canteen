@@ -12,6 +12,7 @@ using dotnet_campus_canteen.Features.DailyMenus.GetPickupWindows;
 using dotnet_campus_canteen.Features.DailyMenus.AddMenuItemToDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.RemoveMenuItemFromDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.UpdateDailyMenu;
+using dotnet_campus_canteen.Features.ExchangeRates.GetExchangeRate;
 using dotnet_campus_canteen.Features.Forecasting.GetMenuItemForecast;
 using dotnet_campus_canteen.Features.Forecasting.GetOrderForecast;
 using dotnet_campus_canteen.Features.Forecasting.GetStockNeeds;
@@ -110,6 +111,9 @@ public static class HandlerExtensions
 
     // Reports
     services.AddScoped<IQueryHandler<GetDailyReportQuery, GetDailyReportResponse>, GetDailyReportHandler>();
+
+    // Exchange rate (display-only RON <-> EUR rate for the UI)
+    services.AddScoped<IQueryHandler<GetExchangeRateQuery, GetExchangeRateResponse>, GetExchangeRateHandler>();
 
     // Payments
     services.AddScoped<ICommandHandler<ConfirmPaymentCommand, ConfirmPaymentResponse>, ConfirmPaymentHandler>();

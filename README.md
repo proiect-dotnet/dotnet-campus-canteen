@@ -10,15 +10,24 @@ https://dotnet-campus-canteen.onrender.com
 - Student can view the daily menu
 - A Student can order food ( He can also cancel it)
   - A student can't cancel an order after `10:00AM`
+- Student can choose how to pay: **cash** (order is placed immediately) or **card** (order waits in `AwaitingPayment` until payment is confirmed)
 - Student can choose pickup window 
   - Each 15min pickup window accepts at most N order
 - Student can check order status
+- Prices are shown in **RON**, with a display-only EUR conversion from a live daily rate
+- The interface speaks **Romanian and English** (language + currency switcher)
 - Orders close at `10:00AM`
 - If 2 Students order the last portion at the same time, only one gets the order, the other gets rejected
 - If order does not get picked up, it gets marked as `NoShow` (+ Student penalty?)
+- Students can rate a picked-up order; kitchen sees the ratings (see *Feedback and stock alerts* below)
 
 ```
 *Order Statuses*
+AwaitingPayment (card orders, until payment confirmed)
+       |
+       v
+    Placed
+       |
 +--Preparing
 |
 +--Done / Ready for pickup
@@ -97,6 +106,95 @@ security scheme and a security requirement on the operations. A generated client
 `Authorization: Bearer <token>` on every `/api/v2/...` request; v1 routes need no header.
 A React + Vite + TypeScript frontend lives in [`web/`](web/README.md): it logs in with `keycloak-js` and sends `Authorization: Bearer <token>` on every `/api/v2/...` request.
 
+
+## Payments (cash vs card)
+
+An order carries a **payment method**, sent and returned as a **number** on the wire
+(`PaymentMethod`: `Cash = 0`, `Card = 1`). An omitted method means cash, so existing clients
+keep working.
+
+- **Cash** order: placed immediately (`Placed`), its payment row is `CashDue`. Nothing is
+  collected in the app; the amount is shown for information.
+- **Card** order: starts in **`AwaitingPayment`** and is **hidden from the kitchen** until
+  payment is confirmed. The create response carries a `paymentReference` and, when a real
+  provider is active, a `paymentClientSecret` for the browser SDK. Confirming the payment
+  moves the order to `Placed`, where the kitchen sees it. Failing the payment **cancels** the
+  order and **restocks** the ingredients.
+
+Order lifecycle with payment gating:
+
+```
+Card:  AwaitingPayment --confirm--> Placed --> Cooking --> ... --> PickedUp / NoShow
+                        --fail-----> Cancelled (+ restock)
+Cash:  Placed --> Cooking --> ... --> PickedUp / NoShow
+```
+
+Endpoints (the student order endpoints are additive — `paymentMethod` is optional):
+
+| Method and route | What it does |
+|---|---|
+| `POST /api/v2/me/orders` (and `POST /api/v1/orders`) | Accepts optional `paymentMethod`. Returns `status`, `paymentMethod`, `paymentReference`, `paymentClientSecret`. |
+| `POST /api/v1/payments/orders/{orderId}/confirm` | Confirms a card payment: order → `Placed`, payment → `Succeeded`. |
+| `POST /api/v1/payments/orders/{orderId}/fail?expired=&providerReference=` | Fails a card payment: order → `Cancelled`, stock returned. |
+| `POST /api/v1/payments/stripe/webhook` | The endpoint Stripe calls. Anonymous but **signature-verified** and idempotent. |
+
+- **Provider flag:** `Payments:Provider` is `"Fake"` by default (no keys, auto-confirms, good
+  for local runs and tests) or `"Stripe"`. Stripe keys live under
+  `Payments:Stripe:{SecretKey, WebhookSecret, PublishableKey}`; see
+  [`HOWTORUN.md`](HOWTORUN.md) for enabling Stripe test mode and forwarding the webhook with the
+  Stripe CLI.
+- **Apple Pay / Google Pay caveat:** the Payment Request wallet buttons need a trusted origin,
+  so they do **not** appear on plain `http://localhost`. Card entry still works; wallet buttons
+  show once the app is served over HTTPS on a real domain.
+- `Microsoft.Bcl.Cryptography` is pinned to `11.0.1` (addresses CVE-2026-128145).
+
+## Currency (RON canonical, live EUR display rate)
+
+Prices are stored and computed in **RON** (the canonical currency). EUR is a **display-only**
+conversion driven by a live rate:
+
+```
+GET /api/v1/exchange-rate
+-> { "base": "EUR", "quote": "RON", "ronPerEur": 4.97, "source": "Live", "fetchedAt": "2026-01-15T08:00:00Z" }
+```
+
+- The rate is polled **daily** from [Frankfurter](https://www.frankfurter.app/) (free, no API
+  key) and cached in SQLite. When no live rate is available the endpoint reports the fixed
+  fallback of **5.0** with `source: "Fallback"` and `fetchedAt: null`.
+- Options under `ExchangeRate`: `RefreshEnabled`, `RefreshIntervalHours` (default `24`),
+  `BaseCurrency` (`"EUR"`), `QuoteCurrency` (`"RON"`). The poller is disabled under the
+  `Testing` environment. See [`HOWTORUN.md`](HOWTORUN.md) to enable or disable it.
+
+## Admin runtime settings
+
+`GET` / `PUT /api/v1/admin/settings` expose the **operational** sections of `appsettings.json`
+(order cutoff, pickup-window limits, ready-time thresholds, last-minute offers, no-show penalty,
+data seeding) and let an admin change them **live, without a restart**.
+
+- The overrides are stored in a SQLite table and **overlay** `appsettings.json`: each request
+  reads the effective value, so a changed order cutoff takes effect on the next order with no
+  redeploy.
+- A `PUT` validates every value and is all-or-nothing: an out-of-range value returns `400` and
+  nothing is persisted. The response lists `overriddenKeys`.
+- **Secrets are excluded** — connection strings, Stripe keys and the like are never editable
+  here. The frontend admin page is at `/admin/setari`.
+
+## Internationalization (i18n)
+
+The frontend uses **react-i18next** with a language and currency switcher in the header.
+
+- **Romanian** is complete; **English** is scaffolded.
+- The currency switcher toggles between RON and the EUR display conversion (see *Currency*
+  above); amounts are still computed in RON.
+
+## Feedback and stock alerts (merged feature)
+
+Two features developed in parallel also live on this branch: **dish-rating feedback** (students
+rate picked-up orders; ratings feed the menu suggestion and are shown to the kitchen) and
+**live stock alerts + shopping list** (SignalR-pushed warnings when tomorrow's forecast outruns
+the stock). Their rules, endpoints and configuration are documented in
+[*Feedback pe feluri și alerte de stoc*](#feedback-pe-feluri-și-alerte-de-stoc) below and in
+[`docs/WEB_SETUP.md`](docs/WEB_SETUP.md).
 
 ## Real-time order notifications (outbox + RabbitMQ)
 

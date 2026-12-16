@@ -1,14 +1,17 @@
 using System.Net;
 using System.Net.Http.Json;
 using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Domain.Payments;
 using dotnet_campus_canteen.Features.Orders.CancelOrder;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
 using dotnet_campus_canteen.Features.Orders.GetOrderById;
 using dotnet_campus_canteen.Features.Orders.GetOrderReadyTime;
 using dotnet_campus_canteen.Features.Orders.GetOrders;
+using dotnet_campus_canteen.Features.Payments.ConfirmPayment;
 using dotnet_campus_canteen.Features.Students.GetStudentPenaltyStatus;
 using dotnet_campus_canteen.Infrastructure.Authentication;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 
 namespace dotnet_campus_canteen.Tests.Features.Me;
 
@@ -311,5 +314,184 @@ public class MyOrdersTests : MeTestBase
         dbScope.Db.Orders.Count(o => o.StudentId == studentId).Should().Be(3);
         var bunStock = await dbScope.Db.Stocks.FindAsync(Ingredient.Bun);
         bunStock!.Quantity.Should().Be(97);
+    }
+
+    // --- Payment method threading through POST /api/v2/me/orders (Task 4.1b) ---
+
+    /// <summary>Same body as <see cref="TomorrowOrder"/> plus an explicit numeric PaymentMethod.</summary>
+    private static object TomorrowOrderWithPayment(Guid menuItemId, PaymentMethod method)
+    {
+        var start = DateTime.UtcNow.Date.AddDays(1).AddHours(12);
+        return new
+        {
+            PickupWindow = new { Start = start, End = start.AddMinutes(15) },
+            Lines = new[] { new { MenuItemId = menuItemId, Quantity = 1 } },
+            PaymentMethod = method,
+        };
+    }
+
+    [Fact]
+    public async Task Given_ExplicitCashPayment_When_CreateMyOrder_Then_PlacedWithCashDuePaymentAndVisibleToKitchen()
+    {
+        // Arrange
+        var itemId = await CreateOrderableMenuItemAsync();
+        var ana = StudentClientFor("ana");
+        var studentId = await CreateProfileAsync(ana, "0744000020");
+
+        // Act
+        var response = await ana.PostAsJsonAsync("/api/v2/me/orders", TomorrowOrderWithPayment(itemId, PaymentMethod.Cash));
+
+        // Assert HTTP + body
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<CreateOrderResponse>();
+        body!.StudentId.Should().Be(studentId);
+        body.Status.Should().Be(OrderStatus.Placed);
+        body.PaymentMethod.Should().Be(PaymentMethod.Cash);
+        body.PaymentReference.Should().BeNull();
+        body.PaymentClientSecret.Should().BeNull();
+
+        // Assert DB: cash-due payment, order Placed.
+        using (var dbScope = CreateDbScope())
+        {
+            var order = await dbScope.Db.Orders.FindAsync(body.Id);
+            order!.Status.Should().Be(OrderStatus.Placed);
+            var payment = await dbScope.Db.Payments.FirstOrDefaultAsync(p => p.OrderId == body.Id);
+            payment!.Method.Should().Be(PaymentMethod.Cash);
+            payment.Status.Should().Be(PaymentStatus.CashDue);
+        }
+
+        // Visible to the kitchen immediately (anonymous board).
+        var kitchen = await Client.GetFromJsonAsync<List<GetOrdersResponse>>("/api/v1/orders");
+        kitchen.Should().ContainSingle(o => o.Id == body.Id);
+    }
+
+    [Fact]
+    public async Task Given_OmittedPaymentMethod_When_CreateMyOrder_Then_DefaultsToCash()
+    {
+        // Arrange
+        var itemId = await CreateOrderableMenuItemAsync();
+        var ana = StudentClientFor("ana");
+        await CreateProfileAsync(ana, "0744000021");
+
+        // Act: the legacy body without PaymentMethod.
+        var response = await ana.PostAsJsonAsync("/api/v2/me/orders", TomorrowOrder(itemId));
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<CreateOrderResponse>();
+        body!.Status.Should().Be(OrderStatus.Placed);
+        body.PaymentMethod.Should().Be(PaymentMethod.Cash);
+    }
+
+    [Fact]
+    public async Task Given_CardPayment_When_CreateMyOrder_Then_AwaitingPaymentHiddenFromKitchenThenConfirmedToPlaced()
+    {
+        // Arrange
+        var itemId = await CreateOrderableMenuItemAsync();
+        var ana = StudentClientFor("ana");
+        await CreateProfileAsync(ana, "0744000022");
+
+        // Act
+        var response = await ana.PostAsJsonAsync("/api/v2/me/orders", TomorrowOrderWithPayment(itemId, PaymentMethod.Card));
+
+        // Assert HTTP + body: AwaitingPayment, carries a provider reference. Under the Fake
+        // provider the client secret is null (nothing for a browser SDK to complete).
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<CreateOrderResponse>();
+        body!.Status.Should().Be(OrderStatus.AwaitingPayment);
+        body.PaymentMethod.Should().Be(PaymentMethod.Card);
+        body.PaymentReference.Should().NotBeNullOrEmpty();
+
+        // Assert DB: Pending card payment carrying the provider reference.
+        using (var dbScope = CreateDbScope())
+        {
+            var payment = await dbScope.Db.Payments.FirstOrDefaultAsync(p => p.OrderId == body.Id);
+            payment!.Method.Should().Be(PaymentMethod.Card);
+            payment.Status.Should().Be(PaymentStatus.Pending);
+            payment.ProviderReference.Should().Be(body.PaymentReference);
+        }
+
+        // Hidden from the kitchen while AwaitingPayment.
+        var kitchenBefore = await Client.GetFromJsonAsync<List<GetOrdersResponse>>("/api/v1/orders");
+        kitchenBefore.Should().NotContain(o => o.Id == body.Id);
+
+        // Act: confirm the payment (order-scoped endpoint).
+        var confirm = await Client.PostAsync($"/api/v1/payments/orders/{body.Id}/confirm", content: null);
+
+        // Assert: order Placed, payment Succeeded, now visible to the kitchen.
+        confirm.StatusCode.Should().Be(HttpStatusCode.OK);
+        var confirmBody = await confirm.Content.ReadFromJsonAsync<ConfirmPaymentResponse>();
+        confirmBody!.OrderStatus.Should().Be(OrderStatus.Placed);
+        confirmBody.PaymentStatus.Should().Be(PaymentStatus.Succeeded);
+
+        using (var dbScope = CreateDbScope())
+        {
+            (await dbScope.Db.Orders.FindAsync(body.Id))!.Status.Should().Be(OrderStatus.Placed);
+        }
+
+        var kitchenAfter = await Client.GetFromJsonAsync<List<GetOrdersResponse>>("/api/v1/orders");
+        kitchenAfter.Should().ContainSingle(o => o.Id == body.Id);
+    }
+
+    [Fact]
+    public async Task Given_CashAndCardOrders_When_GetMyOrders_Then_EachExposesItsPaymentMethod()
+    {
+        // Arrange
+        var itemId = await CreateOrderableMenuItemAsync();
+        var ana = StudentClientFor("ana");
+        await CreateProfileAsync(ana, "0744000023");
+
+        var cashRes = await ana.PostAsJsonAsync("/api/v2/me/orders", TomorrowOrderWithPayment(itemId, PaymentMethod.Cash));
+        var cashBody = await cashRes.Content.ReadFromJsonAsync<CreateOrderResponse>();
+        var cardRes = await ana.PostAsJsonAsync("/api/v2/me/orders", TomorrowOrderWithPayment(itemId, PaymentMethod.Card));
+        var cardBody = await cardRes.Content.ReadFromJsonAsync<CreateOrderResponse>();
+
+        // Act: a student sees their own order even while AwaitingPayment.
+        var response = await ana.GetAsync("/api/v2/me/orders");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<List<GetOrdersResponse>>();
+        body.Should().NotBeNull();
+        body!.Single(o => o.Id == cashBody!.Id).PaymentMethod.Should().Be(PaymentMethod.Cash);
+        body.Single(o => o.Id == cardBody!.Id).PaymentMethod.Should().Be(PaymentMethod.Card);
+    }
+
+    [Fact]
+    public async Task Given_CardOrder_When_GetMyOrderById_Then_ExposesCardPaymentMethod()
+    {
+        // Arrange
+        var itemId = await CreateOrderableMenuItemAsync();
+        var ana = StudentClientFor("ana");
+        await CreateProfileAsync(ana, "0744000024");
+        var cardRes = await ana.PostAsJsonAsync("/api/v2/me/orders", TomorrowOrderWithPayment(itemId, PaymentMethod.Card));
+        var cardBody = await cardRes.Content.ReadFromJsonAsync<CreateOrderResponse>();
+
+        // Act
+        var response = await ana.GetAsync($"/api/v2/me/orders/{cardBody!.Id}");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<GetOrderByIdResponse>();
+        body!.Id.Should().Be(cardBody.Id);
+        body.PaymentMethod.Should().Be(PaymentMethod.Card);
+    }
+
+    [Fact]
+    public async Task Given_CashOrder_When_GetMyOrderById_Then_ExposesCashPaymentMethod()
+    {
+        // Arrange
+        var itemId = await CreateOrderableMenuItemAsync();
+        var ana = StudentClientFor("ana");
+        await CreateProfileAsync(ana, "0744000025");
+        var orderId = await PlaceMyOrderAsync(ana, itemId);
+
+        // Act
+        var response = await ana.GetAsync($"/api/v2/me/orders/{orderId}");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<GetOrderByIdResponse>();
+        body!.PaymentMethod.Should().Be(PaymentMethod.Cash);
     }
 }

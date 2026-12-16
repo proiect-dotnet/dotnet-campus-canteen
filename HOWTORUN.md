@@ -271,3 +271,90 @@ docker compose up -d rabbitmq
 RABBITMQ_TEST=1 dotnet test dotnet-campus-canteen.IntegrationTests \
   --filter FullyQualifiedName~OutboxRabbitMqRelayTests
 ```
+
+## Payments: Fake provider (default) vs Stripe test mode
+
+The app ships with a **Fake** payment provider, so a plain `dotnet run` needs **no keys**:
+
+- `Payments:Provider` defaults to `"Fake"`. A card order auto-confirms through the same
+  `AwaitingPayment → Placed` path a real provider would drive, with no outbound call. The web
+  checkout's card screen works in this demo mode too.
+
+To enable **Stripe test mode**:
+
+1. Set the provider and your Stripe **test** keys (environment variables or `appsettings`):
+   ```bash
+   Payments__Provider=Stripe \
+   Payments__Stripe__SecretKey=sk_test_... \
+   Payments__Stripe__WebhookSecret=whsec_... \
+   Payments__Stripe__PublishableKey=pk_test_... \
+   dotnet run
+   ```
+2. In the web app, set `VITE_STRIPE_PUBLISHABLE_KEY=pk_test_...` in `web/.env.local` (see
+   `web/.env.example`), then rebuild/restart the dev server.
+3. Forward webhook events to your local API with the Stripe CLI, and use the signing secret it
+   prints as `Payments__Stripe__WebhookSecret`:
+   ```bash
+   stripe listen --forward-to http://localhost:5119/api/v1/payments/stripe/webhook
+   # (under Docker: http://localhost:10000/api/v1/payments/stripe/webhook)
+   ```
+   The webhook endpoint is anonymous but **signature-verified** and idempotent; an event without
+   a valid `Stripe-Signature` returns `400`.
+
+> **Apple Pay / Google Pay** wallet buttons require a trusted (HTTPS) origin and do not appear on
+> `http://localhost`. Card entry still works there; wallet buttons show once the app is served
+> over HTTPS on a real domain.
+
+## Exchange-rate poller (RON → EUR display rate)
+
+The EUR display rate is polled daily from Frankfurter (free, no key) and cached in SQLite;
+`GET /api/v1/exchange-rate` serves it, falling back to a fixed `5.0` when none is cached.
+
+- **Enable / disable** via `ExchangeRate:RefreshEnabled` (and `RefreshIntervalHours`, default
+  `24`). The poller is **off in the `Testing` environment**.
+  ```bash
+  ExchangeRate__RefreshEnabled=false dotnet run   # serve only the cached/fallback rate
+  ```
+
+## Database migrations and the --recreate-db / --fresh-db flags
+
+The EF Core migration chain, in order:
+
+```
+InitialCreate
+AddConcurrencyTokens
+AddOutboxMessages
+AddOfferClaims
+AddOrderFeedbackAndMenuEnhancements
+RemoveRedundantPrimaryKeyIndexes
+AddOrderPaymentMethod
+AddExchangeRateCache
+AddPayments
+AddAppSettings
+```
+
+An existing `campus_canteen.db` created before a schema change fails with errors like
+`no such column: ...`. Recreate it:
+
+- `--recreate-db` (or the Render env var `recreate-db=true`) drops and recreates the schema and
+  reseeds initial data on startup.
+- `--fresh-db` recreates the schema without the demo seed data.
+
+Check that the model and the migration snapshot agree (should print nothing / exit clean):
+
+```bash
+dotnet ef migrations has-pending-model-changes
+```
+
+## Running the full test suite on macOS (ML.NET filter)
+
+The **Forecasting** and **MenuSuggestions** suites use ML.NET native binaries that are not
+available on macOS-arm, so they fail there for lack of native support, not because of a code
+problem. Filter them out to run everything else:
+
+```bash
+dotnet test --filter "FullyQualifiedName!~Forecasting&FullyQualifiedName!~MenuSuggestions"
+```
+
+Do not try to "fix" those tests on macOS-arm; run them on a platform with the native ML.NET
+runtime (e.g. the CI Linux image).

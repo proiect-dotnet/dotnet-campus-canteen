@@ -2154,3 +2154,376 @@ live; integration 262/262 normal; unit 371 passing + 24 pre-existing ML.NET nati
 - **Category:** Code Style & Logging
 - **Short Problem:** DataSeeding hours flow into IOptionsSnapshot live, but the only consumer (the seeder) runs at `--recreate-db` startup, so the effect is observed on the next reseed, not on live traffic.
 - **Short Fix:** This is inherent to the seeder's lifecycle; documented in the Task 3.2 hand-off so the UI can label DataSeeding as "applies on next reseed". **Documented, no code change.**
+
+---
+
+## Code Review: 2026-12-16 19:30:00 - web (Task 3.2 Admin settings page)
+
+- **Scope:** `web/src/api/client.ts`, `web/src/api/types.ts`, `web/src/pages/admin/SettingsPage.tsx`, `web/src/App.tsx`, `web/src/components/Layout.tsx`, `web/src/styles.css`
+- **Total Issues Found:** 2 (0 High, 0 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-400-message-not-verbatim) | `web/src/pages/admin/SettingsPage.tsx:258` | Low | Error Handling & Results | 400 shows generic copy, not server text | Keep shared `errorMessage`; acceptable |
+| [Issue 2](#issue-2-unknown-cast-for-section-index) | `web/src/pages/admin/SettingsPage.tsx:122` | Low | Code Style & Logging | Double `as unknown as` cast to index doc | Scoped cast, kept local and typed |
+
+### Detailed Findings
+
+#### Issue 1: 400 Message Not Verbatim
+<a id="issue-1-400-message-not-verbatim"></a>
+- **File:Line:** `web/src/pages/admin/SettingsPage.tsx:258`
+- **Severity:** Low
+- **Category:** Error Handling & Results
+- **Short Problem:** A server 400 is surfaced through the shared `errorMessage(err)` helper, which maps status 400 to the generic Romanian copy "Cererea nu a putut fi procesată. Verifică datele introduse." rather than echoing the server's plain-string body.
+- **Short Fix:** Keep the shared helper for consistency with every other admin page; client-side bounds mirror the server so a 400 is a rare fallback.
+- **Context & Impact:** Client-side validation mirrors the documented field bounds and disables Save while invalid, so a 400 can only happen on a contract drift. Using `errorMessage` keeps error copy consistent with StockPage/ProductsPage. Verdict: intentional, no change.
+
+#### Issue 2: Unknown Cast for Section Index
+<a id="issue-2-unknown-cast-for-section-index"></a>
+- **File:Line:** `web/src/pages/admin/SettingsPage.tsx:122`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** `doc[section.group] as unknown as Record<string, unknown>` is used to index section values dynamically because the per-section interfaces lack a string index signature.
+- **Short Fix:** Cast is scoped to two helpers (`toFormState`, `buildPayload`) and never leaks the loose type outward; field access stays driven by the typed `SECTIONS` metadata.
+- **Context & Impact:** The alternative (string index signatures on every settings interface) would weaken the public types used by `api.admin.settings`. The cast is contained and the surrounding `SECTIONS` table enforces which fields exist. Verdict: acceptable trade-off, no change.
+
+---
+
+## Code Review: 2026-12-16 19:40:00 - Features/ExchangeRates (Wave 4 Task 4.0)
+
+- **Scope:** `Features/ExchangeRates/` (GetExchangeRate slice + endpoint group) plus registrations in `Features/EndpointExtensions.cs` and `Features/HandlerExtensions.cs`, and the new unit/integration tests.
+- **Total Issues Found:** 2 (0 High, 0 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-double-store-read-on-live-path) | `Features/ExchangeRates/GetExchangeRate/GetExchangeRateHandler.cs:42` | Low | Performance & Async | Second store read for timestamp on Live path | Accept as intentional; single indexed local lookup |
+| [Issue 2](#issue-2-source-enum-stringified-in-handler) | `Features/ExchangeRates/GetExchangeRate/GetExchangeRateHandler.cs:50` | Low | Code Style & Logging | `Source` stringified via `ToString()` in handler | Accept; guarantees string JSON contract without global config |
+
+### Detailed Findings
+
+#### Issue 1: Double Store Read on Live Path
+<a id="issue-1-double-store-read-on-live-path"></a>
+- **File:Line:** `Features/ExchangeRates/GetExchangeRate/GetExchangeRateHandler.cs:42`
+- **Severity:** Low
+- **Category:** Performance & Async
+- **Short Problem:** Second store read for timestamp on Live path
+- **Short Fix:** Accept as intentional; single indexed local lookup
+- **Context & Impact:** `CachedRateCurrencyConverter.GetEffectiveRate()` already reads the cached row (memoized per scope) but does not expose `FetchedAt`. To surface the timestamp the handler reads the store a second time on the Live path only. This is one extra indexed `FirstOrDefaultAsync` against a single-row-per-pair table on a local SQLite file, never a network call, and only when a live row exists. Reusing the converter as the source of truth for rate+source (so validation/fallback logic is not duplicated) is worth the one extra lookup. Verdict: acceptable trade-off, no change.
+- **Current Code:**
+  ```csharp
+  var effective = _converter.GetEffectiveRate();
+  DateTimeOffset? fetchedAt = null;
+  if (effective.Source == ExchangeRateSource.Live)
+  {
+    var cached = await _store.GetLatestAsync(_options.BaseCurrency, _options.QuoteCurrency);
+    fetchedAt = cached?.FetchedAt;
+  }
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change. Alternative (extend ICurrencyConverter to carry FetchedAt) would widen a
+  // Domain interface used widely for a display-only concern; keep the converter unchanged
+  // per task constraint and read the timestamp here.
+  ```
+
+#### Issue 2: Source Enum Stringified in Handler
+<a id="issue-2-source-enum-stringified-in-handler"></a>
+- **File:Line:** `Features/ExchangeRates/GetExchangeRate/GetExchangeRateHandler.cs:50`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** `Source` stringified via `ToString()` in handler
+- **Short Fix:** Accept; guarantees string JSON contract without global config
+- **Context & Impact:** The DTO types `Source` as `string` and the handler maps the enum with `effective.Source.ToString()`. The app has no global `JsonStringEnumConverter` for HTTP responses (enums otherwise serialize as numbers), and the frontend contract requires `"Live"`/`"Fallback"` strings. Typing the field as `string` makes the wire contract explicit and independent of global JSON settings, matching the enum names exactly. Verdict: intentional, no change.
+- **Current Code:**
+  ```csharp
+  effective.Source.ToString(), // "Live" | "Fallback"
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change. Keeps the "Live" | "Fallback" string contract explicit for the frontend.
+  ```
+
+---
+
+## Code Review: 2026-12-16 19:52:00 - web (Wave 4 Task 4.2 i18n + currency switcher)
+
+- **Scope:** `web/src` (files changed by Task 4.2)
+- **Total Issues Found:** 4 (1 High, 1 Medium, 2 Low) — all resolved
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-html-lang-not-updated) | `web/src/i18n/DisplaySettings.tsx:78` | High | Accessibility | `<html lang>` never updated on language change | Set `document.documentElement.lang` in the language effect |
+| [Issue 2](#issue-2-money-ignores-source-currency) | `web/src/api/labels.ts:159` | Medium | Correctness | EUR display divides any source by rate | Convert only RON source; pass other currencies through |
+| [Issue 3](#issue-3-rating-number-locale) | `web/src/pages/student/StudentMenu.tsx` | Low | i18n | Rating numbers hardcoded `ro-RO` | Format with the active locale |
+| [Issue 4](#issue-4-status-hint-stays-romanian) | `web/src/pages/student/OrderPage.tsx:143` | Low | i18n | Shared STATUS label/hint stays RO in EN | Documented limitation; shared label map out of scope |
+
+### Detailed Findings
+
+#### Issue 1: html lang not updated
+<a id="issue-1-html-lang-not-updated"></a>
+- **File:Line:** `web/src/i18n/DisplaySettings.tsx:78`
+- **Severity:** High
+- **Category:** Accessibility
+- **Short Problem:** `<html lang>` stayed `ro` after switching to English.
+- **Short Fix:** Set `document.documentElement.lang = language` in the effect that syncs i18next.
+- **Context & Impact:** Screen readers and hyphenation follow `<html lang>`; leaving it `ro` in EN mode mispronounces the UI. Resolved.
+
+#### Issue 2: money ignores source currency
+<a id="issue-2-money-ignores-source-currency"></a>
+- **File:Line:** `web/src/api/labels.ts:159`
+- **Severity:** Medium
+- **Category:** Correctness
+- **Short Problem:** EUR display converted any source amount by dividing by `ronPerEur`.
+- **Short Fix:** Convert to EUR only when the source currency is RON; format non-RON sources in their own currency.
+- **Context & Impact:** All converted pages pass RON today, so the bug was latent, but a non-RON item would be divided by ~5 and mislabelled. `money()` now reads the source currency and converts only RON→EUR. Resolved.
+
+#### Issue 3: rating number locale
+<a id="issue-3-rating-number-locale"></a>
+- **File:Line:** `web/src/pages/student/StudentMenu.tsx` (`DishRating`)
+- **Severity:** Low
+- **Category:** i18n
+- **Short Problem:** `toLocaleString("ro-RO")`/`toFixed(1)` rendered `4,5` under the English UI.
+- **Short Fix:** Format via `localeFor(language)`.
+- **Context & Impact:** Minor inconsistency; numbers now match the selected language. Resolved.
+
+#### Issue 4: status hint stays Romanian
+<a id="issue-4-status-hint-stays-romanian"></a>
+- **File:Line:** `web/src/pages/student/OrderPage.tsx:143`
+- **Severity:** Low
+- **Category:** i18n
+- **Short Problem:** `STATUS[...].label/.hint` come from the shared RO-only map in `labels.ts` and stay Romanian in EN mode.
+- **Short Fix:** Documented limitation — the shared status/allergen/reason label maps in `labels.ts` are out of scope for Task 4.2 and tracked as follow-up.
+- **Context & Impact:** Converting the shared domain-label maps is a larger follow-up affecting kitchen/admin pages too; left as noted follow-up.
+
+---
+
+## Code Review: 2026-12-16 20:10:00 - web (Task 4.1 Checkout + Stripe payment)
+
+- **Scope:** `web/src` (files changed for cash/card checkout + Stripe payment screen)
+- **Total Issues Found:** 4 (0 High, 2 Medium, 2 Low)
+- **Build:** `npm run build` (tsc -b + vite build) passes with no type errors.
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-v1-anonymous-endpoint-for-paymentmethod) | `web/src/api/client.ts:214` | Medium | Architecture & CQRS | Card order uses anonymous v1 endpoint | Document; v2 drops paymentMethod, send own studentId |
+| [Issue 2](#issue-2-stripe-missing-key-dead-end) | `web/src/pages/student/PaymentPage.tsx:110` | Medium | Error Handling & Results | Missing-key branch had no way out | Add abandon action to missing-key branch |
+| [Issue 3](#issue-3-duplicated-confirm-poll-state-machine) | `web/src/pages/student/PaymentPage.tsx:144` | Low | Code Style & Logging | Confirm→poll→navigate duplicated | Acceptable; two distinct flows, left as-is |
+| [Issue 4](#issue-4-cash-note-transient-on-refresh) | `web/src/pages/student/OrderPage.tsx:168` | Low | Code Style & Logging | Pay-at-pickup note only on nav state | Acceptable; it is a placement confirmation |
+
+### Detailed Findings
+
+#### Issue 1: v1 anonymous endpoint for paymentMethod
+<a id="issue-1-v1-anonymous-endpoint-for-paymentmethod"></a>
+- **File:Line:** `web/src/api/client.ts:214`
+- **Severity:** Medium
+- **Category:** Architecture & CQRS
+- **Short Problem:** Card order uses anonymous v1 endpoint instead of v2 `/me/orders`.
+- **Short Fix:** Documented; required because v2 drops `paymentMethod`.
+- **Context & Impact:** `CreateMyOrderRequest`/`CreateMyOrderCommand`/`CreateMyOrderHandler` (the `/api/v2/me/orders` slice the web normally uses) do not carry `PaymentMethod`, so every v2 order is Cash regardless of the body. The only student-reachable endpoint that honours `paymentMethod` is `POST /api/v1/orders`, which is anonymous and takes an explicit `StudentId`. The client sends the student's own id (from `api.me()` → `me.student.id`), and the bearer token is still attached by `request()`. This is a deliberate, backend-constrained choice (no backend change allowed).
+- **Resolution:** Kept, with a clear comment on `placeOrderWithPayment` explaining why v1 is used and that the method is a numeric enum on the wire.
+
+#### Issue 2: Stripe missing-key dead-end
+<a id="issue-2-stripe-missing-key-dead-end"></a>
+- **File:Line:** `web/src/pages/student/PaymentPage.tsx:110`
+- **Severity:** Medium
+- **Category:** Error Handling & Results
+- **Short Problem:** When a real client secret is present but `VITE_STRIPE_PUBLISHABLE_KEY` is missing, the screen only showed a message with no forward path.
+- **Short Fix:** Render the abandon action alongside the message so the student can cancel the AwaitingPayment order.
+- **Resolution:** Fixed — the missing-key branch now wraps the notice in `pay-panel` and includes `<PaymentActions>` (abandon). Build re-run clean.
+
+#### Issue 3: Duplicated confirm→poll state machine
+<a id="issue-3-duplicated-confirm-poll-state-machine"></a>
+- **File:Line:** `web/src/pages/student/PaymentPage.tsx:144`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** `StripeCardForm` and `SimulatePayment` share a confirm→poll→navigate shape.
+- **Short Fix:** Acceptable; the two paths differ (Stripe.js confirm vs confirm endpoint) and sharing a hook would add indirection for ~15 lines.
+- **Resolution:** Left as-is; both reuse the shared `pollUntilPlaced` helper (single timeout definition).
+
+#### Issue 4: Cash pay-at-pickup note transient on refresh
+<a id="issue-4-cash-note-transient-on-refresh"></a>
+- **File:Line:** `web/src/pages/student/OrderPage.tsx:168`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** The "pay at pickup" note is driven by router nav state (`paidCash`) and disappears on manual refresh.
+- **Short Fix:** Acceptable; the `Order` DTO does not expose `paymentMethod`, so cash cannot be re-derived after refresh. The note is a post-placement confirmation, and the order total + pickup code remain visible.
+- **Resolution:** Left as-is (backend DTO limitation; no backend change allowed).
+
+### Watch-list verification (per task)
+- **Publishable key**: read only from `import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY` via `web/src/api/stripe.ts`; never hardcoded; documented in `web/.env.example`.
+- **No confirm on real secret**: the Stripe path calls `stripe.confirmPayment(...)` then polls; it never calls `api.student.confirmPayment` (that is only the Fake/demo path).
+- **Polling timeout**: `pollUntilPlaced` is bounded by `POLL_TIMEOUT_MS = 30_000` with `POLL_INTERVAL_MS = 1500`; no infinite loop; stops early on Placed/Cancelled.
+- **i18n parity**: 149 keys in both `ro.json` and `en.json` (118 + 31 new `checkout` keys); verified by script.
+- **Missing pk handling**: cash + Fake "simulate" work with no key; real-secret path shows a clear message plus an abandon action.
+
+---
+
+## Code Review: 2026-12-16 20:09:51 - Task 4.1b (CreateMyOrder PaymentMethod + order read DTOs)
+
+- **Scope:** `Features/Me/CreateMyOrder`, `Features/Orders/GetOrders`, `Features/Orders/GetOrderById` (and the reused `Features/Orders/CreateOrder` card path, read-only)
+- **Total Issues Found:** 1 (0 High, 0 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-xml-doc-omits-paymentmethod) | `Features/Me/CreateMyOrder/CreateMyOrderRequest.cs:7` | Low | Code Style & Logging | Summary says "same body as POST /orders, without StudentId" but PaymentMethod now added | Comment already added inline; summary still accurate (v1 body also has PaymentMethod) |
+
+### Detailed Findings
+
+#### Issue 1: XML doc wording vs new field
+<a id="issue-1-xml-doc-omits-paymentmethod"></a>
+- **File:Line:** `Features/Me/CreateMyOrder/CreateMyOrderRequest.cs:7`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Request summary could be read as excluding PaymentMethod.
+- **Short Fix:** Inline comment on the parameter documents the numeric-enum wire format and Cash default; the "same body as POST /orders" summary remains literally true because the v1 `CreateOrderRequest` also carries an optional `PaymentMethod`.
+- **Context & Impact:** No runtime impact. The parameter is self-documented and mirrors `CreateOrderRequest` exactly, so the "same body minus StudentId" statement holds. No change required.
+- **Current Code:**
+  ```csharp
+  /// <summary>Same body as POST /orders, without StudentId: the student comes from the token.</summary>
+  public record CreateMyOrderRequest(
+      ...
+      PaymentMethod PaymentMethod = PaymentMethod.Cash);
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change needed: the inline parameter comment documents the Cash default and numeric wire format.
+  ```
+
+**Positive notes (no action):**
+- CreateMyOrder REUSES `CreateOrderHandler` via DI (`ICommandHandler<CreateOrderCommand, CreateOrderResponse>`); the card path (Payment row + CreatePaymentIntentAsync + stock reservation inside one `IUnitOfWork`, with restock/rollback on failure) is inherited verbatim with zero duplication. This is the lowest-risk option.
+- Read DTOs: `PaymentMethod` added as a defaulted parameter before the existing optional `HasFeedback`/`Feedback`, so all existing positional constructions stay valid; both `GetMyOrders` and `GetMyOrderById` inherit it through delegation and preserve it across their `with { ... }` feedback enrichment.
+- Numeric-enum wire format preserved (no `JsonStringEnumConverter` introduced).
+- The anonymous `/api/v1/orders` slice is untouched; `dotnet ef migrations has-pending-model-changes` reports no changes.
+
+---
+
+## Code Review: 2026-12-16 20:13:03 - Wave 4 Task 4.1c (web/ card-order repoint)
+
+- **Scope:** `web/src/api/client.ts`, `web/src/api/types.ts`, `web/src/pages/student/OrderPage.tsx`, `web/src/pages/student/StudentMenu.tsx`
+- **Total Issues Found:** 2 (0 High, 1 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-cash-note-ignores-navigation-success-coupling) | `web/src/pages/student/OrderPage.tsx:168` | Low | Code Style & Logging | Note now derives from order, not nav state | Confirmed intentional; keep |
+| [Issue 2](#issue-2-placeorder-return-type-widened) | `web/src/api/client.ts:207` | Medium | Error Handling & Results | `placeOrder` return type changed `Order`→`CreateOrderResult` | Safe; callers use subset, verified |
+
+### Detailed Findings
+
+#### Issue 1: Cash Note Decoupled From Navigation Success State
+<a id="issue-1-cash-note-ignores-navigation-success-coupling"></a>
+- **File:Line:** `web/src/pages/student/OrderPage.tsx:168`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Pay-at-pickup note previously gated on `navState.paidCash`; now gated on fetched `order.paymentMethod === Cash && status === Placed`.
+- **Short Fix:** Intentional per task; the navigation-state success toast (`cashPlacedNotice`) still uses `navState.paidCash`, so both behaviors coexist.
+- **Context & Impact:** The note now renders from persisted order data, so a hard refresh keeps showing it (the task goal). The one-time success notice remains navigation-state driven (additive). No regression: a cash order only shows the note while `Placed`; once it advances (Cooking/Ready/PickedUp) the note disappears, which is correct.
+- **Current Code:**
+  ```tsx
+  {status === OrderStatus.Placed && order.paymentMethod === PaymentMethod.Cash && (
+    <div className="panel pay-at-pickup" role="status">
+      <p className="pay-at-pickup__title">💶 {t("checkout.payAtPickup")}</p>
+      <p className="hint">{t("checkout.payAtPickupHint")}</p>
+    </div>
+  )}
+  ```
+- **Proposed Fix:** No change required.
+
+#### Issue 2: placeOrder Return Type Widened
+<a id="issue-2-placeorder-return-type-widened"></a>
+- **File:Line:** `web/src/api/client.ts:207`
+- **Severity:** Medium
+- **Category:** Error Handling & Results
+- **Short Problem:** Consolidated `placeOrderWithPayment` into `placeOrder`; return type changed from `Order` to `CreateOrderResult`.
+- **Short Fix:** Verified the single caller (StudentMenu) only reads `order.id` and branches on the chosen `paymentMethod`; the payment screen consumes `paymentClientSecret`/`total` from the created result. No other caller of the old plain `placeOrder` exists.
+- **Context & Impact:** `/api/v2/me/orders` now returns the payment-aware shape (status + paymentMethod + paymentReference + paymentClientSecret), so `CreateOrderResult` is the accurate type. `CreateOrderResult` is a structural superset for the fields callers read, so no caller breaks. `tsc -b` passes.
+- **Current Code:**
+  ```ts
+  placeOrder: (order: NewOrder) =>
+    post<CreateOrderResult>(`/me/orders`, {
+      pickupWindow: order.pickupWindow,
+      lines: order.lines,
+      acknowledgeAllergens: order.acknowledgeAllergens ?? false,
+      ...(order.paymentMethod !== undefined ? { paymentMethod: order.paymentMethod } : {}),
+    }),
+  ```
+- **Proposed Fix:** No change required; retained single consolidated method per task.
+
+**Positive notes (no action):**
+- Removed the Task 4.1 workaround that POSTed to anonymous `/api/v1/orders` with an explicit `studentId`. Card and cash both go through authenticated `POST /api/v2/me/orders`; the student is resolved from the bearer token.
+- `paymentMethod` kept as a numeric-enum wire value (0 Cash, 1 Card), matching `OrderStatus`/`Currency`; omitted from the body when not provided so default-Cash backend behavior is preserved for any future non-payment caller.
+- `Order` read type gained `paymentMethod`, so OrderPage's cash note survives a hard refresh.
+- No new i18n keys needed: reused existing `checkout.payAtPickup` / `checkout.payAtPickupHint`. ro/en parity unchanged (149 keys each).
+- No dependencies added; `package.json` untouched (no `npm install` run this session).
+
+---
+
+## Code Review: 2026-12-16 20:24:00 - Wave 5 end-to-end test (Features/EndToEnd)
+
+- **Scope:** `dotnet-campus-canteen.IntegrationTests/Features/EndToEnd/FullProductFlowTests.cs` and the `MeTestBase` helper added for it
+- **Total Issues Found:** 2 (0 High, 0 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-undisposed-derived-client) | `dotnet-campus-canteen.IntegrationTests/Features/EndToEnd/FullProductFlowTests.cs:38` | Low | Code Style & Logging | Derived WithWebHostBuilder client not disposed | Accept as existing pattern; dispose if tightened |
+| [Issue 2](#issue-2-repeated-db-scope-per-assert) | `dotnet-campus-canteen.IntegrationTests/Features/EndToEnd/FullProductFlowTests.cs:52` | Low | Performance & Async | New DB scope opened per status assert | Acceptable for test readability |
+
+### Detailed Findings
+
+#### Issue 1: Undisposed Derived Client
+<a id="issue-1-undisposed-derived-client"></a>
+- **File:Line:** `dotnet-campus-canteen.IntegrationTests/Features/EndToEnd/FullProductFlowTests.cs:38`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Derived WithWebHostBuilder client not disposed
+- **Short Fix:** Accept as the established test pattern (mirrors OrderFeedbackTests.KitchenAfter10)
+- **Context & Impact:** `KitchenAfterCutoff` builds a second host via `Factory.WithWebHostBuilder(...)` to advance the clock past the 10:00 cutoff so pickup can be recorded. That derived factory/client is not explicitly disposed. The test process is short-lived and the base `DisposeAsync` tears down the primary factory; the leak is bounded to the test run and matches the existing `OrderFeedbackTests.KitchenAfter10` helper, so it is intentionally consistent rather than a new defect.
+- **Current Code:**
+  ```csharp
+  var client = Factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
+  {
+      foreach (var d in s.Where(d => d.ServiceType == typeof(TimeProvider)).ToList())
+          s.Remove(d);
+      s.AddSingleton<TimeProvider>(clock);
+  })).CreateClient();
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change made: keeps parity with the existing KitchenAfter10 helper.
+  // If tightened repo-wide, track the derived WebApplicationFactory and dispose it in DisposeAsync.
+  ```
+
+#### Issue 2: Repeated DB Scope Per Assert
+<a id="issue-2-repeated-db-scope-per-assert"></a>
+- **File:Line:** `dotnet-campus-canteen.IntegrationTests/Features/EndToEnd/FullProductFlowTests.cs:52`
+- **Severity:** Low
+- **Category:** Performance & Async
+- **Short Problem:** New DB scope opened per status assert
+- **Short Fix:** Acceptable for test readability
+- **Context & Impact:** `GetOrderStatusAsync` opens a fresh EF scope on each call, and the cash path calls it twice. For an in-memory SQLite test this is negligible and keeps each assertion reading a fresh, untracked snapshot, which is the intended behavior. No change needed.
+- **Current Code:**
+  ```csharp
+  private async Task<OrderStatus> GetOrderStatusAsync(Guid orderId)
+  {
+      using var dbScope = CreateDbScope();
+      var order = await dbScope.Db.Orders.AsNoTracking().FirstAsync(o => o.Id == orderId);
+      return order.Status;
+  }
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change: fresh AsNoTracking reads per assertion are deliberate for an end-to-end walk.
+  ```

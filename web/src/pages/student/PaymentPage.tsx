@@ -1,0 +1,280 @@
+// Ecranul de plată cu cardul pentru o comandă în stare AwaitingPayment.
+//
+// Două căi, în funcție de ce întoarce backend-ul la crearea comenzii:
+//  (a) client secret real (provider Stripe) → randăm Stripe Payment Element și confirmăm cu
+//      Stripe.js. NU chemăm endpoint-ul confirm: webhook-ul backend-ului mută comanda în Placed
+//      după ce Stripe confirmă. După confirmarea din browser, interogăm comanda până ajunge Placed.
+//  (b) fără client secret (provider Fake / demo) → un buton „simulează plata (demo)" care cheamă
+//      api.student.confirmPayment(orderId), apoi interogăm până la Placed.
+//
+// Payment Element oferă automat Apple Pay / Google Pay unde browserul și domeniul le suportă;
+// altfel arată doar câmpurile de card (degradare grațioasă, fără cod în plus).
+import { ArrowLeft } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { api } from "../../api/client";
+import { errorMessage } from "../../api/errors";
+import { getStripe } from "../../api/stripe";
+import { OrderStatus, type Currency, type CreateOrderResult } from "../../api/types";
+import { ErrorState, ListSkeleton, Loading, Notice } from "../../components/States";
+import { useDisplaySettings, useMoney } from "../../i18n/DisplaySettings";
+import { useAsync } from "../../lib/useAsync";
+
+/** Amount in the order's own currency, plus an optional "EUR is estimated" hint. */
+interface Amount {
+  value: number;
+  currency: Currency;
+}
+
+/** Datele de plată: din starea de navigare (imediat după creare) sau reconstruite din comandă. */
+interface PaymentContext {
+  clientSecret: string | null;
+  amount: Amount | null;
+}
+
+const POLL_INTERVAL_MS = 1500;
+const POLL_TIMEOUT_MS = 30_000;
+
+/** Interoghează comanda până devine Placed sau până la timeout. Rezolvă cu true dacă a ajuns Placed. */
+async function pollUntilPlaced(orderId: string): Promise<boolean> {
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    try {
+      const order = await api.student.order(orderId);
+      if (order.status === OrderStatus.Placed) return true;
+      if (order.status === OrderStatus.Cancelled) return false;
+    } catch {
+      // O eroare punctuală de rețea nu oprește interogarea; reîncercăm până la timeout.
+    }
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+  }
+  return false;
+}
+
+export function PaymentPage() {
+  const { id = "" } = useParams();
+  const location = useLocation();
+  const created = (location.state as { created?: CreateOrderResult } | null)?.created ?? null;
+
+  // La navigarea directă din StudentMenu avem deja rezultatul creării (cu secretul); la reload sau
+  // acces direct îl luăm din comandă (fără secret: secretul nu se mai întoarce de la GET).
+  const ctx = useAsync<PaymentContext>(async () => {
+    if (created && created.id === id) {
+      return { clientSecret: created.paymentClientSecret, amount: created.total };
+    }
+    const order = await api.student.order(id);
+    return { clientSecret: null, amount: order.total };
+  }, [id]);
+
+  const { t } = useTranslation();
+
+  const back = (
+    <p className="eyebrow">
+      <Link to={`/student/comanda/${id}`} className="link link--icon">
+        <ArrowLeft size={16} aria-hidden="true" /> {t("checkout.backToOrder")}
+      </Link>
+    </p>
+  );
+
+  if (ctx.state.kind === "loading")
+    return (
+      <section className="narrow">
+        {back}
+        <ListSkeleton rows={2} label={t("checkout.loadingOrder")} />
+      </section>
+    );
+  if (ctx.state.kind === "error")
+    return (
+      <section className="narrow">
+        {back}
+        <ErrorState error={ctx.state.error} onRetry={ctx.reload} />
+      </section>
+    );
+
+  const { clientSecret, amount } = ctx.state.data;
+  const stripePromise = clientSecret ? getStripe() : null;
+
+  return (
+    <section className="narrow">
+      {back}
+      <h1 className="h1">{t("checkout.title")}</h1>
+      <PaymentAmount amount={amount} />
+
+      {clientSecret ? (
+        stripePromise ? (
+          <Elements stripe={stripePromise} options={{ clientSecret }}>
+            <StripeCardForm orderId={id} amount={amount} />
+          </Elements>
+        ) : (
+          // Secret real dar lipsește cheia publicabilă: nu putem iniția Stripe.js în browser.
+          // Arătăm mesajul + opțiunea de a renunța la comandă, ca studentul să nu rămână blocat.
+          <div className="panel pay-panel">
+            <Notice tone="error">{t("checkout.stripeMissingKey")}</Notice>
+            <PaymentActions orderId={id} disabled={false} />
+          </div>
+        )
+      ) : (
+        <SimulatePayment orderId={id} />
+      )}
+    </section>
+  );
+}
+
+/** Suma de plată + indiciu „EUR orientativ" când cursul nu e live. */
+function PaymentAmount({ amount }: { amount: Amount | null }) {
+  const { t } = useTranslation();
+  const money = useMoney();
+  const { currency, rateSource } = useDisplaySettings();
+  if (!amount) return null;
+  const showEurHint = currency === "EUR" && rateSource !== "Live";
+  return (
+    <div className="pay-amount">
+      <span className="pay-amount__label">{t("checkout.amountToPay")}</span>
+      <span className="pay-amount__value num">{money(amount.value, amount.currency)}</span>
+      {showEurHint && (
+        <span className="hint">{t("checkout.estimatedEurHint", { source: rateSource ?? "Fallback" })}</span>
+      )}
+    </div>
+  );
+}
+
+/** Formularul Stripe (în interiorul <Elements>). Confirmă plata, apoi interoghează până la Placed. */
+function StripeCardForm({ orderId, amount }: { orderId: string; amount: Amount | null }) {
+  const { t } = useTranslation();
+  const money = useMoney();
+  const navigate = useNavigate();
+  const stripe = useStripe();
+  const elements = useElements();
+  const [phase, setPhase] = useState<"idle" | "confirming" | "polling">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => () => void (mounted.current = false), []);
+
+  const busy = phase !== "idle";
+
+  async function pay() {
+    if (!stripe || !elements) return;
+    setError(null);
+    setPhase("confirming");
+    // redirect: "if_required" ținem fluxul pe aceeași pagină când se poate (fără redirect la 3DS).
+    const result = await stripe.confirmPayment({ elements, redirect: "if_required" });
+    if (result.error) {
+      if (!mounted.current) return;
+      // card_error / validation_error au mesaj prietenos; restul rămân în stare, lăsăm reîncercarea.
+      setError(result.error.message ?? t("checkout.failed"));
+      setPhase("idle");
+      return;
+    }
+    // Plata e confirmată de Stripe; backend-ul primește webhook-ul și mută comanda în Placed.
+    // Interogăm până vedem Placed (sau timeout).
+    if (!mounted.current) return;
+    setPhase("polling");
+    const placed = await pollUntilPlaced(orderId);
+    if (!mounted.current) return;
+    if (placed) {
+      navigate(`/student/comanda/${orderId}`, { state: { justPaid: true } });
+    } else {
+      setError(t("checkout.timeout"));
+      setPhase("idle");
+    }
+  }
+
+  return (
+    <div className="panel pay-panel">
+      {error && <Notice tone="error">{error}</Notice>}
+      <PaymentElement />
+      {phase === "polling" ? (
+        <Loading label={t("checkout.waitingConfirm")} />
+      ) : (
+        <button type="button" className="btn btn--primary" onClick={pay} disabled={!stripe || !elements || busy}>
+          {phase === "confirming"
+            ? t("checkout.paying")
+            : t("checkout.pay", { amount: amount ? money(amount.value, amount.currency) : "" }).trim()}
+        </button>
+      )}
+      <PaymentActions orderId={orderId} disabled={busy} />
+    </div>
+  );
+}
+
+/** Calea demo (provider Fake, fără secret): simulează plata chemând endpoint-ul confirm. */
+function SimulatePayment({ orderId }: { orderId: string }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [phase, setPhase] = useState<"idle" | "confirming" | "polling">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => () => void (mounted.current = false), []);
+  const busy = phase !== "idle";
+
+  async function simulate() {
+    setError(null);
+    setPhase("confirming");
+    try {
+      await api.student.confirmPayment(orderId);
+    } catch (err) {
+      if (!mounted.current) return;
+      setError(errorMessage(err));
+      setPhase("idle");
+      return;
+    }
+    if (!mounted.current) return;
+    setPhase("polling");
+    const placed = await pollUntilPlaced(orderId);
+    if (!mounted.current) return;
+    if (placed) {
+      navigate(`/student/comanda/${orderId}`, { state: { justPaid: true } });
+    } else {
+      setError(t("checkout.timeout"));
+      setPhase("idle");
+    }
+  }
+
+  return (
+    <div className="panel pay-panel">
+      <Notice tone="warning">{t("checkout.simulateHint")}</Notice>
+      {error && <Notice tone="error">{error}</Notice>}
+      <h2 className="h3">{t("checkout.simulateTitle")}</h2>
+      {phase === "polling" ? (
+        <Loading label={t("checkout.waitingConfirm")} />
+      ) : (
+        <button type="button" className="btn btn--primary" onClick={simulate} disabled={busy}>
+          {phase === "confirming" ? t("checkout.simulating") : t("checkout.simulate")}
+        </button>
+      )}
+      <PaymentActions orderId={orderId} disabled={busy} />
+    </div>
+  );
+}
+
+/** Acțiuni comune sub formularul de plată: renunță la comandă (anulare) sau întoarce-te la comandă. */
+function PaymentActions({ orderId, disabled }: { orderId: string; disabled: boolean }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [abandoning, setAbandoning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const abandon = useCallback(async () => {
+    setError(null);
+    setAbandoning(true);
+    try {
+      // Endpoint-ul de anulare acceptă acum și AwaitingPayment; comanda devine Cancelled.
+      await api.student.cancel(orderId);
+      navigate(`/student/comanda/${orderId}`, { state: { justAbandoned: true } });
+    } catch (err) {
+      setError(errorMessage(err, "cancelOrder"));
+      setAbandoning(false);
+    }
+  }, [navigate, orderId]);
+
+  return (
+    <div className="pay-panel__actions">
+      {error && <Notice tone="error">{error}</Notice>}
+      <button type="button" className="link link--danger" onClick={abandon} disabled={disabled || abandoning}>
+        {abandoning ? t("checkout.abandoning") : t("checkout.abandon")}
+      </button>
+    </div>
+  );
+}

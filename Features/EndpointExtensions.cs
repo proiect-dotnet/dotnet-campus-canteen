@@ -1,5 +1,6 @@
 using dotnet_campus_canteen.Features.Admin.Settings;
 using dotnet_campus_canteen.Features.DailyMenus;
+using dotnet_campus_canteen.Features.ExchangeRates;
 using dotnet_campus_canteen.Features.Forecasting;
 using dotnet_campus_canteen.Features.Kitchen;
 using dotnet_campus_canteen.Features.MenuItems;
@@ -30,6 +31,7 @@ public static class EndpointExtensions
     app.MapFeedbackEndpoints();
     app.MapStockAlertEndpoints();
     app.MapAdminSettingsEndpoints();
+    app.MapExchangeRateEndpoints();
 
     return app;
   }

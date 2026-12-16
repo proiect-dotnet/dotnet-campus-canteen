@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import {
@@ -9,8 +10,9 @@ import {
   isPickupWindowCrowdedError,
   isStudentSuspendedError,
 } from "../../api/errors";
-import { ACTIVE_STATUSES, STATUS, allergenLabel, money } from "../../api/labels";
-import { DIETARY_FILTER_TAGS, type MenuItem, type PickupRecommendation, type PickupWindowCapacity, type PickupWindowLoad } from "../../api/types";
+import { ACTIVE_STATUSES, STATUS, allergenLabel } from "../../api/labels";
+import { DIETARY_FILTER_TAGS, PaymentMethod, type MenuItem, type PickupRecommendation, type PickupWindowCapacity, type PickupWindowLoad } from "../../api/types";
+import { localeFor, useDisplaySettings, useMoney } from "../../i18n/DisplaySettings";
 import { Empty, ErrorState, Loading, Notice } from "../../components/States";
 import {
   friendlyDay,
@@ -46,6 +48,8 @@ const MAX_PORTIONS = 10;
 const LOW_SPOTS_THRESHOLD = 3;
 
 export function StudentMenu() {
+  const { t } = useTranslation();
+  const money = useMoney();
   const student = useStudent();
   const navigate = useNavigate();
   const canOrderToday = isBeforeCutoff();
@@ -59,6 +63,8 @@ export function StudentMenu() {
   // Devine true după ce backend-ul a refuzat comanda din cauza alergenilor; următorul click o trimite
   // cu acknowledgeAllergens = true (backend-ul decide, interfața doar cere confirmarea).
   const [needsAck, setNeedsAck] = useState(false);
+  // Metoda de plată aleasă la checkout (implicit numerar, ca până acum).
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(PaymentMethod.Cash);
   const myAllergies = new Set(student.allergies ?? []);
   const myAllergyNames = new Set((student.allergies ?? []).map((a) => allergenLabel(a).toLowerCase()));
   const myCustomAllergies = new Set((student.customAllergies ?? []).map((a) => a.toLowerCase()));
@@ -132,9 +138,9 @@ export function StudentMenu() {
     const selected = slotOptions.find((s) => s.minutes === slot);
     if (selected?.capacity?.isFull) {
       setSlot("");
-      setSlotNotice("Intervalul selectat anterior tocmai s-a completat și a fost deselectat. Te rugăm să alegi alt interval.");
+      setSlotNotice(t("menu.slotDeselected"));
     }
-  }, [slot, slotOptions]);
+  }, [slot, slotOptions, t]);
 
   const items = menu.state.kind === "ready" ? menu.state.data : [];
   const filteredItems = useMemo(() => {
@@ -189,7 +195,7 @@ export function StudentMenu() {
   async function placeOrder() {
     const selectedSlot = slotOptions.find((s) => s.minutes === slot);
     if (!selectedSlot || selectedSlot.capacity?.isFull) {
-      return setError("Alege un interval disponibil în care vii să ridici comanda.");
+      return setError(t("menu.chooseSlot"));
     }
     setBusy(true);
     setError(null);
@@ -199,8 +205,15 @@ export function StudentMenu() {
         pickupWindow: { start: selectedSlot.start, end: selectedSlot.end },
         lines: chosen.map((i) => ({ menuItemId: i.id, quantity: lines[i.id].quantity })),
         acknowledgeAllergens: needsAck,
+        paymentMethod,
       });
-      navigate(`/student/comanda/${order.id}`, { state: { justPlaced: true } });
+      if (paymentMethod === PaymentMethod.Card) {
+        // Comanda e în AwaitingPayment: mergem la ecranul de plată, cu rezultatul creării
+        // (inclusiv client secret-ul Stripe, care nu se mai întoarce de la GET).
+        navigate(`/student/plata/${order.id}`, { state: { created: order } });
+      } else {
+        navigate(`/student/comanda/${order.id}`, { state: { justPlaced: true, paidCash: true } });
+      }
     } catch (err) {
       if (isStudentSuspendedError(err)) {
         void refreshPenalty();
@@ -211,10 +224,7 @@ export function StudentMenu() {
       }
       const conflict = isAllergenConflict(err);
       setNeedsAck(conflict);
-      setError(
-        errorMessage(err, "placeOrder") +
-          (conflict ? " Dacă știi ce comanzi, apasă din nou pentru a confirma." : ""),
-      );
+      setError(errorMessage(err, "placeOrder") + (conflict ? t("menu.confirmAllergens") : ""));
       setBusy(false);
     }
   }
@@ -227,8 +237,14 @@ export function StudentMenu() {
       {active.state.kind === "ready" && active.state.data.length > 0 && (
         <Link className="active-order" to={`/student/comanda/${active.state.data[0].id}`}>
           <span>
-            Ai o comandă în lucru: <strong>{STATUS[active.state.data[0].status].label}</strong>, ridicare la{" "}
-            {formatTime(active.state.data[0].pickupWindow.start)}
+            <Trans
+              i18nKey="menu.activeOrder"
+              values={{
+                status: STATUS[active.state.data[0].status].label,
+                time: formatTime(active.state.data[0].pickupWindow.start),
+              }}
+              components={[<strong />]}
+            />
           </span>
           <span aria-hidden="true">→</span>
         </Link>
@@ -236,35 +252,33 @@ export function StudentMenu() {
 
       <PenaltyStatusBanner />
 
-      <h1 className="h1">Meniul de {titleDay}</h1>
+      <h1 className="h1">{t("menu.title", { day: titleDay })}</h1>
 
       <fieldset className="segmented" aria-describedby="cutoff-hint">
-        <legend className="visually-hidden">Ziua ridicării</legend>
+        <legend className="visually-hidden">{t("menu.dayLegend")}</legend>
         <label className={`segmented__item ${!canOrderToday ? "is-disabled" : ""}`}>
           <input type="radio" name="day" checked={date === today()} disabled={!canOrderToday} onChange={() => changeDay(today())} />
-          Azi
+          {t("menu.today")}
         </label>
         <label className="segmented__item">
           <input type="radio" name="day" checked={date === tomorrow()} onChange={() => changeDay(tomorrow())} />
-          Mâine
+          {t("menu.tomorrow")}
         </label>
       </fieldset>
       <p id="cutoff-hint" className="hint">
-        {canOrderToday
-          ? "Pentru azi poți comanda și anula până la 10:00."
-          : "Comenzile pentru azi s-au închis la 10:00. Poți comanda pentru mâine."}
+        {canOrderToday ? t("menu.cutoffOpen") : t("menu.cutoffClosed")}
       </p>
 
       <LastMinuteOffers />
 
-      {menu.state.kind === "loading" && <Loading label="Se încarcă meniul…" />}
+      {menu.state.kind === "loading" && <Loading label={t("menu.menuLoading")} />}
       {menu.state.kind === "error" && <ErrorState error={menu.state.error} onRetry={menu.reload} />}
       {menu.state.kind === "ready" && items.length === 0 && (
-        <Empty title={`Meniul de ${titleDay} nu a fost publicat încă.`}>
-          Bucătăria îl publică de obicei cu o zi înainte.{" "}
+        <Empty title={t("menu.notPublished", { day: titleDay })}>
+          {t("menu.notPublishedHint")}{" "}
           {date === today() && (
             <button type="button" className="link" onClick={() => changeDay(tomorrow())}>
-              Vezi meniul de mâine
+              {t("menu.seeTomorrow")}
             </button>
           )}
         </Empty>
@@ -272,14 +286,14 @@ export function StudentMenu() {
 
       {items.length > 0 && (
         <>
-          <div className="dietary-filter" role="group" aria-label="Filtrare după etichete dietetice">
+          <div className="dietary-filter" role="group" aria-label={t("menu.dietaryFilterLabel")}>
             <button
               type="button"
               className={`filter-pill ${selectedTags.length === 0 ? "is-active" : ""}`}
               onClick={() => setSelectedTags([])}
               aria-pressed={selectedTags.length === 0}
             >
-              Toate
+              {t("menu.filterAll")}
             </button>
             {DIETARY_FILTER_TAGS.map((tag) => {
               const activeTag = selectedTags.includes(tag);
@@ -298,9 +312,9 @@ export function StudentMenu() {
           </div>
 
           {filteredItems.length === 0 ? (
-            <Empty title="Niciun preparat nu corespunde filtrelor selectate.">
+            <Empty title={t("menu.noMatch")}>
               <button type="button" className="link" onClick={() => setSelectedTags([])}>
-                Resetează filtrele
+                {t("menu.resetFilters")}
               </button>
             </Empty>
           ) : (
@@ -319,7 +333,7 @@ export function StudentMenu() {
                       </div>
                       {item.description && <p className="dish__desc">{item.description}</p>}
                       {item.dietaryTags && item.dietaryTags.length > 0 && (
-                        <div className="dish__tags" aria-label="Etichete dietetice">
+                        <div className="dish__tags" aria-label={t("menu.dietaryTagsLabel")}>
                           {item.dietaryTags.map((tag) => (
                             <span key={tag} className="badge badge--done">
                               {tag}
@@ -329,7 +343,7 @@ export function StudentMenu() {
                       )}
                       {hasAllergens && (
                         <p className="dish__allergens">
-                          Conține:{" "}
+                          {t("menu.contains")}
                           {standardAllergens.map((a, idx) => {
                             const label = allergenLabel(a).toLowerCase();
                             const isMine = myAllergies.has(a) || myCustomAllergies.has(label);
@@ -337,7 +351,7 @@ export function StudentMenu() {
                               <span key={`std-${a}`}>
                                 {idx > 0 && ", "}
                                 {isMine ? (
-                                  <strong className="dish__allergen--mine">{label} (alergia ta)</strong>
+                                  <strong className="dish__allergen--mine">{t("menu.yourAllergen", { allergen: label })}</strong>
                                 ) : (
                                   label
                                 )}
@@ -352,7 +366,7 @@ export function StudentMenu() {
                               <span key={`cst-${lower}`}>
                                 {needsComma && ", "}
                                 {isMine ? (
-                                  <strong className="dish__allergen--mine">{custom} (alergia ta)</strong>
+                                  <strong className="dish__allergen--mine">{t("menu.yourAllergen", { allergen: custom })}</strong>
                                 ) : (
                                   custom
                                 )}
@@ -364,12 +378,12 @@ export function StudentMenu() {
                     </div>
                     <div className="dish__side">
                       <span className="price">{money(item.price, item.currency)}</span>
-                      <div className="stepper" role="group" aria-label={`Porții ${item.name}`}>
-                        <button type="button" onClick={() => setQuantity(item.id, qty - 1)} disabled={qty === 0} aria-label={`Scade o porție de ${item.name}`}>
+                      <div className="stepper" role="group" aria-label={t("menu.portionsLabel", { name: item.name })}>
+                        <button type="button" onClick={() => setQuantity(item.id, qty - 1)} disabled={qty === 0} aria-label={t("menu.decreasePortion", { name: item.name })}>
                           −
                         </button>
                         <output aria-live="polite">{qty}</output>
-                        <button type="button" onClick={() => setQuantity(item.id, qty + 1)} disabled={qty >= MAX_PORTIONS} aria-label={`Adaugă o porție de ${item.name}`}>
+                        <button type="button" onClick={() => setQuantity(item.id, qty + 1)} disabled={qty >= MAX_PORTIONS} aria-label={t("menu.increasePortion", { name: item.name })}>
                           +
                         </button>
                       </div>
@@ -381,9 +395,9 @@ export function StudentMenu() {
           )}
 
           <fieldset className="slot-picker" aria-describedby="slot-picker-hint">
-            <legend className="label">Când vii să ridici?</legend>
+            <legend className="label">{t("menu.whenPickup")}</legend>
             <p id="slot-picker-hint" className="hint">
-              Alege un interval de 15 minute. Ocuparea se actualizează automat.
+              {t("menu.slotHint")}
             </p>
             {rec && (
               <p className={`slot-reco ${rec.recommended ? "" : "slot-reco--none"}`} role="status">
@@ -391,9 +405,7 @@ export function StudentMenu() {
                   {rec.recommended && <span aria-hidden="true">★ </span>}
                   {rec.reason}
                 </strong>
-                <span className="slot-reco__how">
-                  Bara arată comenzile programate din capacitatea intervalului. Recomandarea ține cont și de cât durează gătitul.
-                </span>
+                <span className="slot-reco__how">{t("menu.recoHow")}</span>
               </p>
             )}
             {slotNotice && (
@@ -402,7 +414,7 @@ export function StudentMenu() {
               </Notice>
             )}
             {slotOptions.length === 0 ? (
-              <p className="hint">Nu mai sunt intervale disponibile pentru {titleDay}.</p>
+              <p className="hint">{t("menu.noSlots", { day: titleDay })}</p>
             ) : (
               <div className="slot-grid">
                 {slotOptions.map((opt) => {
@@ -434,19 +446,19 @@ export function StudentMenu() {
                         {cap &&
                           (isFull ? (
                             <span className="badge badge--problem">
-                              Complet ({cap.bookedCount}/{cap.maxCapacity})
+                              {t("menu.slotFull", { booked: cap.bookedCount, max: cap.maxCapacity })}
                             </span>
                           ) : isLow ? (
                             <span className="badge badge--soon">
-                              {cap.remainingSpots === 1 ? "Ultimul loc" : `Ultimele ${cap.remainingSpots} locuri`}
+                              {cap.remainingSpots === 1 ? t("menu.lastSpot") : t("menu.lastSpots", { count: cap.remainingSpots })}
                             </span>
                           ) : (
-                            <span className="badge badge--neutral">{cap.remainingSpots} libere</span>
+                            <span className="badge badge--neutral">{t("menu.freeSpots", { count: cap.remainingSpots })}</span>
                           ))}
                       </span>
                       {cap && !isFull && (
                         <span className="slot-card__meta num">
-                          {cap.bookedCount} / {cap.maxCapacity} locuri ocupate
+                          {t("menu.spotsBooked", { booked: cap.bookedCount, max: cap.maxCapacity })}
                         </span>
                       )}
                       {load && (
@@ -454,9 +466,9 @@ export function StudentMenu() {
                           <span className="slot-load__fill" style={{ width: `${load.loadPercent}%` }} />
                         </span>
                       )}
-                      {load?.isRecommended && !isFull && <span className="badge badge--done slot-card__reco">★ Recomandat</span>}
+                      {load?.isRecommended && !isFull && <span className="badge badge--done slot-card__reco">{t("menu.recommended")}</span>}
                       {load?.unavailableReason === "NotReadyInTime" && (
-                        <span className="slot-card__meta">Prea devreme: comanda nu e gata până atunci</span>
+                        <span className="slot-card__meta">{t("menu.notReadyInTime")}</span>
                       )}
                     </label>
                   );
@@ -467,22 +479,55 @@ export function StudentMenu() {
 
           <div className="checkout" aria-live="polite">
             {error && <Notice tone="error">{error}</Notice>}
+            <fieldset className="pay-method">
+              <legend className="label">{t("checkout.payWith")}</legend>
+              <div className="pay-method__options">
+                <label className={`pay-method__option ${paymentMethod === PaymentMethod.Cash ? "is-active" : ""}`}>
+                  <input
+                    type="radio"
+                    name="payment-method"
+                    checked={paymentMethod === PaymentMethod.Cash}
+                    onChange={() => setPaymentMethod(PaymentMethod.Cash)}
+                  />
+                  <span className="pay-method__name">{t("checkout.cash")}</span>
+                  <span className="pay-method__hint">{t("checkout.cashHint")}</span>
+                </label>
+                <label className={`pay-method__option ${paymentMethod === PaymentMethod.Card ? "is-active" : ""}`}>
+                  <input
+                    type="radio"
+                    name="payment-method"
+                    checked={paymentMethod === PaymentMethod.Card}
+                    onChange={() => setPaymentMethod(PaymentMethod.Card)}
+                  />
+                  <span className="pay-method__name">{t("checkout.card")}</span>
+                  <span className="pay-method__hint">{t("checkout.cardHint")}</span>
+                </label>
+              </div>
+            </fieldset>
             <div className="checkout__row">
               <div>
                 <span className="checkout__total">{money(total, currency)}</span>
                 <span className="checkout__count">
-                  {portions === 0 ? "Nimic ales încă" : `${portions} ${portions === 1 ? "porție" : "porții"}`}
+                  {portions === 0
+                    ? t("menu.nothingChosen")
+                    : t(portions === 1 ? "common.portionsOne" : "common.portionsOther", { count: portions })}
                 </span>
               </div>
               <button type="button" className="btn btn--primary" onClick={placeOrder} disabled={busy || portions === 0 || restricted}>
-                {busy ? "Se trimite…" : needsAck ? "Confirm și plasez comanda" : "Plasează comanda"}
+                {busy
+                  ? t("common.sending")
+                  : needsAck
+                    ? t("menu.confirmAndPlace")
+                    : paymentMethod === PaymentMethod.Card
+                      ? t("checkout.continueToPayment")
+                      : t("menu.placeOrder")}
               </button>
             </div>
             {restricted && (
               <p className="checkout__blocked" role="status">
-                Butonul este dezactivat: contul este restricționat
-                {restrictedUntilLabel ? ` până la ${restrictedUntilLabel}` : ""} din cauza celor{" "}
-                {penalty?.noShowCountLast30Days ?? 3} comenzi neridicate din ultimele 30 de zile.
+                {t("menu.blockedPrefix")}
+                {restrictedUntilLabel ? t("menu.blockedUntil", { date: restrictedUntilLabel }) : ""}
+                {t("menu.blockedSuffix", { count: penalty?.noShowCountLast30Days ?? 3 })}
               </p>
             )}
           </div>
@@ -497,21 +542,24 @@ export function StudentMenu() {
  * „prea puține evaluări" sub prag. Fără ele (API mai vechi), afișarea de dinainte.
  */
 function DishRating({ item }: { item: MenuItem }) {
+  const { t } = useTranslation();
+  const { language } = useDisplaySettings();
+  const locale = localeFor(language);
   const count = item.ratingCount ?? 0;
   if (count === 0) return null;
-  const evaluari = count === 1 ? "1 evaluare" : `${count} evaluări`;
+  const evaluari = count === 1 ? t("menu.ratingCountOne") : t("menu.ratingCountOther", { count });
   if (item.enoughRatings === true && item.smoothedRating != null)
     return (
-      <span className="badge badge--soon num" title="Nota medie de la studenți (netezită), din 5">
-        ★ {item.smoothedRating.toLocaleString("ro-RO", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}{" "}
-        <span className="visually-hidden">din 5</span>({evaluari})
+      <span className="badge badge--soon num" title={t("menu.ratingTitleSmoothed")}>
+        ★ {item.smoothedRating.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}{" "}
+        <span className="visually-hidden">{t("menu.ratingOutOf")}</span>({evaluari})
       </span>
     );
-  if (item.enoughRatings === false) return <span className="rating-note">prea puține evaluări ({evaluari})</span>;
+  if (item.enoughRatings === false) return <span className="rating-note">{t("menu.ratingTooFew", { label: evaluari })}</span>;
   if (item.averageRating == null) return null;
   return (
-    <span className="badge badge--soon num" title="Rating mediu de la studenți">
-      ★ {item.averageRating.toFixed(1)} ({item.ratingCount})
+    <span className="badge badge--soon num" title={t("menu.ratingTitleAverage")}>
+      ★ {item.averageRating.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ({item.ratingCount})
     </span>
   );
 }

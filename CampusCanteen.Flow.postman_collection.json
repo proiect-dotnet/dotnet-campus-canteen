@@ -16,6 +16,8 @@
     { "key": "studentId", "value": "", "type": "string" },
     { "key": "orderId", "value": "", "type": "string" },
     { "key": "cancelOrderId", "value": "", "type": "string" },
+    { "key": "cardOrderId", "value": "", "type": "string" },
+    { "key": "cardPaymentReference", "value": "", "type": "string" },
     { "key": "pickupStart", "value": "", "type": "string" },
     { "key": "pickupEnd", "value": "", "type": "string" },
     { "key": "menuDate", "value": "", "type": "string" }
@@ -574,6 +576,126 @@
               "raw": "{{baseUrl}}/api/v2/student/orders/{{cancelOrderId}}/cancel",
               "host": ["{{baseUrl}}"],
               "path": ["api", "v2", "student", "orders", "{{cancelOrderId}}", "cancel"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Card payment flow (/api/v2/me/orders)",
+      "description": "The payment-gated card flow on the authenticated student surface. PaymentMethod travels as a NUMBER (Cash=0, Card=1). A card order starts AwaitingPayment and is hidden from the kitchen until payment is confirmed; the Fake provider (default) means no real Stripe call is needed. The student is identified by the token, so no studentId is sent.",
+      "item": [
+        {
+          "name": "Place a card order (paymentMethod 1) -> AwaitingPayment",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var start = new Date(Date.now() + 2 * 60 * 60 * 1000);",
+                  "var end = new Date(start.getTime() + 15 * 60 * 1000);",
+                  "pm.collectionVariables.set('pickupStart', start.toISOString());",
+                  "pm.collectionVariables.set('pickupEnd', end.toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('AwaitingPayment with a provider reference', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.paymentMethod).to.eql(1);",
+                  "    pm.expect(json.paymentReference).to.be.a('string');",
+                  "    pm.collectionVariables.set('cardOrderId', json.id);",
+                  "    pm.collectionVariables.set('cardPaymentReference', json.paymentReference);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{studentToken}}" } ] },
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pickupWindow\": {\n    \"start\": \"{{pickupStart}}\",\n    \"end\": \"{{pickupEnd}}\"\n  },\n  \"lines\": [\n    { \"menuItemId\": \"{{menuItemId}}\", \"quantity\": 1 }\n  ],\n  \"acknowledgeAllergens\": true,\n  \"paymentMethod\": 1\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/me/orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "me", "orders"]
+            }
+          }
+        },
+        {
+          "name": "Confirm the card payment -> Placed (Fake provider)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/payments/orders/{{cardOrderId}}/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "payments", "orders", "{{cardOrderId}}", "confirm"]
+            }
+          }
+        },
+        {
+          "name": "Place a cash order (paymentMethod 0) -> Placed immediately",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var start = new Date(Date.now() + 2 * 60 * 60 * 1000);",
+                  "var end = new Date(start.getTime() + 15 * 60 * 1000);",
+                  "pm.collectionVariables.set('pickupStart', start.toISOString());",
+                  "pm.collectionVariables.set('pickupEnd', end.toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Cash order is Placed with no provider artifacts', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.paymentMethod).to.eql(0);",
+                  "    pm.expect(json.paymentReference).to.be.oneOf([null, undefined]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{studentToken}}" } ] },
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pickupWindow\": {\n    \"start\": \"{{pickupStart}}\",\n    \"end\": \"{{pickupEnd}}\"\n  },\n  \"lines\": [\n    { \"menuItemId\": \"{{menuItemId}}\", \"quantity\": 1 }\n  ],\n  \"acknowledgeAllergens\": true,\n  \"paymentMethod\": 0\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v2/me/orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v2", "me", "orders"]
             }
           }
         }

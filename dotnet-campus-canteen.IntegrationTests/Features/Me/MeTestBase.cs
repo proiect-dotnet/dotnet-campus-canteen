@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using dotnet_campus_canteen.Domain.Accounts;
+using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
 using dotnet_campus_canteen.Features.Me.CreateMyProfile;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
@@ -61,6 +62,21 @@ public abstract class MeTestBase : IntegrationTestBase
         {
             PickupWindow = new { Start = start, End = start.AddMinutes(15) },
             Lines = new[] { new { MenuItemId = menuItemId, Quantity = 1 } }
+        };
+    }
+
+    /// <summary>
+    /// A tomorrow order carrying an explicit PaymentMethod. The enum travels as a number
+    /// (Cash=0, Card=1), matching the wire format the v2/me slice expects.
+    /// </summary>
+    protected static object TomorrowOrder(Guid menuItemId, PaymentMethod paymentMethod)
+    {
+        var start = DateTime.UtcNow.Date.AddDays(1).AddHours(12);
+        return new
+        {
+            PickupWindow = new { Start = start, End = start.AddMinutes(15) },
+            Lines = new[] { new { MenuItemId = menuItemId, Quantity = 1 } },
+            PaymentMethod = paymentMethod,
         };
     }
 

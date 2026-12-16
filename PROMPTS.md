@@ -2332,3 +2332,177 @@ Două funcții aditive pe `elenathea/dev`. (1) **Feedbackul devine informație:*
 | `REVIEW.md` | Modified | Appended scoped review (1 High, 2 Medium, 3 Low); 3 resolved |
 
 - **Verification:** `dotnet build` clean. New settings unit tests + FsCheck properties + overlay-precedence tests pass; all 5 admin integration tests pass (incl. live-cutoff). Full unit suite 612 passed / 24 failed (all 24 the known ML.NET libMklImports/FftUtils failures in Forecasting/MenuSuggestions; no new failures). Full integration suite 314/314 pass with the ML.NET filter. `dotnet ef migrations add AddAppSettings` created; applied cleanly to a throwaway Data Source; `dotnet ef migrations has-pending-model-changes` reports no changes.
+
+## [2026-12-16] — Wave 3 Task 3.2: Pagina de setări operaționale (frontend)
+
+### Prompt
+Implementare Wave 3 Task 3.2 „Admin settings page (frontend)" în `web/` (React + Vite + TypeScript), fără a atinge backend-ul .NET. Pagina de admin consumă `GET/PUT /api/v1/admin/settings` (contractul livrat de Task 3.1): afișează cele șase secțiuni de setări efective, editare inline cu validare client după limitele documentate, badge „override activ"/„implicit" din `overriddenKeys`, hint de reseed pentru `DataSeeding`, salvare cu diff față de documentul încărcat, 200 cu Notice de succes + refresh, 400 prin `errorMessage`. Rută + intrare în nav de admin, copy în română, build curat. Fără runner de teste în proiect → demo manual în raport.
+
+### Fișiere create
+- `web/src/pages/admin/SettingsPage.tsx` — pagina de setări: `useAsync` pentru încărcare, formular pe secțiuni, validare pe câmp (număr/boolean/listă de întregi), badge override/implicit, hint reseed la DataSeeding, PUT doar cu câmpurile schimbate, Notice succes/eroare.
+
+### Fișiere existente modificate
+- `web/src/api/types.ts` — interfețe pentru documentul de setări, cele șase secțiuni și payload-ul PUT (totul opțional).
+- `web/src/api/client.ts` — `api.admin.settings()` (GET) și `api.admin.updateSettings(payload)` (PUT) spre `/api/v1/admin/settings`; `request` lasă neatinse rutele care încep deja cu `/api/` (restul primesc prefixul `/api/v2`).
+- `web/src/App.tsx` — rută `/admin/setari` sub guardul de admin existent.
+- `web/src/components/Layout.tsx` — intrarea de nav „Setări" în grupul de admin.
+- `web/src/styles.css` — câteva clase mici (`settings-section`, `settings-badge`, `settings-toggle`, `settings-reseed`) folosind token-urile existente.
+- `REVIEW.md` — review scopat pe fișierele web schimbate (0 High, 0 Medium, 2 Low; ambele acceptate motivat).
+
+### Decizii
+- Rutele spre `/api/v1/...` sunt lăsate neatinse de helperul `request` (care altfel adaugă `/api/v2`); nicio rută existentă nu începea cu `/api/`, deci schimbarea e sigură.
+- Editorul pentru listele de întregi (DataSeeding) e un câmp text cu valori separate prin virgulă, parsat la `number[]` cu validare de interval și non-gol.
+- Save trimite doar secțiunile/câmpurile schimbate față de documentul efectiv; dacă nimic nu s-a schimbat, afișează un mesaj fără a mai apela API-ul.
+- 400 se afișează prin `errorMessage` partajat (ca în StockPage/ProductsPage); validarea client oglindește limitele serverului, deci 400 e doar o plasă de siguranță.
+
+### Verificare
+- `npm run build` (tsc + vite) curat. Niciun runner de teste în proiect → secțiune de demo manual în raportul de task (nu s-a adăugat framework de test).
+
+### Prompt Log: 2026-12-16 19:41:00 - Expose live RON/EUR exchange rate over HTTP (Wave 4 Task 4.0)
+
+- **User Prompt:**
+  > Implement Wave 4 Task 4.0 "Expose the live RON/EUR exchange rate over HTTP": add a read-only CQRS query slice + thin endpoint GET /api/v1/exchange-rate returning the effective RON<->EUR rate (base, quote, ronPerEur, source Live/Fallback, fetchedAt) for the frontend, reading the cached/effective value from ICurrencyConverter (and the store for the timestamp) without triggering a network fetch. Register it following the existing pattern, keep it anonymous like other public read endpoints, add unit + integration tests, build and run the suites (ML.NET tests filtered out), run the code-review skill on the new files, fix High/Medium findings, and report the JSON contract.
+
+- **Summary:** Added a new `Features/ExchangeRates/GetExchangeRate` CQRS query slice and a thin anonymous endpoint `GET /api/v1/exchange-rate` that returns the effective display-only RON-per-EUR rate, its source (Live/Fallback), and the cached fetch time. The handler reads the already-resolved value from `ICurrencyConverter` and reads `IExchangeRateStore` only to surface `FetchedAt` on the Live path; no converter behavior changed and no EF migration was added.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/ExchangeRates/GetExchangeRate/GetExchangeRateQuery.cs` | Created | Parameterless query record for the effective rate |
+| `Features/ExchangeRates/GetExchangeRate/GetExchangeRateResponse.cs` | Created | DTO: base, quote, ronPerEur, source (string), fetchedAt (nullable) |
+| `Features/ExchangeRates/GetExchangeRate/GetExchangeRateHandler.cs` | Created | Reads effective rate+source from converter, timestamp from store on Live path |
+| `Features/ExchangeRates/GetExchangeRate/GetExchangeRateEndpoint.cs` | Created | Thin GET endpoint delegating to the query handler |
+| `Features/ExchangeRates/ExchangeRateEndpoints.cs` | Created | Maps the anonymous `/api/v1/exchange-rate` group |
+| `Features/EndpointExtensions.cs` | Modified | Registered `MapExchangeRateEndpoints()` in MapEndpoints |
+| `Features/HandlerExtensions.cs` | Modified | Registered `GetExchangeRateHandler` as scoped IQueryHandler |
+| `dotnet-campus-canteen.UnitTests/Features/ExchangeRates/GetExchangeRateHandlerTests.cs` | Created | Handler unit tests: Live+timestamp, Fallback+null, no store read on Fallback |
+| `dotnet-campus-canteen.IntegrationTests/Features/ExchangeRates/GetExchangeRateTests.cs` | Created | Endpoint tests: 200 Fallback (5.0) empty cache, 200 Live after seeding a row |
+| `REVIEW.md` | Modified | Appended scoped review (0 High, 0 Medium, 2 Low; both accepted with rationale) |
+
+- **Verification:** `dotnet build` clean (0 warnings, 0 errors). New tests: 3 unit + 2 integration pass. Full suites with ML.NET filtered (`FullyQualifiedName!~Forecasting&FullyQualifiedName!~MenuSuggestions`): UnitTests 577 passed, IntegrationTests 344 passed. `dotnet ef migrations has-pending-model-changes`: no changes since last migration (no migration added). Code-review skill run on the new files produced only two Low findings, both intentional and accepted.
+
+### Prompt Log: 2026-12-16 19:53:00 - Wave 4 Task 4.2 i18n framework + language/currency switcher
+
+- **User Prompt:**
+  > Implement Wave 4 Task 4.2 "i18n framework + language/currency switcher" in the React + Vite + TypeScript frontend at web/. Introduce react-i18next with complete Romanian + scaffolded English locales, a header dropdown switching both UI language and display currency (RON <-> EUR via the live backend rate), persisted to localStorage. Extend money(), add api.exchangeRate(), convert the reference pages (OrderPage, MyOrders, StudentMenu) and shared chrome, keep the build clean, run the code-review skill, and report for Task 4.1 to build on.
+
+- **Summary:** Added react-i18next/i18next with `ro`/`en` resources (118 matching keys), a `DisplaySettingsProvider` context that persists language+currency to localStorage and fetches the EUR→RON rate, a header `LanguageCurrencySwitcher`, an extended display-only `money()` and `useMoney()` hook, `api.exchangeRate()` over an anonymous GET, and converted the three student reference pages plus the Layout chrome to `t()` keys. Build passes; code review findings (1 High, 1 Medium, 2 Low) resolved.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `web/package.json` | Modified | Added react-i18next, i18next, i18next-browser-languagedetector deps |
+| `web/src/i18n/index.ts` | Created | Initialize i18next with ro/en resources, fallback ro |
+| `web/src/i18n/ro.json` | Created | Romanian locale for migrated strings, grouped by area |
+| `web/src/i18n/en.json` | Created | English locale with matching keys |
+| `web/src/i18n/DisplaySettings.tsx` | Created | Context/hook for language+currency, localStorage, rate fetch, useMoney |
+| `web/src/components/LanguageCurrencySwitcher.tsx` | Created | Header dropdowns for language and currency |
+| `web/src/components/Layout.tsx` | Modified | Translated nav/chrome, mounted the switcher |
+| `web/src/api/labels.ts` | Modified | Extended money() with display currency/locale conversion |
+| `web/src/api/client.ts` | Modified | Added anonymous getAnonymous + api.exchangeRate() |
+| `web/src/api/types.ts` | Modified | Added ExchangeRate interface |
+| `web/src/main.tsx` | Modified | Wrapped app in DisplaySettingsProvider, imported i18n init |
+| `web/src/pages/student/OrderPage.tsx` | Modified | Converted strings to t() keys, used useMoney |
+| `web/src/pages/student/MyOrders.tsx` | Modified | Converted strings to t() keys, used useMoney |
+| `web/src/pages/student/StudentMenu.tsx` | Modified | Converted strings to t() keys, locale-aware numbers, useMoney |
+| `web/src/styles.css` | Modified | Added .switcher/.topbar__end styling |
+| `REVIEW.md` | Modified | Appended the Task 4.2 code-review session |
+
+- **Verification:** `npm run build` (tsc -b + vite build) passes with no type errors. Locale key parity verified (118 keys in both ro and en). package.json diff limited to the three i18n deps (no allowScripts injection). Code review findings resolved and re-built clean.
+
+### Prompt Log: 2026-12-16 20:12:00 - Wave 4 Task 4.1 Checkout cash/card + Stripe payment screen
+
+- **User Prompt:**
+  > Implement Wave 4 Task 4.1 "Checkout with cash/card choice + Stripe payment screen" in the React + Vite + TypeScript frontend at web/. Let a student choose Cash or Card at order submission. Cash goes straight to the kitchen with a pay-at-pickup note. Card routes to a Stripe Payment Element screen; after Stripe confirms via the backend webhook, poll the order until Placed. Support the Fake provider (no client secret) with a dev "simulate payment" action. Handle failure/cancel, degrade to card-only when wallets are unavailable, add Stripe deps, read the publishable key from Vite env, keep i18n parity, use useMoney, run the code-review skill. No backend changes.
+
+- **Summary:** Added `@stripe/stripe-js` + `@stripe/react-stripe-js`; a Cash/Card selector in `StudentMenu`; a `PaymentPage` at `/student/plata/:id` that renders the Stripe Payment Element (real client secret) or a Fake-provider "simulate payment (demo)" button, confirms, then polls the order to `Placed` with a 30s timeout; failure/retry and abandon (cancel) handling; `OrderPage` notices for cash/paid/abandoned plus an AwaitingPayment resume-payment panel. The Card path posts to `POST /api/v1/orders` (with the student's own id) because the v2 `/me/orders` slice drops `paymentMethod`; the enum is a number on the wire (Cash=0, Card=1). Build passes; code review (0 High, 2 Medium, 2 Low) resolved.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `web/package.json` | Modified | Added @stripe/stripe-js + @stripe/react-stripe-js (diff scoped to these two) |
+| `web/package-lock.json` | Modified | Lockfile updated for the two Stripe deps |
+| `web/.env.example` | Modified | Documented VITE_STRIPE_PUBLISHABLE_KEY (publishable only, optional) |
+| `web/src/api/types.ts` | Modified | Added OrderStatus.AwaitingPayment, PaymentMethod/PaymentStatus enums, CreateOrderResult, ConfirmPaymentResult |
+| `web/src/api/client.ts` | Modified | Added NewPaidOrder, placeOrderWithPayment (POST /api/v1/orders), confirmPayment |
+| `web/src/api/labels.ts` | Modified | Added STATUS entry for AwaitingPayment |
+| `web/src/api/stripe.ts` | Created | loadStripe memoized from env publishable key; null when key absent |
+| `web/src/pages/student/PaymentPage.tsx` | Created | Payment screen: Elements+PaymentElement / Fake simulate, confirm, poll-to-Placed, retry/abandon |
+| `web/src/pages/student/StudentMenu.tsx` | Modified | Cash/Card selector; routes Card to /student/plata/:id, Cash to order page |
+| `web/src/pages/student/OrderPage.tsx` | Modified | Cash/paid/abandoned notices, pay-at-pickup note, AwaitingPayment resume panel |
+| `web/src/App.tsx` | Modified | Added the /student/plata/:id route (single line) |
+| `web/src/i18n/ro.json` | Modified | Added `checkout` key group (31 keys) |
+| `web/src/i18n/en.json` | Modified | Added matching `checkout` key group (31 keys) |
+| `web/src/styles.css` | Modified | Added pay-method / pay-amount / pay-panel / pay-at-pickup styles |
+| `REVIEW.md` | Modified | Appended the Task 4.1 code-review session |
+
+- **Verification:** `npm run build` (tsc -b + vite build) passes with no type errors. i18n key parity verified (149 keys in both ro and en; 118 + 31 new). package.json diff limited to the two Stripe deps (no allowScripts/overrides injected). Code-review findings resolved and re-built clean.
+
+### Prompt Log: 2026-12-16 20:09:51 - Thread PaymentMethod through /api/v2/me/orders + expose on order read DTOs (Wave 4 Task 4.1b)
+
+- **User Prompt:**
+  > Implement Wave 4 Task 4.1b: thread PaymentMethod through the student's real authenticated order endpoint (POST /api/v2/me/orders) and expose paymentMethod on the order read DTOs, mirroring the anonymous /api/v1/orders slice. Keep the numeric-enum wire format. Backend only.
+
+- **Summary:** Threaded an optional numeric `PaymentMethod` (default Cash) through the CreateMyOrder request/command/endpoint into the reused CreateOrderHandler, so a card order via the authenticated endpoint now yields AwaitingPayment + a Pending Payment + (Stripe) a client secret, identical to /api/v1/orders. Exposed `PaymentMethod` on the `GetOrders`/`GetOrderById` read DTOs (inherited by GetMyOrders/GetMyOrderById) so the UI can distinguish cash from card after a refresh. No schema change; the anonymous v1 slice is untouched.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Me/CreateMyOrder/CreateMyOrderRequest.cs` | Modified | Added optional PaymentMethod (default Cash, numeric wire format) |
+| `Features/Me/CreateMyOrder/CreateMyOrderCommand.cs` | Modified | Added PaymentMethod field passed to CreateOrderCommand |
+| `Features/Me/CreateMyOrder/CreateMyOrderHandler.cs` | Modified | Forwarded PaymentMethod into the reused CreateOrderCommand |
+| `Features/Me/CreateMyOrder/CreateMyOrderEndpoint.cs` | Modified | Passed request.PaymentMethod into CreateMyOrderCommand |
+| `Features/Orders/GetOrders/GetOrdersResponse.cs` | Modified | Added defaulted PaymentMethod field (additive, backward compatible) |
+| `Features/Orders/GetOrders/GetOrdersHandler.cs` | Modified | Mapped order.PaymentMethod into the response |
+| `Features/Orders/GetOrderById/GetOrderByIdResponse.cs` | Modified | Added defaulted PaymentMethod field (additive, backward compatible) |
+| `Features/Orders/GetOrderById/GetOrderByIdHandler.cs` | Modified | Mapped order.PaymentMethod into the response |
+| `dotnet-campus-canteen.IntegrationTests/Features/Me/MyOrdersTests.cs` | Modified | Added 6 tests: cash/card/omitted create paths + paymentMethod on GetMyOrders/GetMyOrderById |
+| `REVIEW.md` | Modified | Appended the Task 4.1b code-review session |
+
+- **Verification:** `dotnet build` clean (0 warnings, 0 errors). `dotnet ef migrations has-pending-model-changes` reports no changes. Targeted tests (MyOrders/Payments/GetOrders) 29/29 passed; full suites with ML.NET filtered (`FullyQualifiedName!~Forecasting&FullyQualifiedName!~MenuSuggestions`) green: 4 + 577 + 350 = 931 passed, 0 failed. Code-review scoped to the touched slices found 1 Low (no action needed).
+
+### Prompt Log: 2026-12-16 20:13:03 - Repoint card-order flow to authenticated v2 endpoint (Task 4.1c)
+
+- **User Prompt:**
+  > Implement Wave 4 Task 4.1c "Repoint the frontend card-order flow to the authenticated v2 endpoint" (web/ only). Repoint the card/cash place-order call from anonymous POST /api/v1/orders (with explicit studentId) back to authenticated POST /api/v2/me/orders passing paymentMethod; add paymentMethod to the Order read type; make OrderPage derive the cash "pay at pickup" note from the fetched order so it survives a hard refresh; reuse existing i18n keys with ro/en parity; npm run build must pass; run the code-review skill and fix High/Medium findings.
+
+- **Summary:** Consolidated the Task 4.1 `placeOrderWithPayment` workaround into a single `placeOrder` method hitting authenticated `POST /api/v2/me/orders` with an optional numeric `paymentMethod` (no explicit studentId). Added `paymentMethod` to the `Order` read type and reworked OrderPage so the cash pay-at-pickup note derives from the fetched order (persists across refresh) while the navigation-state success toast stays.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `web/src/api/client.ts` | Modified | Consolidated place-order to authenticated /me/orders with optional paymentMethod; removed v1 studentId workaround |
+| `web/src/api/types.ts` | Modified | Added numeric paymentMethod field to Order read type and NewOrder input |
+| `web/src/pages/student/StudentMenu.tsx` | Modified | Call consolidated placeOrder without explicit studentId |
+| `web/src/pages/student/OrderPage.tsx` | Modified | Derive cash pay-at-pickup note from fetched order paymentMethod (survives refresh) |
+| `REVIEW.md` | Modified | Appended Task 4.1c code-review session (2 findings, both no-action) |
+
+- **Verification:** `npm run build` (tsc -b + vite build) passed with no type errors. i18n leaf-key parity confirmed at 149 ro / 149 en (no keys added). package.json unchanged (no npm install run). Code-review appended to REVIEW.md: 0 High, 1 Medium, 1 Low — both validated as safe/intentional, no code changes required.
+
+### Prompt Log: 2026-12-16 20:25:00 - Wave 5 Task 5.1: integration, docs, and end-to-end verification
+
+- **User Prompt:**
+  > Implement Wave 5 Task 5.1 "Integration, documentation, and end-to-end verification": wire up docs (README/HOWTORUN/WEB_SETUP) for payments, currency, admin settings, i18n and the migration chain; extend both Postman collections with exchange-rate, payment (cash/card/confirm/fail/webhook) and admin-settings requests; add one end-to-end integration test walking cash + card + settings-affects-behavior with the Fake provider; optionally extend e2e.mjs; then build, run the full suite with the ML.NET filter, run the web build, confirm the EF snapshot is clean, run the code-review skill on the new test, and report the final full-stack status. Do not change feature behavior.
+
+- **Summary:** Documented the payment-gated order flow, RON-canonical currency with a live EUR display rate, runtime admin settings, i18n, and the EF migration chain across README/HOWTORUN/WEB_SETUP. Added exchange-rate, payment, and admin-settings requests to both Postman collections (valid JSON), a readable end-to-end integration test (cash, card, settings), and an exchange-rate + cash-order check to the web e2e script. Full suite (ML.NET filtered), web build, and EF snapshot all green.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `README.md` | Modified | Added Payments, Currency, Admin settings, i18n sections; AwaitingPayment in status diagram and functionalities |
+| `HOWTORUN.md` | Modified | Added Fake vs Stripe run steps, webhook CLI, exchange-rate toggle, migration chain, recreate/fresh-db flags, ML.NET filter |
+| `docs/WEB_SETUP.md` | Modified | Added section 11: cash/card payment, Stripe key, RON/EUR switcher, i18n, admin settings page |
+| `CampusCanteenAPI.postman_collection.json` | Modified | Added exchange-rate, payments (cash/card/confirm/fail/webhook), admin-settings folders; new vars |
+| `CampusCanteen.Flow.postman_collection.json` | Modified | Added stage 6: card + cash flow via /api/v2/me/orders with confirm |
+| `dotnet-campus-canteen.IntegrationTests/Features/EndToEnd/FullProductFlowTests.cs` | Created | End-to-end test: cash->PickedUp, card AwaitingPayment->confirm->visible, settings cutoff change |
+| `dotnet-campus-canteen.IntegrationTests/Features/Me/MeTestBase.cs` | Modified | Added TomorrowOrder overload carrying a numeric PaymentMethod |
+| `web/scripts/e2e.mjs` | Modified | Added public exchange-rate check and cash-order paymentMethod assertion |
+| `REVIEW.md` | Modified | Appended code-review session for the new end-to-end test (2 Low, 0 High/Medium) |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Full suite with ML.NET filter (`FullyQualifiedName!~Forecasting&FullyQualifiedName!~MenuSuggestions`): Tests 4 passed, UnitTests 577 passed, IntegrationTests 353 passed; 0 failed, 0 skipped. `npm run build` (web) succeeded. `dotnet ef migrations has-pending-model-changes`: "No changes have been made to the model since the last migration." Both Postman collections validated as JSON; `node --check scripts/e2e.mjs` passed.

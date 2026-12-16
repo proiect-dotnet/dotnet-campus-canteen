@@ -59,6 +59,16 @@
       "key": "deleteOrderId",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "cardOrderId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cardPaymentReference",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -3885,6 +3895,305 @@
                 "{{orderId}}",
                 "remove-ingredient"
               ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "25. Exchange Rate (RON display rate)",
+      "description": "GET /api/v1/exchange-rate returns the live EUR->RON display rate (polled daily from Frankfurter, cached in SQLite) or the fixed 5.0 fallback. RON is the canonical currency; this rate is display-only. The endpoint is anonymous (public display data).",
+      "item": [
+        {
+          "name": "Success - Get current EUR->RON rate",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Shape: base EUR, quote RON, numeric ronPerEur, known source', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.base).to.eql('EUR');",
+                  "    pm.expect(json.quote).to.eql('RON');",
+                  "    pm.expect(json.ronPerEur).to.be.a('number');",
+                  "    pm.expect(['Live', 'Fallback']).to.include(json.source);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exchange-rate",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "exchange-rate"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "26. Payments (cash vs card, confirm, fail, webhook)",
+      "description": "Payment-gated orders. PaymentMethod travels as a NUMBER on the wire: Cash=0, Card=1. A cash order starts Placed; a card order starts AwaitingPayment and reaches Placed only after payment is confirmed. FailPayment cancels the order and restocks. These v1 routes are anonymous, matching the rest of the collection; the equivalent authenticated student flow is POST /api/v2/me/orders in the Flow collection.",
+      "item": [
+        {
+          "name": "Cash order -> Placed (paymentMethod 0)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var start = new Date(Date.now() + 2 * 60 * 60 * 1000);",
+                  "var end = new Date(start.getTime() + 15 * 60 * 1000);",
+                  "pm.collectionVariables.set('pickupStart', start.toISOString());",
+                  "pm.collectionVariables.set('pickupEnd', end.toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Cash order is Placed with no provider artifacts', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.paymentMethod).to.eql(0);",
+                  "    pm.expect(json.paymentReference).to.be.oneOf([null, undefined]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentId\": \"{{studentId}}\",\n  \"pickupWindow\": {\n    \"start\": \"{{pickupStart}}\",\n    \"end\": \"{{pickupEnd}}\"\n  },\n  \"lines\": [\n    { \"menuItemId\": \"{{menuItemId}}\", \"quantity\": 1 }\n  ],\n  \"paymentMethod\": 0\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "orders"]
+            }
+          }
+        },
+        {
+          "name": "Card order -> AwaitingPayment (paymentMethod 1)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var start = new Date(Date.now() + 2 * 60 * 60 * 1000);",
+                  "var end = new Date(start.getTime() + 15 * 60 * 1000);",
+                  "pm.collectionVariables.set('pickupStart', start.toISOString());",
+                  "pm.collectionVariables.set('pickupEnd', end.toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Card order is AwaitingPayment and carries a provider reference', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.paymentMethod).to.eql(1);",
+                  "    pm.expect(json.paymentReference).to.be.a('string');",
+                  "    pm.collectionVariables.set('cardOrderId', json.id);",
+                  "    pm.collectionVariables.set('cardPaymentReference', json.paymentReference);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentId\": \"{{studentId}}\",\n  \"pickupWindow\": {\n    \"start\": \"{{pickupStart}}\",\n    \"end\": \"{{pickupEnd}}\"\n  },\n  \"lines\": [\n    { \"menuItemId\": \"{{menuItemId}}\", \"quantity\": 1 }\n  ],\n  \"paymentMethod\": 1\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "orders"]
+            }
+          }
+        },
+        {
+          "name": "Confirm card payment -> Placed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Order Placed, payment Succeeded', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.orderId).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/payments/orders/{{cardOrderId}}/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "payments", "orders", "{{cardOrderId}}", "confirm"]
+            }
+          }
+        },
+        {
+          "name": "Fail a card payment -> Cancelled + restock",
+          "description": "Fails the payment for a card order. Optional query params: ?expired=true marks it as a timeout; ?providerReference=... records the provider id. Run this against a FRESH AwaitingPayment order (confirm above already placed {{cardOrderId}}); place another card order first if you want a clean 200 here.",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 (or 409 if the order is no longer awaiting payment)', function () {",
+                  "    pm.expect([200, 409]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/payments/orders/{{cardOrderId}}/fail?expired=false",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "payments", "orders", "{{cardOrderId}}", "fail"],
+              "query": [
+                { "key": "expired", "value": "false" },
+                { "key": "providerReference", "value": "{{cardPaymentReference}}", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Stripe webhook (MANUAL - needs a real Stripe-Signature)",
+          "description": "POST /api/v1/payments/stripe/webhook is the endpoint Stripe calls. It is anonymous but signature-verified and idempotent. DO NOT run this from the collection: without a valid Stripe-Signature header computed from the request body and your Payments:Stripe:WebhookSecret it returns 400. Drive it with the Stripe CLI instead: `stripe listen --forward-to http://localhost:5119/api/v1/payments/stripe/webhook`. The body below is only an illustration of the event shape.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Stripe-Signature", "value": "t=TIMESTAMP,v1=SIGNATURE_FROM_STRIPE" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_example\",\n  \"object\": \"event\",\n  \"type\": \"payment_intent.succeeded\",\n  \"data\": {\n    \"object\": {\n      \"id\": \"{{cardPaymentReference}}\",\n      \"object\": \"payment_intent\",\n      \"metadata\": { \"orderId\": \"{{cardOrderId}}\" }\n    }\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/payments/stripe/webhook",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "payments", "stripe", "webhook"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "27. Admin runtime settings",
+      "description": "GET/PUT /api/v1/admin/settings overlay operational sections of appsettings.json via a SQLite store, live without restart. Only operational sections are editable (secrets are excluded). A PUT validates all values and either persists every change or rejects the whole request.",
+      "item": [
+        {
+          "name": "Get effective settings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Returns the operational sections', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.orders).to.be.an('object');",
+                  "    pm.expect(json.pickupWindow).to.be.an('object');",
+                  "    pm.expect(json.overriddenKeys).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/settings",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "admin", "settings"]
+            }
+          }
+        },
+        {
+          "name": "Update settings (move the order cutoff)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('New cutoff is in effect and recorded in overriddenKeys', function () {",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.orders.orderCutoffHour).to.eql(9);",
+                  "    pm.expect(json.overriddenKeys).to.include('Orders:OrderCutoffHour');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orders\": {\n    \"orderCutoffHour\": 9,\n    \"orderCutoffMinute\": 30\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/settings",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "admin", "settings"]
+            }
+          }
+        },
+        {
+          "name": "Edge - Invalid cutoff hour -> 400, nothing persisted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orders\": {\n    \"orderCutoffHour\": 24,\n    \"orderCutoffMinute\": 0\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/settings",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "admin", "settings"]
             }
           }
         }

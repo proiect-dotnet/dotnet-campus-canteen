@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
 
 namespace dotnet_campus_canteen.Features.Me.CreateMyOrder;
@@ -8,4 +9,8 @@ public record CreateMyOrderRequest(
     DateTime? Start,
     DateTime? End,
     List<CreateOrderLineRequest>? Lines,
-    bool AcknowledgeAllergens = false);
+    bool AcknowledgeAllergens = false,
+    // Optional so existing clients/tests keep working: an omitted PaymentMethod means a cash
+    // order, placed immediately exactly as before. Travels as a numeric enum (Cash=0, Card=1),
+    // matching POST /api/v1/orders (there is no global JsonStringEnumConverter on the pipeline).
+    PaymentMethod PaymentMethod = PaymentMethod.Cash);
