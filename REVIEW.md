@@ -2722,3 +2722,43 @@ live; integration 262/262 normal; unit 371 passing + 24 pre-existing ML.NET nati
 - **Short Fix:** The poll loop condition checks `settledRef`/`mounted` before each iteration, so at most one extra request runs and its result is a no-op in `settle`.
 - **Context & Impact:** Primul semnal câștigă prin `settledRef` în `settle`; o navigare dublă e imposibilă. Costul rezidual este cel mult o cerere GET deja pornită — acceptabil.
 - **Resolution:** Accepted as-is; `settle` is idempotent (first signal wins) and the loop exits at the next check.
+
+---
+
+## Code Review: 2026-12-16 22:40:00 - web/src/pages/student (payment confirmation race)
+
+- **Scope:** `web/src/pages/student/useAwaitOrderPlaced.ts`, `web/src/pages/student/PaymentPage.tsx`
+- **Total Issues Found:** 1 (0 High, 0 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-residual-in-flight-get-after-live-wins) | `web/src/pages/student/useAwaitOrderPlaced.ts:118` | Low | Performance & Async | Poll may keep one in-flight GET after live settles | Accepted; `settle` idempotent, loop exits next check |
+
+### Detailed Findings
+
+#### Issue 1: Residual In-Flight GET After Live Wins
+<a id="issue-1-residual-in-flight-get-after-live-wins"></a>
+- **File:Line:** `web/src/pages/student/useAwaitOrderPlaced.ts:118`
+- **Severity:** Low
+- **Category:** Performance & Async
+- **Short Problem:** When the live event settles first, the poll's current in-flight GET still completes.
+- **Short Fix:** Loop condition checks `settledRef`/`mounted` before each iteration; at most one extra request runs and its result is a no-op in `settle`.
+- **Context & Impact:** The always-on live subscription usually resolves before the first poll tick. A GET already dispatched will still complete, but `settle` is idempotent (first signal wins) so no double-navigation or double-resolve occurs. Cost is at most one extra read — acceptable.
+- **Current Code:**
+  ```ts
+  void pollOutcome(orderId, () => settledRef.current || !mounted.current).then((outcome) =>
+    settle(outcome),
+  );
+  ```
+- **Proposed Fix:**
+  ```ts
+  // No change: settle() first-wins guard makes the stray result harmless.
+  ```
+
+### Watch-list verification (requested by task)
+- **Subscription attached before the event can arrive:** `useLiveEvent(ORDERS_HUB, "OrderStatusChanged", handler, true)` is always enabled, so the hub connection is acquired and the handler registered on mount — independent of `start()`. Reaction is gated by `waitingRef`/`orderIdRef` (refs, not async state), so a webhook arriving right after Pay is caught.
+- **No double-settle:** `settledRef` guard in `settle` makes the first signal win; live and poll cannot both resolve.
+- **No unresolved spinner:** `pollOutcome` always resolves (`placed`/`cancelled`/`timeout`); a final authoritative GET runs before declaring `timeout`.
+- **Cleanup on unmount:** `mounted` ref flips false on unmount (stops the poll), and `useLiveEvent` unsubscribes its handler.

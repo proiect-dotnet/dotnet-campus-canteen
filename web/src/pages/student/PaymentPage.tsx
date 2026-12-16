@@ -149,26 +149,22 @@ function StripeCardForm({ orderId, amount }: { orderId: string; amount: Amount |
     if (!stripe || !elements) return;
     setError(null);
     setPhase("confirming");
-    // redirect: "if_required" ținem fluxul pe aceeași pagină când se poate (fără redirect la 3DS).
-    // return_url e folosit DOAR dacă Stripe decide că e nevoie de redirect (ex. autentificare 3DS):
-    // atunci browserul navighează la pagina comenzii și revine cu payment_intent/redirect_status în
-    // query, unde OrderPage reconciliază statusul. Pentru cardurile fără redirect (ex. 4242…),
-    // promisiunea se rezolvă aici și continuăm cu așteptarea confirmării (live + polling).
-    const result = await stripe.confirmPayment({
-      elements,
-      confirmParams: {
-        return_url: `${window.location.origin}/student/comanda/${orderId}`,
-      },
-      redirect: "if_required",
-    });
-    if (result.error) {
-      // card_error / validation_error au mesaj prietenos; restul rămân în stare, lăsăm reîncercarea.
-      setError(result.error.message ?? t("checkout.failed"));
-      setPhase("idle");
-      return;
-    }
-    // Plata e confirmată de Stripe; backend-ul primește webhook-ul și mută comanda în Placed.
-    // Așteptăm confirmarea: fie evenimentul live „OrderStatusChanged", fie polling-ul de rezervă.
+
+    // Pornim DEOPOTRIVĂ confirmarea Stripe (care declanșează plata) ȘI așteptarea ca backend-ul
+    // să ducă comanda în Placed (prin webhook). Rulează în PARALEL, nu secvențial: în unele
+    // browsere (ex. Firefox cu Enhanced Tracking Protection) iframe-ul de verificare/3DS al lui
+    // Stripe e partiționat, iar promisiunea stripe.confirmPayment pe cazul de SUCCES poate să nu
+    // se rezolve niciodată — deși plata chiar reușește și webhook-ul confirmă comanda. Sursa de
+    // adevăr e statusul comenzii, nu promisiunea din browser. De aceea nu mai așteptăm
+    // confirmPayment înainte de polling; pornim polling-ul imediat și câștigă primul semnal.
+    const confirmPromise = stripe
+      .confirmPayment({
+        elements,
+        confirmParams: { return_url: `${window.location.origin}/student/comanda/${orderId}` },
+        redirect: "if_required",
+      })
+      .catch((e) => ({ error: { message: (e as Error)?.message } }));
+
     setPhase("polling");
     const outcome = await start(orderId);
     if (outcome === "placed") {
@@ -179,10 +175,13 @@ function StripeCardForm({ orderId, amount }: { orderId: string; amount: Amount |
         () => navigate(`/student/comanda/${orderId}`, { state: { justPaid: true } }),
         900,
       );
-    } else {
-      setError(failureMessage(t, outcome));
-      setPhase("idle");
+      return;
     }
+    // Comanda nu a ajuns Placed în fereastra de așteptare. Dacă Stripe a raportat deja o eroare
+    // (ex. card refuzat), o preferăm; altfel afișăm mesajul de anulare/timeout.
+    const result = await confirmPromise;
+    setError(result?.error?.message ?? failureMessage(t, outcome));
+    setPhase("idle");
   }
 
   return (

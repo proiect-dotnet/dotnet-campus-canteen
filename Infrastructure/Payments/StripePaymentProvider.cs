@@ -41,9 +41,17 @@ public sealed class StripePaymentProvider : IPaymentProvider
     {
       Amount = amountMinorUnits,
       Currency = ToStripeCurrency(currency),
-      // Lets Stripe offer card + wallets (Apple/Google Pay) to the client SDK without us
-      // enumerating payment method types.
-      AutomaticPaymentMethods = new PaymentIntentAutomaticPaymentMethodsOptions { Enabled = true },
+      // Enable automatic payment methods but forbid redirect-based ones. Stripe rejects
+      // specifying both automatic_payment_methods and allowed_payment_method_types, so we keep
+      // only AutomaticPaymentMethods and set AllowRedirects = "never", which limits the offered
+      // methods to non-redirect, on-session ones (card). This keeps the Payment Element able to
+      // load and render the card field in test mode. Wallets (Apple/Google Pay) need a verified
+      // HTTPS domain anyway and don't appear on http://localhost.
+      AutomaticPaymentMethods = new PaymentIntentAutomaticPaymentMethodsOptions
+      {
+        Enabled = true,
+        AllowRedirects = "never",
+      },
       Metadata = new Dictionary<string, string> { ["orderId"] = orderId.ToString() },
     };
 

@@ -35,6 +35,11 @@ API_URL="${API_URL:-http://localhost:5119}"
 WEBHOOK_PATH="/api/v1/payments/stripe/webhook"
 FORWARD_URL="${API_URL}${WEBHOOK_PATH}"
 
+# The main project that owns the user-secrets store and that `dotnet run` builds. Passing it
+# explicitly to `dotnet user-secrets --project` makes the script work from any cwd and avoids
+# ambiguity when the repo root holds a .slnx + several projects.
+PROJECT="${PROJECT:-$SCRIPT_DIR/dotnet-campus-canteen.csproj}"
+
 # The events our webhook handles. Newer Stripe CLIs require an explicit event selection
 # (--events / --all-snapshot / --all-thin); we forward only the payment-intent events the
 # app maps to ConfirmPayment / FailPayment. Override with STRIPE_EVENTS=... if needed.
@@ -56,11 +61,11 @@ restore_provider() {
   [[ "$PROVIDER_CAPTURED" -eq 1 ]] || return 0
   if [[ "$PROVIDER_WAS_SET" -eq 1 ]]; then
     echo "Restoring Payments:Provider to \"${ORIGINAL_PROVIDER}\"."
-    dotnet user-secrets set "Payments:Provider" "$ORIGINAL_PROVIDER" >/dev/null 2>&1 || \
+    dotnet user-secrets set "Payments:Provider" "$ORIGINAL_PROVIDER" --project "$PROJECT" >/dev/null 2>&1 || \
       echo "Warning: failed to restore Payments:Provider to \"${ORIGINAL_PROVIDER}\"." >&2
   else
     echo "Restoring Payments:Provider to its default (removing the override)."
-    dotnet user-secrets remove "Payments:Provider" >/dev/null 2>&1 || true
+    dotnet user-secrets remove "Payments:Provider" --project "$PROJECT" >/dev/null 2>&1 || true
   fi
 }
 
@@ -95,7 +100,7 @@ fi
 # Capture the current Payments:Provider user-secret so cleanup can restore it. We grab it
 # from `dotnet user-secrets list` (key = value lines). If the key is absent, PROVIDER_WAS_SET
 # stays 0 and cleanup will remove our override, returning the app to its "Fake" default.
-CURRENT_SECRETS="$(dotnet user-secrets list 2>/dev/null || true)"
+CURRENT_SECRETS="$(dotnet user-secrets list --project "$PROJECT" 2>/dev/null || true)"
 if PROVIDER_LINE="$(printf '%s\n' "$CURRENT_SECRETS" | grep -E '^Payments:Provider = ' || true)"; [[ -n "$PROVIDER_LINE" ]]; then
   ORIGINAL_PROVIDER="${PROVIDER_LINE#Payments:Provider = }"
   PROVIDER_WAS_SET=1
@@ -103,9 +108,9 @@ fi
 PROVIDER_CAPTURED=1
 
 echo "Setting Payments:Provider = \"Stripe\" for this run."
-if ! dotnet user-secrets set "Payments:Provider" "Stripe" >/dev/null 2>&1; then
+if ! dotnet user-secrets set "Payments:Provider" "Stripe" --project "$PROJECT" >/dev/null 2>&1; then
   echo "Error: failed to set Payments:Provider. Is this a .NET project with user-secrets initialized?" >&2
-  echo "Run once:  dotnet user-secrets init" >&2
+  echo "Run once:  dotnet user-secrets init --project \"$PROJECT\"" >&2
   exit 1
 fi
 

@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>dotnet_campus_canteen</RootNamespace>
     <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
+    <UserSecretsId>fd31a91f-b5e4-49de-ac8a-8e188bc3926a</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

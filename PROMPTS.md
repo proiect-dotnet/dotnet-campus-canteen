@@ -2598,3 +2598,21 @@ Implementare Wave 3 Task 3.2 „Admin settings page (frontend)" în `web/` (Reac
 
 - **Review findings:** Medium — `setTimeout` de navigare la succes necurățat la demontare (rezolvat cu `useRef` + cleanup în ambele formulare). Low — polling-ul poate lăsa o cerere GET în zbor după ce live-ul rezolvă (acceptat: `settle` e idempotent, bucla iese la următoarea verificare).
 - **Verification:** `npm run build` (tsc -b + vite build) curat. Paritate i18n: ro = en = 320 chei, seturi identice. `web/package.json` + lockfile neschimbate. Fără modificări backend.
+
+### Prompt Log: 2026-12-16 22:41:00 - Fix payment confirmation false-failure race
+
+- **User Prompt:**
+  > Fix a frontend false-failure bug in web. A card payment actually SUCCEEDS (webhook flips order to Placed) but the payment screen wrongly shows checkout.couldNotConfirm because the detection hook times out. Root causes in useAwaitOrderPlaced.ts: (1) SignalR subscription race — subscription gated on async `active` state so no live listener is attached when the webhook event arrives; (2) too-eager 30s timeout with no final re-check. Fix: always-on live subscription gated by refs; 60s timeout; final authoritative GET before declaring timeout; keep single-settle + cleanup. Keep i18n ro/en parity (320 each), npm run build green, no new deps, don't touch package.json or backend.
+
+- **Summary:** Reworked `useAwaitOrderPlaced` so the SignalR `OrderStatusChanged` subscription is always enabled (hub connected + handler attached on mount, independent of `start()`), gating reaction via `waitingRef`/`orderIdRef` instead of the async `active` state. Raised poll timeout 30s → 60s and added a final authoritative GET before settling `timeout`, so a late webhook/placement resolves as success. No i18n or PaymentPage changes needed (existing keys already correct).
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `web/src/pages/student/useAwaitOrderPlaced.ts` | Modified | Always-on live subscription gated by refs; 60s timeout; final re-check GET before timeout; kept single-settle + unmount cleanup |
+| `REVIEW.md` | Modified | Appended code-review session (1 Low, accepted) with watch-list verification |
+| `PROMPTS.md` | Modified | This log entry |
+
+- **Review findings:** Low — poll may leave one in-flight GET after the live event settles (accepted: `settle` is idempotent, first signal wins). No High/Medium.
+- **Verification:** `npm run build` (tsc -b + vite build) clean. i18n parity: ro = en = 320 keys (no keys added). `web/package.json` unchanged. No backend changes. PaymentPage success → `checkout.paymentConfirmed` then navigate to `/student/comanda/{id}` with `{justPaid:true}`; cancelled → `checkout.canceled`; timeout → `checkout.couldNotConfirm`.
