@@ -21,6 +21,7 @@ const hubUrl = (path: string) => (HUB_BASE ? `${HUB_BASE}${path}` : path);
 export type LiveStatus = "connecting" | "connected" | "reconnecting" | "offline";
 
 const MAX_DELAY_MS = 30_000;
+const STOP_GRACE_MS = 150;
 
 /** Pauza înainte de încercarea `attempt` (0, 1, 2 …): 1 s, 2 s, 4 s … până la 30 s. */
 export function backoffDelay(attempt: number): number {
@@ -38,6 +39,7 @@ class LiveChannel {
   private users = 0;
   private attempt = 0;
   private retryTimer: number | undefined;
+  private stopTimer: number | undefined;
   private stopped = true;
 
   constructor(private readonly path: string) {}
@@ -65,18 +67,30 @@ class LiveChannel {
     };
   }
 
-  /** Pornește conexiunea la primul utilizator și o oprește după ultimul. */
+  /** Pornește conexiunea la primul utilizator și o oprește după ultimul (cu o mică fereastră de grație). */
   acquire(): () => void {
+    window.clearTimeout(this.stopTimer);
+    this.stopTimer = undefined;
     this.users += 1;
-    if (this.users === 1) this.start();
+    if (this.users === 1 && this.stopped) this.start();
     return () => {
-      this.users -= 1;
-      if (this.users === 0) void this.stop();
+      this.users = Math.max(0, this.users - 1);
+      if (this.users === 0) {
+        window.clearTimeout(this.stopTimer);
+        // Brief grace period keeps the connection alive across React StrictMode double-mounts
+        // and immediate route transitions between pages sharing the same hub, avoiding aborted negotiations.
+        this.stopTimer = window.setTimeout(() => {
+          this.stopTimer = undefined;
+          if (this.users === 0) void this.stop();
+        }, STOP_GRACE_MS);
+      }
     };
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
+    window.clearTimeout(this.stopTimer);
+    this.stopTimer = undefined;
     window.clearTimeout(this.retryTimer);
     const connection = this.connection;
     this.connection = null;
@@ -178,13 +192,14 @@ export function useLiveStatus(path: string, enabled = true): LiveStatus {
 
 /** Primește mesajele `method` de pe hub (cel mai nou handler, fără reabonări la fiecare randare). */
 export function useLiveEvent<T>(path: string, method: string, handler: (payload: T) => void, enabled = true): LiveStatus {
-  const status = useLiveStatus(path, enabled);
+  const effectiveEnabled = enabled && !REALTIME_DISABLED;
+  const status = useLiveStatus(path, effectiveEnabled);
   const ref = useRef(handler);
   ref.current = handler;
   useEffect(() => {
-    if (!enabled) return;
+    if (!effectiveEnabled) return;
     return channel(path).on(method, (p) => ref.current(p as T));
-  }, [path, method, enabled]);
+  }, [path, method, effectiveEnabled]);
   return status;
 }
 

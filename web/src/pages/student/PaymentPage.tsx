@@ -137,7 +137,7 @@ function StripeCardForm({ orderId, amount }: { orderId: string; amount: Amount |
   const navigate = useNavigate();
   const stripe = useStripe();
   const elements = useElements();
-  const { start } = useAwaitOrderPlaced();
+  const { start, cancel } = useAwaitOrderPlaced();
   const [phase, setPhase] = useState<"idle" | "confirming" | "polling" | "success">("idle");
   const [error, setError] = useState<string | null>(null);
   const successTimer = useRef<number | undefined>(undefined);
@@ -166,7 +166,26 @@ function StripeCardForm({ orderId, amount }: { orderId: string; amount: Amount |
       .catch((e) => ({ error: { message: (e as Error)?.message } }));
 
     setPhase("polling");
-    const outcome = await start(orderId);
+    // Surface immediate Stripe browser/card errors right away instead of waiting 60s for polling
+    // to time out, while still ignoring error-free resolution (or Firefox ETP hangs) so order
+    // confirmation via SignalR / polling remains the source of truth for success.
+    const first = await Promise.race([
+      start(orderId).then((outcome) => ({ kind: "outcome" as const, outcome })),
+      confirmPromise.then((res) =>
+        res?.error
+          ? { kind: "stripeError" as const, message: res.error.message }
+          : new Promise<never>(() => {}),
+      ),
+    ]);
+
+    if (first.kind === "stripeError") {
+      cancel();
+      setError(first.message ?? t("checkout.failed"));
+      setPhase("idle");
+      return;
+    }
+
+    const { outcome } = first;
     if (outcome === "placed") {
       // Succes fără echivoc: afișăm întâi un Notice de succes, apoi navigăm la comandă.
       setError(null);

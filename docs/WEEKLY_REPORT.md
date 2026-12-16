@@ -204,24 +204,16 @@ Adding Stripe.net pulled in a transitive package with a **High**-severity adviso
 - Abandoned unpaid-order expiry is a command that exists but isn't yet driven by a background sweep — a small, noted addition.
 - Apple Pay won't show on localhost (HTTPS/domain-verification requirement).
 
-### Known issue — Stripe card-payment confirmation UI (unresolved)
+### Resolved issue — Stripe card-payment confirmation UI & SignalR StrictMode churn
 
-With the real Stripe provider enabled, a **card** payment does **not** reliably surface a success state on the payment screen, even though the payment itself completes. The cash path works; **decline** on a card works (shows the error); only the **success** confirmation on the screen fails.
+With the real Stripe provider enabled in dev mode (`npm run dev`), a **card** payment previously surfaced the fallback error (`checkout.couldNotConfirm`) on the payment screen even though the backend, Stripe webhook, and outbox relay all completed (`Orders.Status = Placed`, `Payments.Status = Succeeded`, `OutboxMessages.ProcessedAt` set with 0 errors), while declining cards still displayed the Stripe decline message.
 
-What is confirmed working (verified in the DB and backend logs):
-- The order is created, the Stripe PaymentIntent is created, the card is charged, the Stripe webhook fires, and the order reaches `Placed` with the payment `Succeeded`. It appears correctly in "My Orders" and on the kitchen board.
+**Root causes & fixes:**
+- **React `<StrictMode>` `mounted` ref bug (`web/src/pages/student/useAwaitOrderPlaced.ts`):** `mounted` was initialized to `true` via `useRef(true)` and cleared in a `useEffect` cleanup without restoring `mounted.current = true` in the effect setup body. Under `<StrictMode>`'s dev-mode double-invocation (`setup → cleanup → setup`), `mounted.current` stayed permanently `false`, so `pollOutcome` exited at `0 ms` with `"timeout"` and locked `settledRef` before either polling or SignalR `OrderStatusChanged` could run. On valid cards, `confirmPromise` resolved without an `error`, falling through to `checkout.couldNotConfirm`; on declined cards, `confirmPromise`'s `error.message` masked the premature timeout. Restoring `mounted.current = true` inside `useEffect` fixes confirmation detection, and exposing `cancel()` lets the caller abort cleanly on browser-side errors.
+- **Immediate Stripe error surfacing (`web/src/pages/student/PaymentPage.tsx`):** `StripeCardForm.pay()` now races `start(orderId)` against `confirmPromise` errors (`res?.error`) and calls `cancel()` on an immediate Stripe error so validation/decline errors surface right away instead of waiting 60s, while error-free or hanging `confirmPromise` resolutions still rely on SignalR / polling confirmation.
+- **SignalR `<StrictMode>` negotiation churn (`web/src/realtime/realtime.ts`):** Added a `150 ms` `STOP_GRACE_MS` teardown grace window in `LiveChannel.acquire()` so `<StrictMode>` remounts and quick route transitions between student pages keep `/hubs/orders` connected without aborting `/negotiate` mid-flight (`stopAllRealtime()` still stops immediately on logout), and gated `useLiveEvent` on `effectiveEnabled`.
 
-So the money/flow is correct end to end; the failure is purely the **client-side confirmation feedback** not resolving to the success message.
-
-Leads narrowed during debugging (for whoever picks this up):
-- **SignalR never connects in dev** (`Failed to start the connection: The connection was stopped during negotiation`). Root causes found and partially addressed: the backend had **no CORS** (added a `web` policy for `http://localhost:5173` with `AllowCredentials`), and the Vite dev proxy's WebSocket upgrade for `/hubs` is unreliable (frontend now points SignalR directly at the backend via `VITE_HUB_BASE`). Despite these, the hub still didn't come up in the last test — needs more investigation (token-from-query over the direct origin, or the WS handshake).
-- Earlier, the failing SignalR reconnect storm **starved the Vite proxy's HTTP/1.1 connection pool**, which hung the order-status poll (`GET /me/orders/{id}` never resolved). A `VITE_DISABLE_REALTIME` kill-switch was added to mitigate that.
-- The payment screen was changed to run `stripe.confirmPayment` and the order-status poll **in parallel** (the webhook is the source of truth), with a bounded 60s poll plus a final re-check, so a hung Stripe.js success promise shouldn't block detection — but success still did not show in the last run.
-- Browser-environment noise that is NOT the cause: content blockers / AdGuard (CSP), Firefox Enhanced Tracking Protection partitioning Stripe's analytics/hCaptcha frames, and the `r.stripe.com` analytics beacon being blocked.
-
-Backend fixes that DID land from this debugging and are worth keeping: the Stripe PaymentIntent now pins card via `AutomaticPaymentMethods { Enabled, AllowRedirects = "never" }` (the earlier RON + automatic-methods combo 400'd `/v1/elements/sessions` and blocked the Payment Element from loading), CORS for the dev origin, and the `dotnet_run_with_stripe.sh` helper (toggles the Stripe provider, forwards webhooks, restores the default on exit).
-
-**Status:** deferred. The Fake payment provider (default) demonstrates the full gated flow offline without this issue; real Stripe charges succeed but the success screen needs finishing.
+**Status:** resolved (frontend-only fix; `cd web && npm run build` green and confirmed working with live Stripe test payments).
 
 ---
 

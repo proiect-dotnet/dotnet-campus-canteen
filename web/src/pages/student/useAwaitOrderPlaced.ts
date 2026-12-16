@@ -76,12 +76,14 @@ export function useAwaitOrderPlaced() {
   const resolveRef = useRef<((o: AwaitOutcome) => void) | null>(null);
   const mounted = useRef(true);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // React StrictMode runs effect setup -> cleanup -> setup on mount in dev; restoring true
+    // here prevents `mounted.current` from staying permanently false after the simulated unmount.
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   // Rezolvă o singură dată: primul semnal câștigă, restul sunt no-op.
   const settle = useCallback((outcome: AwaitOutcome) => {
@@ -91,6 +93,13 @@ export function useAwaitOrderPlaced() {
     const resolve = resolveRef.current;
     resolveRef.current = null;
     resolve?.(outcome);
+  }, []);
+
+  // Stops an in-flight poll/listener silently when the caller aborts (e.g. Stripe rejected in the browser).
+  const cancel = useCallback(() => {
+    settledRef.current = true;
+    waitingRef.current = false;
+    resolveRef.current = null;
   }, []);
 
   // Live: abonare MEREU activă (enabled=true), ca hub-ul să fie conectat și handler-ul atașat
@@ -124,5 +133,5 @@ export function useAwaitOrderPlaced() {
     [settle],
   );
 
-  return { start };
+  return { start, cancel };
 }
