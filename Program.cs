@@ -97,6 +97,7 @@ builder.Services.AddSwaggerGen(options =>
 
 builder.Services.InitDatabaseConnections(builder.Configuration);
 builder.Services.AddKeycloakAuthentication(builder.Configuration);
+builder.Services.AddApiRateLimiting(builder.Configuration);
 builder.Services.Configure<PickupWindowOptions>(builder.Configuration.GetSection(PickupWindowOptions.SectionName));
 builder.Services.Configure<OrdersOptions>(builder.Configuration.GetSection(OrdersOptions.SectionName));
 builder.Services.Configure<dotnet_campus_canteen.Features.Loyalty.LoyaltyRewardsOptions>(builder.Configuration.GetSection(dotnet_campus_canteen.Features.Loyalty.LoyaltyRewardsOptions.SectionName));
@@ -167,6 +168,10 @@ app.UseCors("web");
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+// After authentication so the user's `sub` claim is available for per-user
+// partitioning. Only /api/v2 paths are throttled (see RateLimitingExtensions).
+app.UseRateLimiter();
 
 app.MapEndpoints();
 
