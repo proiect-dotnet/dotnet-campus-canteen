@@ -1,0 +1,188 @@
+/* Stiluri pentru funcțiile noi (timp real, alerte de stoc, feedback pe feluri).
+   Folosesc doar tokenii din styles.css; fișier separat ca să nu atingem foaia principală. */
+
+.lede {
+  margin: 0;
+  font-size: var(--fs-md);
+  max-width: 70ch;
+}
+
+/* ---------- Indicator live ---------- */
+
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--tap);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+.live-pill__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+}
+.live-pill--connected {
+  color: var(--olive);
+}
+.live-pill--connected .live-pill__dot {
+  background: currentColor;
+}
+.live-pill--reconnecting,
+.live-pill--connecting {
+  color: var(--amber);
+}
+
+/* ---------- Banner de alertă ---------- */
+
+.stock-banner-slot {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 var(--s4);
+}
+.stock-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  margin-top: var(--s3);
+  padding: var(--s2) var(--s3);
+  border: 1px solid;
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+}
+.stock-banner--critical {
+  color: var(--problem);
+  border-color: #e4b3a8;
+  border-left-color: var(--problem);
+  background: var(--problem-soft);
+}
+.stock-banner--warning {
+  color: var(--amber);
+  border-color: #e2cd9c;
+  border-left-color: var(--amber);
+  background: var(--amber-soft);
+}
+.stock-banner__text {
+  flex: 1 1 16rem;
+  margin: 0;
+  color: var(--text);
+}
+.stock-banner__names {
+  color: var(--muted);
+}
+
+/* ---------- Niveluri de stoc (refolosește .needs din styles.css) ---------- */
+
+.needs__row--level-1 .needs__bar {
+  background: var(--amber);
+}
+.needs__row--level-2 .needs__bar {
+  background: var(--problem);
+  opacity: 0.85;
+}
+.level-text--0 {
+  color: var(--olive);
+}
+.level-text--1 {
+  color: var(--amber);
+}
+.level-text--2 {
+  color: var(--problem);
+}
+
+.row--buy th {
+  font-weight: 700;
+}
+
+/* ---------- Feedback pe feluri ---------- */
+
+.dist {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s2);
+}
+.dist__cell {
+  white-space: nowrap;
+}
+.dist__cell .num {
+  margin-left: 2px;
+}
+.trend {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+}
+.trend--1 {
+  color: var(--olive);
+}
+.trend--2 {
+  color: var(--problem);
+}
+
+.few-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comment-groups {
+  display: grid;
+  gap: var(--s4);
+}
+@media (min-width: 720px) {
+  .comment-groups {
+    grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  }
+}
+.comment-group {
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.comment-group__title {
+  margin: 0 0 var(--s3);
+  font-family: var(--serif);
+  font-size: var(--fs-md);
+}
+.comments {
+  display: grid;
+  gap: var(--s3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.comment {
+  display: grid;
+  gap: var(--s1);
+  justify-items: start;
+}
+.comment__text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.comment__when {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.rating-note {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Linkurile arătate ca butoane în paginile noi (fără sublinierea și culoarea implicită a linkului). */
+.stock-banner a.btn,
+.live-actions a.btn {
+  color: var(--text);
+  text-decoration: none;
+}
