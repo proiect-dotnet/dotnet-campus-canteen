@@ -16,4 +16,8 @@ public record CreateOrderResponse(
     // secret is null even for a card order when the active provider auto-confirms (the fake
     // provider), since there is nothing for a browser SDK to complete.
     string? PaymentReference = null,
-    string? PaymentClientSecret = null);
+    string? PaymentClientSecret = null,
+    // Loyalty redemption outcome: the RON discount applied and points spent, both 0 when no reward
+    // was redeemed. Total above stays the full subtotal; the student is charged Total - DiscountAmount.
+    decimal DiscountAmount = 0m,
+    long PointsRedeemed = 0);

@@ -37,6 +37,8 @@ public class CampusCanteenDbContext : DbContext
   public DbSet<CachedExchangeRate> CachedExchangeRates => Set<CachedExchangeRate>();
   public DbSet<dotnet_campus_canteen.Domain.Payments.Payment> Payments => Set<dotnet_campus_canteen.Domain.Payments.Payment>();
   public DbSet<dotnet_campus_canteen.Infrastructure.Settings.AppSetting> AppSettings => Set<dotnet_campus_canteen.Infrastructure.Settings.AppSetting>();
+  public DbSet<dotnet_campus_canteen.Domain.Loyalty.LoyaltyAccount> LoyaltyAccounts => Set<dotnet_campus_canteen.Domain.Loyalty.LoyaltyAccount>();
+  public DbSet<dotnet_campus_canteen.Domain.Loyalty.LoyaltyTransaction> LoyaltyTransactions => Set<dotnet_campus_canteen.Domain.Loyalty.LoyaltyTransaction>();
 
   public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
   {

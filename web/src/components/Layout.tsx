@@ -22,6 +22,7 @@ const NAV: Record<Role, NavItem[][]> = {
     [
       { to: "/student", labelKey: "nav.student.menu", end: true },
       { to: "/student/comenzi", labelKey: "nav.student.myOrders" },
+      { to: "/student/puncte", labelKey: "nav.student.loyalty" },
       { to: "/student/profil", labelKey: "nav.student.profile" },
     ],
   ],

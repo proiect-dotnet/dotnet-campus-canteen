@@ -208,6 +208,49 @@ export interface CreateOrderResult {
   paymentMethod: PaymentMethod;
   paymentReference: string | null;
   paymentClientSecret: string | null;
+  /** Reducerea în RON aplicată de recompensa fidelizare (0 dacă nu s-a folosit niciuna). */
+  discountAmount: number;
+  /** Punctele de fidelitate cheltuite pe această comandă (0 dacă nu s-a folosit niciuna). */
+  pointsRedeemed: number;
+}
+
+/** Domain/Loyalty/LoyaltyTier.cs: 0 Bronze, 1 Silver, 2 Gold (NUMĂR pe fir, ca celelalte enum-uri). */
+export const LoyaltyTier = { Bronze: 0, Silver: 1, Gold: 2 } as const;
+export type LoyaltyTier = (typeof LoyaltyTier)[keyof typeof LoyaltyTier];
+
+/** Domain/Loyalty/LoyaltyTransactionType.cs: 0 Earned, 1 Redeemed, 2 Refunded. */
+export const LoyaltyTransactionType = { Earned: 0, Redeemed: 1, Refunded: 2 } as const;
+export type LoyaltyTransactionType = (typeof LoyaltyTransactionType)[keyof typeof LoyaltyTransactionType];
+
+export interface LoyaltyReward {
+  code: string;
+  costPoints: number;
+  /** Reducerea în RON (moneda canonică a cantinei). */
+  discountRon: number;
+}
+
+export interface LoyaltyTransaction {
+  id: Guid;
+  transactionType: LoyaltyTransactionType;
+  /** Delta cu semn: pozitiv la Earned/Refunded, negativ la Redeemed. */
+  pointsDelta: number;
+  description: string | null;
+  createdAtUtc: string;
+}
+
+/** GET /api/v2/me/loyalty */
+export interface LoyaltyAccount {
+  pointsBalance: number;
+  lifetimeEarnedPoints: number;
+  tier: LoyaltyTier;
+  /** Multiplicatorul efectiv de câștig (ex. 1.2 la Silver), 1.0 cât timp resetul post-NoShow e activ. */
+  effectiveMultiplier: number;
+  /** Pragul de puncte pentru nivelul următor, sau null la Gold. */
+  nextTierThreshold: number | null;
+  /** True cât timp un NoShow a resetat multiplicatorul la 1.0x (până la următoarea ridicare). */
+  multiplierResetActive: boolean;
+  rewards: LoyaltyReward[];
+  transactions: LoyaltyTransaction[];
 }
 
 /** POST /api/v1/payments/orders/{orderId}/confirm (ConfirmPaymentResponse). */

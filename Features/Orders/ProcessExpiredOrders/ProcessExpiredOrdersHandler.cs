@@ -1,6 +1,7 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Loyalty;
 
 namespace dotnet_campus_canteen.Features.Orders.ProcessExpiredOrders;
 
@@ -20,17 +21,20 @@ public class ProcessExpiredOrdersHandler : ICommandHandler<ProcessExpiredOrdersC
   private readonly TimeProvider _timeProvider;
   private readonly ILogger<ProcessExpiredOrdersHandler> _logger;
   private readonly IUnitOfWork? _unitOfWork;
+  private readonly LoyaltyService? _loyaltyService;
 
   public ProcessExpiredOrdersHandler(
       IOrderRepository repo,
       TimeProvider timeProvider,
       ILogger<ProcessExpiredOrdersHandler> logger,
-      IUnitOfWork? unitOfWork = null)
+      IUnitOfWork? unitOfWork = null,
+      LoyaltyService? loyaltyService = null)
   {
     _repo = repo;
     _timeProvider = timeProvider;
     _logger = logger;
     _unitOfWork = unitOfWork;
+    _loyaltyService = loyaltyService;
   }
 
   public async Task<Result<ProcessExpiredOrdersResponse>> HandleAsync(ProcessExpiredOrdersCommand command)
@@ -55,6 +59,17 @@ public class ProcessExpiredOrdersHandler : ICommandHandler<ProcessExpiredOrdersC
       // only that order (update + outbox drain together) and does not abort the batch.
       async Task<Result<Guid>> PersistAsync()
       {
+        // Forfeit redeemed points and reset the multiplier for this NoShow, staged before the
+        // order update so both save in the same per-order transaction.
+        if (_loyaltyService is not null)
+        {
+          var forfeit = await _loyaltyService.ForfeitAndResetAsync(order);
+          if (forfeit.IsFailure)
+          {
+            return Result.Failure<Guid>(forfeit.Error!);
+          }
+        }
+
         var updateResult = await _repo.UpdateAsync(order);
         if (updateResult.IsFailure)
         {

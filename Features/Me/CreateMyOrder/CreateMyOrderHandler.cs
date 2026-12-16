@@ -31,6 +31,6 @@ public class CreateMyOrderHandler : ICommandHandler<CreateMyOrderCommand, Create
     }
 
     return await _createOrder.HandleAsync(new CreateOrderCommand(
-      studentId.Value, command.PickupWindow, command.Start, command.End, command.Lines, command.AcknowledgeAllergens, command.PaymentMethod));
+      studentId.Value, command.PickupWindow, command.Start, command.End, command.Lines, command.AcknowledgeAllergens, command.PaymentMethod, command.RewardCode));
   }
 }

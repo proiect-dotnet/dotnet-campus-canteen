@@ -27,6 +27,19 @@ public class Order : AggregateRoot
   public DateTimeOffset? NoShowAt { get; private set; }
 
   /// <summary>
+  /// The loyalty reward code redeemed on this order, or null when none was used. Set once at
+  /// creation via <see cref="ApplyLoyaltyRedemption"/>. Together with <see cref="RedeemedPoints"/>
+  /// it lets the cancel/noshow hooks refund or forfeit the exact points without re-deriving them.
+  /// </summary>
+  public string? RewardCode { get; private set; }
+
+  /// <summary>The loyalty points spent on this order, or null when no reward was redeemed.</summary>
+  public long? RedeemedPoints { get; private set; }
+
+  /// <summary>The RON discount applied by the redeemed reward, or null when none was used.</summary>
+  public decimal? DiscountAmount { get; private set; }
+
+  /// <summary>
   /// Optimistic-concurrency token. SQLite has no native rowversion, so this integer is
   /// bumped by <c>CampusCanteenDbContext</c> on every persisted modification and compared
   /// in the UPDATE's WHERE clause. It is a real (not shadow) property so it round-trips
@@ -249,6 +262,54 @@ public class Order : AggregateRoot
     }
 
     return MarkNoShow(now);
+  }
+
+  /// <summary>
+  /// Records that a loyalty reward was redeemed on this order. The caller (CreateOrderHandler)
+  /// has already validated affordability and debited the loyalty account in the same transaction;
+  /// this only stamps the order so the cancel-refund and noshow-forfeit hooks know what was spent.
+  /// The order's <see cref="Total"/> stays the full subtotal; the payment is charged on the
+  /// supplied final total. Allowed only at creation (before any status change past Placed/AwaitingPayment).
+  /// </summary>
+  public Result ApplyLoyaltyRedemption(string rewardCode, long redeemedPoints, decimal discountAmount)
+  {
+    if (Status != OrderStatus.Placed && Status != OrderStatus.AwaitingPayment)
+    {
+      return Result.Failure(new Error("InvalidLoyaltyRedemption", $"Cannot redeem loyalty points on an order in status {Status}."));
+    }
+
+    if (string.IsNullOrWhiteSpace(rewardCode))
+    {
+      return Result.Failure(new Error("InvalidLoyaltyRedemption", "Reward code cannot be empty."));
+    }
+
+    if (redeemedPoints <= 0)
+    {
+      return Result.Failure(new Error("InvalidLoyaltyRedemption", $"Redeemed points must be positive. Provided: {redeemedPoints}."));
+    }
+
+    if (discountAmount <= 0m)
+    {
+      return Result.Failure(new Error("InvalidLoyaltyRedemption", $"Discount amount must be positive. Provided: {discountAmount}."));
+    }
+
+    RewardCode = rewardCode;
+    RedeemedPoints = redeemedPoints;
+    DiscountAmount = discountAmount;
+    return Result.Success();
+  }
+
+  /// <summary>
+  /// The net amount the student actually pays in the order's currency: the subtotal minus any
+  /// loyalty discount, never below zero. Points are earned on this (not the full subtotal).
+  /// </summary>
+  public decimal FinalTotal
+  {
+    get
+    {
+      var final = Total.Value - (DiscountAmount ?? 0m);
+      return final < 0m ? 0m : final;
+    }
   }
 
   public DateTimeOffset GetNoShowTimestamp() =>

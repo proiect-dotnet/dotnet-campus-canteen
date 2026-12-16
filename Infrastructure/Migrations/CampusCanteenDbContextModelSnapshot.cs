@@ -15,7 +15,7 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216165955_AddAppSettings";
+    public override string LastMigrationId => "20261216201136_AddLoyaltyRewards";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -57,6 +57,69 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MenuDate");
 
                 b.ToTable("DailyMenus");
+            });
+
+        modelBuilder.Entity("dotnet_campus_canteen.Domain.Loyalty.LoyaltyAccount", b =>
+            {
+                b.Property<Guid>("StudentId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("LifetimeEarnedPoints")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("MultiplierResetActive")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("PointsBalance")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("StudentId");
+
+                b.ToTable("LoyaltyAccounts");
+            });
+
+        modelBuilder.Entity("dotnet_campus_canteen.Domain.Loyalty.LoyaltyTransaction", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Description")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("PointsDelta")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("ReferenceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReferenceType")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("StudentId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TransactionType")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("StudentId");
+
+                b.HasIndex("ReferenceType", "ReferenceId", "TransactionType")
+                    .IsUnique();
+
+                b.ToTable("LoyaltyTransactions");
             });
 
         modelBuilder.Entity("dotnet_campus_canteen.Domain.MenuItems.MenuItem", b =>
@@ -178,6 +241,9 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("ConfirmedAt")
                     .HasColumnType("TEXT");
 
+                b.Property<decimal?>("DiscountAmount")
+                    .HasColumnType("TEXT");
+
                 b.Property<DateTimeOffset?>("EstimatedReadyFrom")
                     .HasColumnType("TEXT");
 
@@ -193,6 +259,12 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("PickupWindow")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("RedeemedPoints")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("RewardCode")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Status")

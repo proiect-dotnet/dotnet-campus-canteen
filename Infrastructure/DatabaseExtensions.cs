@@ -29,6 +29,7 @@ public static class DatabaseExtensions
     services.AddScoped<IOrderFeedbackRepository, SqliteOrderFeedbackRepository>();
     services.AddScoped<IStockRepository, SqliteStockRepository>();
     services.AddScoped<IUnitOfWork, SqliteUnitOfWork>();
+    services.AddScoped<dotnet_campus_canteen.Domain.Loyalty.ILoyaltyRepository, SqliteLoyaltyRepository>();
     services.AddScoped<IDataSeeder, DataSeeder>();
     services.AddScoped<Settings.ISettingsStore, Settings.SqliteSettingsStore>();
 

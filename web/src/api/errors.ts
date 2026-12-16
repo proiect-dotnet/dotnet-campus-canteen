@@ -131,6 +131,18 @@ const RULES: { match: RegExp; message: (m: RegExpMatchArray) => string }[] = [
     match: /Student\.(FirstName|LastName) to a blank/i,
     message: () => "Contul nu are nume și prenume. Completează-le în contul Keycloak și încearcă din nou.",
   },
+  {
+    match: /Not enough loyalty points/i,
+    message: () => "Nu ai destule puncte de fidelitate pentru această recompensă.",
+  },
+  {
+    match: /reward does not exist|InvalidRewardCode/i,
+    message: () => "Recompensa aleasă nu mai este disponibilă. Reîmprospătează pagina.",
+  },
+  {
+    match: /conflicted with a concurrent write|ConcurrencyConflict/i,
+    message: () => "Punctele tocmai s-au modificat în altă parte. Reîmprospătează pagina și încearcă din nou.",
+  },
   { match: /no student profile/i, message: () => "Completează-ți întâi profilul de student." },
   { match: /already been claimed by another student/i, message: () => "Altcineva a rezervat-o deja." },
   { match: /offer is no longer available/i, message: () => "Oferta a expirat." },
@@ -188,6 +200,7 @@ export function errorMessage(error: unknown, context: ErrorContext = "default"):
 
 const STUDENT_SUSPENDED = /StudentSuspendedDueToNoShows|temporarily suspended due to \d+ no-show/i;
 const PICKUP_WINDOW_CROWDED = /Pickup window is too crowded|PickupWindowCrowded/i;
+const LOYALTY_REDEEM = /Not enough loyalty points|reward does not exist|InvalidRewardCode|ConcurrencyConflict|conflicted with a concurrent write/i;
 
 /** Backend-ul refuză comanda până când studentul confirmă că a văzut alergenii (acknowledgeAllergens). */
 export function isAllergenConflict(error: unknown): boolean {
@@ -202,6 +215,11 @@ export function isStudentSuspendedError(error: unknown): boolean {
 /** Backend-ul respinge comanda când intervalul de ridicare ales a atins capacitatea maximă. */
 export function isPickupWindowCrowdedError(error: unknown): boolean {
   return error instanceof ApiError && error.status === 400 && PICKUP_WINDOW_CROWDED.test(error.serverMessage);
+}
+
+/** Backend-ul a respins răscumpărarea punctelor (sold insuficient, cod invalid sau conflict de concurență). */
+export function isLoyaltyRedeemError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 400 || error.status === 409) && LOYALTY_REDEEM.test(error.serverMessage);
 }
 
 export function isNotFound(error: unknown): boolean {

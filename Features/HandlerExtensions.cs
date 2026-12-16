@@ -152,6 +152,10 @@ public static class HandlerExtensions
     services.AddScoped<IQueryHandler<GetSettingsQuery, SettingsResponse>, GetSettingsHandler>();
     services.AddScoped<ICommandHandler<UpdateSettingsCommand, SettingsResponse>, UpdateSettingsHandler>();
 
+    // Loyalty rewards (earn/redeem/refund). The service is the single choke point used by the
+    // order-creation and pickup/cancel/noshow handlers; it writes within their ambient UoW.
+    services.AddScoped<dotnet_campus_canteen.Features.Loyalty.LoyaltyService>();
+
     services.AddAccountFeatures();
     services.AddOfferFeatures();
     services.AddPickupRecommendationFeatures();

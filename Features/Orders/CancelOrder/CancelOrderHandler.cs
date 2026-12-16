@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Loyalty;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
 
 namespace dotnet_campus_canteen.Features.Orders.CancelOrder;
@@ -15,6 +16,7 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
   private readonly ILogger<CancelOrderHandler> _logger;
   private readonly TimeProvider _timeProvider;
   private readonly IUnitOfWork? _unitOfWork;
+  private readonly LoyaltyService? _loyaltyService;
 
   public CancelOrderHandler(
       IOrderRepository orderRepo,
@@ -22,7 +24,8 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
       IStockRepository stockRepo,
       ILogger<CancelOrderHandler> logger,
       TimeProvider timeProvider,
-      IUnitOfWork? unitOfWork = null)
+      IUnitOfWork? unitOfWork = null,
+      LoyaltyService? loyaltyService = null)
   {
     _orderRepo = orderRepo;
     _menuItemRepo = menuItemRepo;
@@ -30,6 +33,7 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
     _logger = logger;
     _timeProvider = timeProvider;
     _unitOfWork = unitOfWork;
+    _loyaltyService = loyaltyService;
   }
 
   public async Task<Result<CancelOrderResponse>> HandleAsync(CancelOrderCommand command)
@@ -83,6 +87,19 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
           {
             await _stockRepo.AddStockAsync(ing, line.Quantity);
           }
+        }
+      }
+
+      // Refund any loyalty points the order redeemed, in this same transaction (idempotent via the
+      // ledger unique index). Staged before UpdateAsync so its SaveChanges writes the restock, the
+      // order status change, and the refund account/ledger entries together.
+      if (_loyaltyService is not null)
+      {
+        var refund = await _loyaltyService.RefundAsync(order);
+        if (refund.IsFailure)
+        {
+          _logger.LogWarning("Failed to refund loyalty points for cancelled Order {Id}: {Message}", command.Id, refund.Error!.Message);
+          return Result.Failure<CancelOrderResponse>(refund.Error!);
         }
       }
 

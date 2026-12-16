@@ -1,12 +1,14 @@
 using dotnet_campus_canteen.Domain.Allergens;
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Ingredients;
+using dotnet_campus_canteen.Domain.Loyalty;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Payments;
 using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Domain.Students;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Loyalty;
 using Microsoft.Extensions.Options;
 
 namespace dotnet_campus_canteen.Features.Orders.CreateOrder;
@@ -23,6 +25,9 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
   private readonly int _maxOrdersPerWindow;
   private readonly TimeProvider _timeProvider;
   private readonly IUnitOfWork? _unitOfWork;
+  private readonly ILoyaltyRepository? _loyaltyRepo;
+  private readonly LoyaltyService? _loyaltyService;
+  private readonly LoyaltyRewardsOptions _loyaltyRewards;
   private readonly TimeOnly _orderCutoff;
 
   public static readonly TimeOnly OrderCutoff = new(10, 0);
@@ -38,7 +43,10 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       TimeProvider timeProvider,
       IOptionsSnapshot<PickupWindowOptions>? options = null,
       IUnitOfWork? unitOfWork = null,
-      IOptionsSnapshot<OrdersOptions>? ordersOptions = null)
+      IOptionsSnapshot<OrdersOptions>? ordersOptions = null,
+      ILoyaltyRepository? loyaltyRepo = null,
+      LoyaltyService? loyaltyService = null,
+      IOptionsSnapshot<LoyaltyRewardsOptions>? loyaltyRewards = null)
   {
     _orderRepo = orderRepo;
     _studentRepo = studentRepo;
@@ -49,6 +57,9 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     _logger = logger;
     _timeProvider = timeProvider;
     _unitOfWork = unitOfWork;
+    _loyaltyRepo = loyaltyRepo;
+    _loyaltyService = loyaltyService;
+    _loyaltyRewards = loyaltyRewards?.Value ?? new LoyaltyRewardsOptions();
     _maxOrdersPerWindow = options?.Value?.GetEffectiveMaxOrdersPerWindow()
         ?? PickupWindowAvailabilityService.DefaultMaxOrdersPerWindow;
 
@@ -226,12 +237,59 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
         return Result.Failure<CreateOrderResponse>(addResult.Error!);
       }
 
+      // Loyalty redemption (optional). Runs inside this same unit of work so the point debit and
+      // the order creation commit atomically: two concurrent orders cannot spend the same balance
+      // (LoyaltyAccount.Version makes the loser retry/conflict). The discount is stamped on the
+      // order so the payment below — and all future earning/refund logic — use the final total.
+      decimal discountAmount = 0m;
+      long pointsRedeemed = 0;
+      if (!string.IsNullOrWhiteSpace(command.RewardCode))
+      {
+        if (_loyaltyService is null || _loyaltyRepo is null)
+        {
+          return Result.Failure<CreateOrderResponse>(new Error("LoyaltyUnavailable", "Loyalty redemption is not available."));
+        }
+
+        var reward = _loyaltyRewards.Find(command.RewardCode);
+        var subtotal = order.Total.Value;
+
+        var accountResult = await _loyaltyRepo.GetOrCreateAccountAsync(order.StudentId);
+        if (accountResult.IsFailure)
+        {
+          return Result.Failure<CreateOrderResponse>(accountResult.Error!);
+        }
+
+        // Validate against the tracked account's current balance; the actual debit re-checks and
+        // the Version token resolves the concurrent last-point race (loser retries then fails 409).
+        var validation = LoyaltyRedeemPolicy.Validate(reward, accountResult.Value.PointsBalance, subtotal);
+        if (validation.IsFailure)
+        {
+          return Result.Failure<CreateOrderResponse>(validation.Error!);
+        }
+
+        var redeemResult = await _loyaltyService.RedeemAsync(accountResult.Value, reward!, order.Id);
+        if (redeemResult.IsFailure)
+        {
+          return Result.Failure<CreateOrderResponse>(redeemResult.Error!);
+        }
+
+        discountAmount = reward!.DiscountRon;
+        pointsRedeemed = redeemResult.Value;
+
+        var stamp = order.ApplyLoyaltyRedemption(reward.Code, pointsRedeemed, discountAmount);
+        if (stamp.IsFailure)
+        {
+          return Result.Failure<CreateOrderResponse>(stamp.Error!);
+        }
+      }
+
       // Every order gets exactly one Payment row. A card order creates a Pending payment plus a
       // provider PaymentIntent in this same transaction, so a provider failure rolls back the
       // order and the stock deduction. A cash order records a CashDue payment and never touches
       // the provider (money is collected at pickup).
       var now = _timeProvider.GetUtcNow();
-      var amountMinorUnits = MoneyMinorUnits.FromDecimal(order.Total.Value, order.Total.Currency);
+      // Charge the net total after any loyalty discount (FinalTotal = subtotal - discount, >= 0).
+      var amountMinorUnits = MoneyMinorUnits.FromDecimal(order.FinalTotal, order.Total.Currency);
       string? paymentReference = null;
       string? paymentClientSecret = null;
 
@@ -281,7 +339,7 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
         }
       }
 
-      return Result.Success(MapToResponse(order, paymentReference, paymentClientSecret));
+      return Result.Success(MapToResponse(order, paymentReference, paymentClientSecret, discountAmount, pointsRedeemed));
     }
 
     var persistenceResult = _unitOfWork is null
@@ -297,11 +355,11 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     return persistenceResult;
   }
 
-  private static CreateOrderResponse MapToResponse(Order order, string? paymentReference, string? paymentClientSecret)
+  private static CreateOrderResponse MapToResponse(Order order, string? paymentReference, string? paymentClientSecret, decimal discountAmount, long pointsRedeemed)
   {
     var pickupDto = new OrderPickupWindowDto(order.PickupWindow.Start, order.PickupWindow.End);
     var lineDtos = order.Lines.Select(l => new OrderLineDto(l.MenuItemId, l.Quantity, l.UnitPrice.Value, l.UnitPrice.Currency, l.RemovedIngredients)).ToList();
     var totalDto = new OrderPriceDto(order.Total.Value, order.Total.Currency);
-    return new CreateOrderResponse(order.Id, order.StudentId, pickupDto, order.Status, lineDtos, totalDto, order.PaymentMethod, paymentReference, paymentClientSecret);
+    return new CreateOrderResponse(order.Id, order.StudentId, pickupDto, order.Status, lineDtos, totalDto, order.PaymentMethod, paymentReference, paymentClientSecret, discountAmount, pointsRedeemed);
   }
 }

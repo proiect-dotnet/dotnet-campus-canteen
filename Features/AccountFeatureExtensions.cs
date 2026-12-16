@@ -47,6 +47,7 @@ public static class AccountFeatureExtensions
     services.AddScoped<ICommandHandler<CancelMyOrderCommand, CancelOrderResponse>, CancelMyOrderHandler>();
     services.AddScoped<ICommandHandler<SubmitOrderFeedbackCommand, SubmitOrderFeedbackResponse>, SubmitOrderFeedbackHandler>();
     services.AddScoped<IQueryHandler<GetMyPenaltyStatusQuery, GetStudentPenaltyStatusResponse>, GetMyPenaltyStatusHandler>();
+    services.AddScoped<IQueryHandler<Me.GetMyLoyalty.GetMyLoyaltyQuery, Me.GetMyLoyalty.GetMyLoyaltyResponse>, Me.GetMyLoyalty.GetMyLoyaltyHandler>();
 
     // Forecasting
     services.AddScoped<IQueryHandler<GetOrderHistoryQuery, IReadOnlyList<GetOrderHistoryResponse>>, GetOrderHistoryHandler>();
@@ -72,6 +73,7 @@ public static class AccountFeatureExtensions
     CancelMyOrderEndpoint.Map(meStudent);
     SubmitOrderFeedbackEndpoint.Map(meStudent);
     GetMyPenaltyStatusEndpoint.Map(meStudent);
+    Me.GetMyLoyalty.GetMyLoyaltyEndpoint.Map(meStudent);
 
     var adminReports = app.MapGroup("/api/v2/admin/reports").RequireAuthorization(AuthorizationPolicies.Admin);
     GetDailyReportEndpoint.Map(adminReports);
