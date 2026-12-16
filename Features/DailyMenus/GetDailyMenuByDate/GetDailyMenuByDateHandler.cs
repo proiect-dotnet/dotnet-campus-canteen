@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Domain.DailyMenus;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Feedback;
 using dotnet_campus_canteen.Features.MenuItems.GetMenuItems;
 using dotnet_campus_canteen.Features.Orders;
 
@@ -15,19 +16,22 @@ public class GetDailyMenuByDateHandler : IQueryHandler<GetDailyMenuByDateQuery, 
   private readonly IMenuItemRepository? _menuItemRepo;
   private readonly IOrderRepository? _orderRepo;
   private readonly IOrderFeedbackRepository? _feedbackRepo;
+  private readonly IMenuItemRatingService? _ratingService;
 
   public GetDailyMenuByDateHandler(
     IDailyMenuRepository repo,
     ILogger<GetDailyMenuByDateHandler> logger,
     IMenuItemRepository? menuItemRepo = null,
     IOrderRepository? orderRepo = null,
-    IOrderFeedbackRepository? feedbackRepo = null)
+    IOrderFeedbackRepository? feedbackRepo = null,
+    IMenuItemRatingService? ratingService = null)
   {
     _repo = repo;
     _logger = logger;
     _menuItemRepo = menuItemRepo;
     _orderRepo = orderRepo;
     _feedbackRepo = feedbackRepo;
+    _ratingService = ratingService;
   }
 
   public async Task<Result<GetDailyMenuByDateResponse>> HandleAsync(GetDailyMenuByDateQuery query)
@@ -69,6 +73,10 @@ public class GetDailyMenuByDateHandler : IQueryHandler<GetDailyMenuByDateQuery, 
           .Select(id => GetMenuItemsHandler.MapToResponse(byId[id], ratings.GetValueOrDefault(id)))
           .ToList()
           .AsReadOnly();
+        if (_ratingService is not null)
+        {
+          enrichedItems = await _ratingService.AddRatingsAsync(enrichedItems);
+        }
       }
     }
 

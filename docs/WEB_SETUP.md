@@ -190,3 +190,30 @@ Regulile din backend, endpoint-urile și configurarea sunt în [`README.md`](../
 **Admin (raport zilnic):** caseta **„X din Y porții neridicate au fost salvate (Z%)”**, cu o bară și o legendă text (salvate / ridicate deja / aruncate). Datele vin din `GET /api/v2/admin/reports/food-saved`, separat de raportul zilnic.
 
 **Limitări:** nu există plată, iar prețurile sunt demonstrative. Ofertele nu apar în timp real, ci la următoarea reîmprospătare. Un student vede rezervarea doar în secțiunea de oferte, nu și în „Comenzile mele” (rezervarea nu e o comandă nouă).
+
+## 10. Feedback pe feluri, alerte de stoc și actualizări live
+
+Regulile din backend, endpoint-urile și configurarea sunt în [`README.md`](../README.md#feedback-pe-feluri-și-alerte-de-stoc). Aici e doar partea de interfață.
+
+**Conexiunea live (`web/src/realtime/realtime.ts`):** un singur modul deschide conexiunile SignalR (biblioteca oficială `@microsoft/signalr`), câte una pe hub, partajată de toate paginile.
+- Token-ul Keycloak se trimite la fiecare (re)conectare, prin `accessTokenFactory`.
+- Reconectarea e automată, cu pauze tot mai mari (1 s, 2 s, 4 s … maximum 30 s), fără să renunțe.
+- Cât timp conexiunea e căzută, paginile se reîmprospătează periodic. După reconectare se reîncarcă o dată, ca să prindă ce s-a pierdut.
+- Handler-ele se înregistrează o singură dată pe conexiune, deci nu apar dubluri după reconectare.
+- La „Ieși din cont” conexiunile se închid înainte de delogarea din Keycloak.
+- Indicatorul discret („Actualizare live” / „Se reconectează…” / „Fără conexiune live, se reîmprospătează periodic”) e scris în cuvinte, deci nu depinde de culoare.
+- `vite.config.ts` trimite și `/hubs` (cu WebSocket) la API.
+
+**Bucătar și admin:**
+- **Banner de alertă**, sub meniu, pe toate paginile: „Stoc pentru mâine (estimare): 2 ingrediente nu ajung, 1 ingredient e la limită.”, cu numele ingredientelor, un link „Vezi stocul” și un buton de ascundere. Schimbările sunt anunțate cititoarelor de ecran cu `aria-live="polite"`. O alertă nouă reapare chiar dacă cea veche a fost ascunsă.
+- **Stoc live** (`/bucatarie/stoc`): pe fiecare ingredient, o bară cu necesarul estimat pentru mâine și o linie verticală pentru stocul de acum. Verdictul e scris („Ajunge”, „Atenție”, „Lipsesc 29 buc.”), cu icoane diferite. Tabelul alternativ e la „Vezi datele”. Nu se afișează o oră a epuizării (nu există date pe ore).
+- **Cumpărături** (`/bucatarie/cumparaturi`): ziua (de mâine până la 14 zile), marja (+0/+10/+20/+30%), tabelul cu ce trebuie cumpărat și costul estimat, plus „Descarcă CSV”.
+- **Feedback pe feluri** (`/bucatarie/feedback`): bare orizontale cu nota netezită (1–5), sortate de la cea mai mare. Sub fiecare nume: numărul de evaluări, distribuția scrisă („1★ 0 2★ 1 …”) și tendința cu săgeată și text („în scădere (2,1 în ultimele 14 zile, 3,2 înainte)”). Urmează felurile cu „prea puține evaluări” și ultimele comentarii, anonime, afișate ca text simplu.
+
+**Student:**
+- În meniu, nota felului: „★ 4,2 (6 evaluări)” peste prag, „prea puține evaluări (3 evaluări)” sub prag.
+- „Comenzile mele” și pagina unei comenzi se reîmprospătează imediat la evenimentul existent `OrderStatusChanged` de pe `/hubs/orders`. Interogarea periodică de dinainte rămâne, pentru când evenimentele nu ajung (de exemplu cu RabbitMQ oprit).
+
+**Limitări:** tabla bucătarului și ofertele de ultim moment nu primesc evenimente din backend, deci rămân pe reîmprospătare periodică. Alertele compară doar cu ziua de mâine. Starea alertelor e în memoria serverului.
+
+**Verificare:** `npm run build`. Scriptul `node scripts/e2e.mjs` are pași noi: `403` pentru student pe rutele noi, agregarea fără date de student, „Feedback pe feluri”, „Stoc live” conectat și descărcarea CSV. Are nevoie de Keycloak pornit.

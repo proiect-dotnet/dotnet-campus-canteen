@@ -104,12 +104,22 @@ const REASON_RO: Record<string, string> = {
   "quick to prepare (balances the slower dishes)": "se pregătește repede (echilibrează felurile lente)",
 };
 
+// Motivul adăugat de factorul de rating: „student rating 2.4/5, moved down" (MenuItemRatingAdjustment.Describe).
+const RATING_REASON = /^student rating (\d+(?:\.\d+)?)\/5, moved (up|down)/;
+
 export function suggestionReason(reason: string): string {
   // Fragmentele conțin ele însele virgule doar în paranteze, deci despărțim atent.
   const known = Object.keys(REASON_RO);
   const parts: string[] = [];
   let rest = reason;
   while (rest.length > 0) {
+    const rating = RATING_REASON.exec(rest);
+    if (rating) {
+      const score = Number(rating[1]).toLocaleString("ro-RO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      parts.push(`nota medie de la studenți ${score}, ${rating[2] === "up" ? "urcat" : "coborât"} în listă`);
+      rest = rest.slice(rating[0].length).replace(/^,\s*/, "");
+      continue;
+    }
     const hit = known.find((k) => rest.startsWith(k));
     if (!hit) {
       parts.push(rest);

@@ -24,6 +24,8 @@ public static class EndpointExtensions
     app.MapAccountFeatureEndpoints();
     app.MapOfferEndpoints();
     app.MapPickupRecommendationEndpoints();
+    app.MapFeedbackEndpoints();
+    app.MapStockAlertEndpoints();
 
     return app;
   }

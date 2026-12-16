@@ -2,12 +2,16 @@ import { LogOut } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { ROLE, ROLE_LABEL, type Role } from "../auth/keycloak";
+import { StockAlertBanner } from "./StockAlertBanner";
 
 type NavItem = { to: string; label: string; end?: boolean };
 
 const KITCHEN_NAV: NavItem[] = [
   { to: "/bucatarie", label: "Comenzi", end: true },
   { to: "/bucatarie/meniu", label: "Meniul zilei" },
+  { to: "/bucatarie/stoc", label: "Stoc live" },
+  { to: "/bucatarie/cumparaturi", label: "Cumpărături" },
+  { to: "/bucatarie/feedback", label: "Feedback pe feluri" },
 ];
 
 const NAV: Record<Role, NavItem[][]> = {
@@ -79,6 +83,8 @@ export function Layout() {
           </div>
         </nav>
       )}
+
+      {(role === ROLE.kitchen || role === ROLE.admin) && <StockAlertBanner />}
 
       <main id="continut" className="page" tabIndex={-1}>
         <Outlet />

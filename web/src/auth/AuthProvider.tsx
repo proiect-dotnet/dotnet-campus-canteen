@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { connectAuth } from "../api/client";
+import { stopAllRealtime } from "../realtime/realtime";
 import { initKeycloak, keycloak, primaryRole, type Role } from "./keycloak";
 
 export interface CurrentUser {
@@ -91,7 +92,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       login: (returnTo = "/") => void keycloak.login({ redirectUri: absolute(returnTo), locale: "ro" }),
       register: (returnTo = "/") => void keycloak.register({ redirectUri: absolute(returnTo), locale: "ro" }),
-      logout: () => void keycloak.logout({ redirectUri: absolute("/intra") }),
+      // Închide întâi conexiunile SignalR, apoi iese din Keycloak.
+      logout: () => void stopAllRealtime().finally(() => keycloak.logout({ redirectUri: absolute("/intra") })),
       getToken,
       markExpired,
     }),

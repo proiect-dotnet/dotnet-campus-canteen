@@ -132,6 +132,34 @@ await k.locator(".panel--dashed .bars__row, .panel--dashed .state").first().wait
 step("sugestie de meniu", `${await k.locator(".panel--dashed .bars__row").count()} feluri sugerate; ${await k.locator(".glance__day").count()} zile în „Ce se estimează”`);
 await k.screenshot({ path: `${OUT}/07-bucatarie-meniu-sugestie.png`, fullPage: true });
 
+// ---------- 5b. Feedback pe feluri și alerte de stoc (funcțiile noi) ----------
+for (const path of ["/kitchen/feedback/menuitems", "/kitchen/stock-alerts", "/kitchen/shopping-list", "/kitchen/shopping-list/csv"]) {
+  expect((await api(path, tokenNew)).status === 403, `student pe ${path} → 403`);
+}
+step("student pe rutele noi de bucătărie", "feedback/menuitems, stock-alerts, shopping-list(/csv) → 403");
+const ratingsRes = await api("/kitchen/feedback/menuitems", await tokenFor(ACCOUNTS.kitchen));
+const ratingsBody = await ratingsRes.json();
+expect(ratingsRes.status === 200 && !JSON.stringify(ratingsBody).includes(newStudent.user), "agregarea nu conține date de student");
+step("agregare feedback pe feluri", `${ratingsBody.totalRatings} evaluări, prag ${ratingsBody.minRatings}`);
+
+await k.goto(`${WEB}/bucatarie/feedback`);
+await k.locator(".chart-card, .state--empty").first().waitFor({ timeout: 30000 });
+step("pagina „Feedback pe feluri”", (await k.locator(".chart-card__title, .state__title").first().innerText()).replace(/\s+/g, " "));
+await k.screenshot({ path: `${OUT}/07b-bucatarie-feedback.png`, fullPage: true });
+
+await k.goto(`${WEB}/bucatarie/stoc`);
+await k.locator(".needs__row, .chart-card").first().waitFor({ timeout: 60000 });
+await k.locator(".live-pill--connected").waitFor({ timeout: 20000 });
+step("pagina „Stoc live”, conectată la /hubs/stock", (await k.locator(".chart-card__title").first().innerText()).replace(/\s+/g, " "));
+await k.screenshot({ path: `${OUT}/07c-bucatarie-stoc-live.png`, fullPage: true });
+
+await k.goto(`${WEB}/bucatarie/cumparaturi`);
+await k.locator(".table, .state--empty").first().waitFor({ timeout: 60000 });
+const [csv] = await Promise.all([k.waitForEvent("download"), k.getByRole("button", { name: "Descarcă CSV" }).click()]);
+expect(csv.suggestedFilename().startsWith("lista-cumparaturi-"), `nume fișier CSV: ${csv.suggestedFilename()}`);
+step("listă de cumpărături + CSV", csv.suggestedFilename());
+await k.screenshot({ path: `${OUT}/07d-bucatarie-cumparaturi.png`, fullPage: true });
+
 // ---------- 6. Admin: pagina dorită se păstrează după login ----------
 const adminCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const a = await adminCtx.newPage();

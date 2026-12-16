@@ -95,7 +95,7 @@ The OpenAPI document (`/swagger/v1/swagger.json`) now advertises the `keycloak` 
 security scheme and a security requirement on the operations. A generated client (NSwag,
 `openapi-typescript`, etc.) must obtain a Keycloak token and send
 `Authorization: Bearer <token>` on every `/api/v2/...` request; v1 routes need no header.
-No frontend exists in this repo yet — this is guidance only.
+A React + Vite + TypeScript frontend lives in [`web/`](web/README.md): it logs in with `keycloak-js` and sends `Authorization: Bearer <token>` on every `/api/v2/...` request.
 
 
 ## Real-time order notifications (outbox + RabbitMQ)
@@ -115,9 +115,10 @@ status transition ─(same tx)→ outbox row → relay → RabbitMQ (order.event
 - **Dead-lettering:** after `Outbox:MaxAttempts` failed publishes a row is marked processed
   (not retried forever), with the last error kept for diagnostics.
 - **Retention:** a background sweep prunes processed rows older than `Outbox:RetentionHours`.
-- **Off by default:** the broker hop is `RabbitMq:Enabled=false` by default and fully disabled
-  in the test environment, so the app and tests run with no broker — transitions still persist
-  their outbox rows durably and wait for the relay to be enabled.
+- **Configuration:** `RabbitMqOptions.Enabled` defaults to `false` in code, but `appsettings.json`
+  sets `RabbitMq:Enabled` to `true`, so a local run expects a broker on `localhost:5672`. The test
+  environment (`appsettings.Testing.json`) disables it, so the tests run with no broker; transitions
+  still persist their outbox rows durably and wait for the relay to be enabled.
 
 The architecture, the `RabbitMq`/`Outbox` config keys, the management UI, how to run it
 locally, the observability (structured logs + `CampusCanteen.Outbox` metrics), and the
@@ -200,7 +201,7 @@ If `stock-needs` (or `/api/v1/stocks`) returns `no such table: Stocks`, your loc
 - **Model:** ML.NET SDCA linear regression (`Infrastructure/ReadyTimes/SdcaReadyTimeEstimator.cs`) behind the `IReadyTimeEstimator` port (`Domain/ReadyTimes`). Features: portions, ingredients to prepare, orders already cooking, hour of day (+ rush-hour flag 12:00-13:59). Label: preparation minutes.
 - **The data is synthetic:** no real preparation times exist yet. `SyntheticPreparationTimeGenerator` creates 2000 samples with a fixed seed (42). The last 20% are held out: **model MAE 1.19 min** vs **5.47 min** for the global-average baseline. The interval is `prediction +/- held-out MAE`.
 - **Almost-ready rule:** a `Cooking` order becomes `AlmostReady` when `now >= estimatedReadyFrom - ReadyTime:AlmostReadyThresholdMinutes` (default 3). The background check is disabled in the `Testing` environment (`appsettings.Testing.json`).
-- **No authentication exists:** "kitchen only" means "only mapped under `/kitchen`"; nothing stops a caller from using those routes.
+- **Authentication:** the `/api/v1/...` routes above require no token ("kitchen only" means "only mapped under `/kitchen`"). The `/api/v2/kitchen/...` routes require a Keycloak token with the `kitchen-staff` or `admin` role (see [Authentication](#authentication)).
 - Enums are sent and returned as **numbers** in JSON (for example `status` `6` = `AlmostReady`).
 
 This feature added three columns to `Orders` (`ConfirmedAt`, `EstimatedReadyFrom`, `EstimatedReadyTo`). The app does not migrate an existing database file, so an old `campus_canteen.db` fails with `no such column: o.ConfirmedAt`. Delete or rename it (or run with `--recreate-db`).
@@ -277,3 +278,74 @@ Fără token toate dau `401`; cu un rol greșit dau `403`.
 - Unitare: politica ofertelor, `OfferClaim`, calculul „salvate vs aruncate”, alegerea intervalului, handlerele (`dotnet-campus-canteen.UnitTests/Domain/Offers`, `.../PickupRecommendations`, `.../Features/...`).
 - Integrare: toate endpoint-urile noi cu `200/201/400/401/403/404/409`, ofertă expirată, interval plin, comandă prea mare pentru un interval apropiat.
 - **Concurență deterministă:** testele de concurență nu folosesc conexiunea SQLite `:memory:` partajată (o singură conexiune serializează totul, deci n-ar testa nimic). `ConcurrentOfferClaimTests` folosește `FileDatabaseWebApplicationFactory`: un fișier SQLite temporar, fiecare cerere cu conexiunea ei, plus o barieră care pornește mai mulți studenți exact în același timp. Rezultatul trebuie să fie mereu un singur `201`, restul `409`, și un singur rând în `OfferClaims`. Separat, `OfferClaimRepositoryTests` forțează cursa pas cu pas: un interceptor EF inserează o rezervare concurentă exact între verificare și INSERT, ca să dovedească faptul că indexul unic (nu verificarea din cod) oprește dublura.
+
+## Feedback pe feluri și alerte de stoc
+
+Două funcții adăugate peste cele existente. Nu schimbă nicio rută, cod de eroare, status sau regulă de mai sus (la no-show stocul tot **nu** se reface). **Nu au migrații noi**: baza SQLite locală nu trebuie recreată.
+
+### 1. Feedbackul pe feluri (ratinguri care influențează sugestia de meniu)
+
+- **Atribuirea notei:** feedbackul (nota 1–5 și comentariul) se dă pe **comandă**. Nota unei comenzi ridicate (`PickedUp`) se atribuie **fiecărui fel distinct** din comandă, o singură dată pe fel, indiferent de cantitate. **Limitare:** un fel slab poate trage în jos și felurile bune din aceeași comandă; nu există o notă separată pe fel.
+- **Nota netezită** (medie bayesiană): `(PriorWeight × PriorMean + suma notelor) / (PriorWeight + număr de note)`. Cu valorile implicite, un fel cu cinci note de 5 primește 4,25, nu 5; nota se apropie de media reală pe măsură ce vin evaluări.
+- **Prag minim:** sub `MinRatings` evaluări, felul nu primește notă (`smoothedRating: null`, `enoughRatings: false`), iar interfața scrie „prea puține evaluări”.
+- **Tendința:** media ultimelor `TrendWindowDays` zile față de cele `TrendWindowDays` dinainte. Apare doar dacă ambele perioade au cel puțin `TrendMinRatings` note. Diferențele sub `TrendMinDelta` sunt „stabilă”. Direcția se trimite ca număr: `0` stabilă, `1` în creștere, `2` în scădere.
+- **Comentariile** sunt **anonime** (fără numele sau id-ul studentului) și se trimit ca text simplu. Interfața le afișează escapate (React), deci un text de forma `<b>…</b>` apare literal.
+- **În sugestia de meniu:** peste prag, cererea prezisă a felului se înmulțește, doar pentru ordonare, cu `1 + SuggestionWeight × (nota − PriorMean) / 4`. Cu valorile implicite, factorul e între 0,875 (nota 1, −12,5%) și 1,075 (nota 5, +7,5%). Porțiile prezise afișate și regulile de stoc, varietate și timp de gătire nu se schimbă. Când nota a mutat felul în listă, motivul primește textul `student rating 2.4/5, moved down` (în interfață: „nota medie de la studenți 2,4, coborât în listă”). **Fără feedback sau sub prag, sugestia e identică cu cea de dinainte** (testul de regresie din `DailyMenuSelectorRatingTests`). Nu e un model ML nou și nu afirmăm că sugestia e „mai bună”: doar ține cont de feedback.
+- **În meniul studentului**, răspunsurile `GET /api/v2/menuitems` și meniul zilei au **două câmpuri opționale noi**, `smoothedRating` (rotunjit la o zecimală) și `enoughRatings`. Câmpurile vechi (`averageRating`, `ratingCount`) rămân la fel.
+
+| Cheie (`FeedbackInsights`) | Implicit | Ce face |
+|---|---|---|
+| `MinRatings` | `5` | evaluări minime pentru a afișa o notă |
+| `PriorMean` | `3.5` | nota de pornire a netezirii |
+| `PriorWeight` | `5` | câte evaluări „virtuale” are nota de pornire |
+| `TrendWindowDays` | `14` | lungimea fiecărei perioade a tendinței |
+| `TrendMinRatings` | `3` | note minime în fiecare perioadă pentru a afișa tendința |
+| `TrendMinDelta` | `0.3` | diferența minimă pentru „în creștere” sau „în scădere” |
+| `SuggestionWeight` | `0.2` | cât contează nota în sugestie (`0` = deloc) |
+| `CommentsPerItem` | `3` | comentarii pe fel în răspuns (0–10) |
+
+O valoare în afara intervalului acceptat folosește valoarea implicită.
+
+### 2. Alerte de stoc și lista de cumpărături, live
+
+- **Ce se compară:** stocul de acum cu necesarul estimat pentru **mâine**, adică prima zi pe care o acoperă prognoza pe feluri. Necesarul refolosește `StockNeedsCalculator` (aceeași logică ca la `/kitchen/forecast/stock-needs`): porțiile prezise pentru felurile din meniul publicat al zilei (sau toate felurile, dacă meniul nu e publicat), **minus porțiile deja comandate** pentru ziua aceea, care au scăzut deja stocul la plasare.
+- **Niveluri:** `0` ajunge, `1` atenție (stocul acoperă necesarul, dar cu mai puțin de `WarningMarginPercent`% în plus), `2` nu ajunge (stoc < necesar).
+- **Fără oră a epuizării:** comenzile nu au o oră de creare și nu există un profil al consumului pe ore, deci aplicația nu poate susține o estimare de tipul „în jur de 13:10”. Arătăm doar nivelul și cantitatea care lipsește.
+- **Alertele, fără spam:** o alertă pe ingredient și pe nivel. Același nivel nu se re-anunță în `CooldownMinutes`, iar o urcare de la „atenție” la „nu ajunge” se anunță imediat. Când stocul ajunge din nou, se trimite o rezolvare (`resolved: true`). Verificarea rulează la `CheckIntervalSeconds` secunde, într-un serviciu de fundal, și la `POST .../check`. Timpul vine din `TimeProvider`.
+- **Cum ajung la bucătar:** direct prin hub-ul SignalR nou **`/hubs/stock`** (politica `KitchenStaff`; un student primește `403` la conectare), metoda `StockAlertChanged`. Nu trec prin outbox și RabbitMQ: alerta e o stare calculată din nou la fiecare verificare, nu un eveniment care trebuie livrat garantat. Așa nu atinge codul existent al outbox-ului și **funcționează și cu RabbitMQ oprit**. Starea alertelor e ținută în memorie: la repornirea serverului se recalculează la prima verificare. Cu mai multe servere, fiecare are propria stare.
+
+| Cheie (`StockAlerts`) | Implicit | Ce face |
+|---|---|---|
+| `BackgroundCheckEnabled` | `true` (`false` în `Testing`) | pornește verificarea periodică |
+| `CheckIntervalSeconds` | `60` | cât de des se verifică (10–3600) |
+| `WarningMarginPercent` | `20` | marja sub care apare „atenție” (0–200) |
+| `CooldownMinutes` | `30` | pauza minimă dintre două alerte la același nivel (0–1440) |
+| `ShoppingListMarginPercent` | `10` | marja implicită a listei de cumpărături (0–100) |
+
+### Endpoint-uri noi
+
+| Metodă și rută | Cine | Răspuns |
+|---|---|---|
+| `GET /api/v2/kitchen/feedback/menuitems?comments=3` | bucătar, admin | Pe fiecare fel: `ratingCount`, `smoothedRating` (sau `null`), `enoughRatings`, `distribution` (5 numere, nota 1…5), `trend` (sau `null`), `recentComments` (`score`, `comment`, `createdAt`). `400` dacă `comments` nu e între 0 și 10. |
+| `GET /api/v2/kitchen/stock-alerts` | bucătar, admin | Starea de acum: `date` (mâine), `items` (pe ingredient: `inStock`, `needed`, `missing`, `level`) și `active` (alertele deschise, cu `since`). |
+| `POST /api/v2/kitchen/stock-alerts/check` | bucătar, admin | Verifică acum și trimite schimbările pe `/hubs/stock`. Răspunsul conține starea și schimbările trimise. |
+| `GET /api/v2/kitchen/shopping-list?date=YYYY-MM-DD&marginPercent=10` | bucătar, admin | Pe ingredient: `needed`, `neededWithMargin` (rotunjit în sus), `inStock`, `toBuy`, `unitPrice`, `estimatedCost`, plus `totalEstimatedCost`. `date` între mâine și 14 zile (implicit mâine), `marginPercent` 0–100. Altfel `400`. |
+| `GET /api/v2/kitchen/shopping-list/csv?...` | bucătar, admin | Același conținut ca fișier CSV (`lista-cumparaturi-YYYY-MM-DD.csv`, UTF-8). |
+| `GET/WS /hubs/stock` | bucătar, admin | Hub SignalR, metoda `StockAlertChanged`. Token în `Authorization` sau în `?access_token=`. |
+
+Fără token toate dau `401`; studentul primește `403`. Enum-urile `level` și `direction` sunt numere; `ingredient` rămâne text, ca în restul API-ului.
+
+### Test manual (pas cu pas)
+
+1. Pornește Keycloak, API-ul și interfața (vezi `docs/WEB_SETUP.md`).
+2. Câțiva studenți dau feedback (nota și comentariul) pe comenzi **ridicate**, din „Comenzile mele”.
+3. `kitchen1` deschide **Feedback pe feluri**: felurile cu cel puțin 5 evaluări au bare cu nota, celelalte apar la „Prea puține evaluări”. Studentul vede în meniu „★ 4,2 (6 evaluări)” sau „prea puține evaluări”.
+4. `kitchen1` deschide **Meniul zilei**: dacă nota a mutat un fel în sugestie, motivul o spune.
+5. `admin1` scade stocul unui ingredient la **Stoc**. În cel mult un minut (sau imediat, cu `POST /api/v2/kitchen/stock-alerts/check`), la bucătar apare banner-ul „Stoc pentru mâine (estimare): …”, iar **Stoc live** se actualizează fără reîncărcare. Un student nu vede nimic: hub-ul îl refuză (`403`).
+6. **Cumpărături** arată diferența, iar **Descarcă CSV** salvează fișierul.
+7. `admin1` reface stocul: alerta se rezolvă și banner-ul dispare.
+
+### Testele
+
+- Unitare: atribuirea, netezirea, pragul, distribuția, tendința și anonimatul (`UnitTests/Domain/Feedback`); factorul din sugestie și **regresia** „fără feedback sau sub prag → aceeași sugestie” (`UnitTests/Domain/MenuSuggestions/DailyMenuSelectorRatingTests.cs`); nivelurile, alertele cu de-duplicare și cooldown cu timp controlat, lista de cumpărături (`UnitTests/Domain/StockAlerts`, `UnitTests/Features/StockAlerts`).
+- Integrare: `401`/`403`/`200`/`400` pe toate rutele noi, lipsa datelor de student în agregare, CSV-ul și **SignalR real**: o conexiune de bucătar sau admin primește alerta și rezolvarea ei, iar una de student sau fără token e refuzată (`IntegrationTests/Features/StockAlerts`). Testele de stoc folosesc un fișier SQLite temporar per test, nu conexiunea `:memory:` partajată.

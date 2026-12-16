@@ -9,6 +9,7 @@ import { Empty, ErrorState, ListSkeleton, Notice } from "../../components/States
 import { StatusBadge } from "../../components/Status";
 import { formatTime, friendlyDay, localDateOf } from "../../lib/dates";
 import { useAsync } from "../../lib/useAsync";
+import { ORDERS_HUB, useLiveEvent } from "../../realtime/realtime";
 import { PenaltyStatusBanner } from "./PenaltyStatusBanner";
 
 function renderStars(score: number): string {
@@ -126,6 +127,9 @@ export function MyOrders() {
     [],
     15_000,
   );
+  // Live: se reîmprospătează imediat când serverul anunță o schimbare de status (/hubs/orders).
+  // Interogarea periodică de mai sus rămâne, pentru când evenimentele nu ajung (de exemplu RabbitMQ oprit).
+  useLiveEvent(ORDERS_HUB, "OrderStatusChanged", () => void data.refresh());
 
   return (
     <section className="narrow">
