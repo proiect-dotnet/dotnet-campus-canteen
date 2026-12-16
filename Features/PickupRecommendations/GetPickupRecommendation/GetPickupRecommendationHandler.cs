@@ -33,7 +33,7 @@ public class GetPickupRecommendationHandler : IQueryHandler<GetPickupRecommendat
       IReadyTimeEstimator estimator,
       TimeProvider timeProvider,
       ILogger<GetPickupRecommendationHandler> logger,
-      IOptions<PickupWindowOptions>? options = null)
+      IOptionsSnapshot<PickupWindowOptions>? options = null)
   {
     _orderRepo = orderRepo;
     _menuItemRepo = menuItemRepo;

@@ -21,8 +21,8 @@ public sealed class CreateOrderHandlerTests
 
     private CreateOrderHandler CreateHandler(int? maxCapacity = null, FakeTimeProvider? tp = null)
     {
-        IOptions<PickupWindowOptions>? options = maxCapacity.HasValue
-            ? Options.Create(new PickupWindowOptions { MaxOrdersPerWindow = maxCapacity.Value })
+        IOptionsSnapshot<PickupWindowOptions>? options = maxCapacity.HasValue
+            ? TestOptionsSnapshot<PickupWindowOptions>.Create(new PickupWindowOptions { MaxOrdersPerWindow = maxCapacity.Value })
             : null;
 
         // Default to before-cutoff so existing tests are unaffected by time-of-day

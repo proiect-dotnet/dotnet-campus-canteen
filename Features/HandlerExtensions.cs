@@ -1,3 +1,6 @@
+using dotnet_campus_canteen.Features.Admin.Settings;
+using dotnet_campus_canteen.Features.Admin.Settings.GetSettings;
+using dotnet_campus_canteen.Features.Admin.Settings.UpdateSettings;
 using dotnet_campus_canteen.Features.Common;
 using dotnet_campus_canteen.Features.DailyMenus.CreateDailyMenu;
 using dotnet_campus_canteen.Features.DailyMenus.DeleteDailyMenu;
@@ -141,9 +144,15 @@ public static class HandlerExtensions
     // Kitchen
     services.AddScoped<IQueryHandler<GetKitchenFeedbackQuery, GetKitchenFeedbackResponse>, GetKitchenFeedbackHandler>();
 
+    // Admin settings (runtime-editable operational configuration)
+    services.AddScoped<IQueryHandler<GetSettingsQuery, SettingsResponse>, GetSettingsHandler>();
+    services.AddScoped<ICommandHandler<UpdateSettingsCommand, SettingsResponse>, UpdateSettingsHandler>();
+
     services.AddAccountFeatures();
     services.AddOfferFeatures();
     services.AddPickupRecommendationFeatures();
+    services.AddFeedbackFeatures();
+    services.AddStockAlertFeatures();
 
     return services;
   }

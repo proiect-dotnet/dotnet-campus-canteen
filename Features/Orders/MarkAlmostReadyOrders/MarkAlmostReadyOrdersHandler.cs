@@ -21,7 +21,7 @@ public class MarkAlmostReadyOrdersHandler : ICommandHandler<MarkAlmostReadyOrder
   public MarkAlmostReadyOrdersHandler(
       IOrderRepository repo,
       TimeProvider timeProvider,
-      IOptions<ReadyTimeOptions> options,
+      IOptionsSnapshot<ReadyTimeOptions> options,
       ILogger<MarkAlmostReadyOrdersHandler> logger,
       IUnitOfWork? unitOfWork = null)
   {

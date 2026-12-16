@@ -2085,3 +2085,72 @@ live; integration 262/262 normal; unit 371 passing + 24 pre-existing ML.NET nati
 - **HTTP codes:** 400 for bad/missing signature, 200 for processed or ignored (unknown type, unresolvable order, idempotent duplicate).
 - **Auth exclusion:** The endpoint calls `.AllowAnonymous()` and the app sets no fallback authorization policy, so it is reachable without a JWT; authenticity comes from the Stripe signature.
 - **Default stays Fake:** `Payments:Provider` defaults to `Fake`; the Stripe provider/client are registered but only constructed when `Payments:Provider = "Stripe"`, and selection fails fast when `Payments:Stripe:SecretKey` is absent. Offline dev and tests never touch Stripe.
+
+---
+
+## Code Review: 2026-12-16 19:25:00 - Features/Admin (Settings) + Infrastructure/Settings + consumer wirings
+
+- **Scope:** `Features/Admin/Settings`, `Infrastructure/Settings`, the six `IOptions<T>`→`IOptionsSnapshot<T>` consumer rewirings, `Infrastructure/DatabaseExtensions.cs`, `Infrastructure/DataSeeding/DataSeedingOptions.cs`, `Program.cs` overlay wiring, `Migrations/*AddAppSettings*`
+- **Total Issues Found:** 6 (1 High, 2 Medium, 3 Low) — 3 resolved, 3 documented as out-of-scope follow-ups
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-background-service-not-live) | `Features/Orders/MarkAlmostReadyOrders/AlmostReadyBackgroundService.cs:19` | High | Architecture & CQRS | Singleton captured IOptions once; ReadyTime edits not live | Re-read via IOptionsMonitor per loop |
+| [Issue 2](#issue-2-no-auth-on-admin-settings) | `Features/Admin/Settings/AdminSettingsEndpoints.cs:21` | Medium | Validation & Invariants | GET/PUT settings have no RequireAuthorization | Matches v1 admin posture by design; documented |
+| [Issue 3](#issue-3-no-clear-override-path) | `Infrastructure/Settings/SqliteSettingsStore.cs:30` | Medium | Data & Persistence | No way to clear/reset an override | Out of scope (overlay-only PUT); documented follow-up |
+| [Issue 4](#issue-4-unbounded-capacity) | `Features/Admin/Settings/SettingsCatalog.cs:60` | Low | Validation & Invariants | MaxOrdersPerWindow upper bound int.MaxValue | Cap at a realistic ceiling (10000) |
+| [Issue 5](#issue-5-uncaught-db-exception) | `Infrastructure/Settings/SqliteSettingsStore.cs:30` | Low | Error Handling & Results | Upsert DB exception escapes as raw 500 | Catch DbUpdateException, return Result failure |
+| [Issue 6](#issue-6-dataseeding-not-live) | `Infrastructure/Settings/DataSeedingOverlayPostConfigure.cs:20` | Low | Code Style & Logging | DataSeeding override only affects a full reseed, not live | Documented in response for Task 3.2 |
+
+### Detailed Findings
+
+#### Issue 1: Background Service Not Live
+<a id="issue-1-background-service-not-live"></a>
+- **File:Line:** `Features/Orders/MarkAlmostReadyOrders/AlmostReadyBackgroundService.cs:19`
+- **Severity:** High
+- **Category:** Architecture & CQRS
+- **Short Problem:** Singleton read IOptions<ReadyTimeOptions> once at construction, so a PUT to ReadyTime had no runtime effect though advertised editable.
+- **Short Fix:** Inject IOptionsMonitor and re-read CurrentValue each loop iteration; poll for a re-enable instead of returning.
+- **Context & Impact:** A singleton BackgroundService cannot consume IOptionsSnapshot (scoped). The service cached BackgroundCheckEnabled/interval at startup, so editing them via the new admin endpoint would not take effect without a restart — inconsistent with the per-request live overlay used everywhere else. **Resolved.**
+
+#### Issue 2: No Auth on Admin Settings
+<a id="issue-2-no-auth-on-admin-settings"></a>
+- **File:Line:** `Features/Admin/Settings/AdminSettingsEndpoints.cs:21`
+- **Severity:** Medium
+- **Category:** Validation & Invariants
+- **Short Problem:** GET/PUT /api/v1/admin/settings have no RequireAuthorization.
+- **Short Fix:** Intentionally matches the existing /api/v1/admin/statistics posture (no explicit policy). The task required following the v1 admin posture and not inventing stricter auth. **Documented, not changed.** Follow-up: if the v1 admin surface adopts AuthorizationPolicies.Admin, apply it to this group too.
+
+#### Issue 3: No Clear-Override Path
+<a id="issue-3-no-clear-override-path"></a>
+- **File:Line:** `Infrastructure/Settings/SqliteSettingsStore.cs:30`
+- **Severity:** Medium
+- **Category:** Data & Persistence
+- **Short Problem:** UpsertAsync only inserts/updates; an override cannot be removed, so OverriddenKeys grows monotonically.
+- **Short Fix:** Add a reset/delete path in a future slice. **Out of scope** for Task 3.1 (whole-document PUT overlay semantics); documented follow-up.
+
+#### Issue 4: Unbounded Capacity
+<a id="issue-4-unbounded-capacity"></a>
+- **File:Line:** `Features/Admin/Settings/SettingsCatalog.cs:60`
+- **Severity:** Low
+- **Category:** Validation & Invariants
+- **Short Problem:** MaxOrdersPerWindow accepted up to int.MaxValue, effectively disabling the cap.
+- **Short Fix:** Bound to [1, 10000]. **Resolved.**
+
+#### Issue 5: Uncaught DB Exception
+<a id="issue-5-uncaught-db-exception"></a>
+- **File:Line:** `Infrastructure/Settings/SqliteSettingsStore.cs:30`
+- **Severity:** Low
+- **Category:** Error Handling & Results
+- **Short Problem:** A write failure threw, escaping as an unhandled 500.
+- **Short Fix:** Catch DbUpdateException and return Result.Failure(new Error("DatabaseError", ...)); the handler propagates it. **Resolved.**
+
+#### Issue 6: DataSeeding Not Live
+<a id="issue-6-dataseeding-not-live"></a>
+- **File:Line:** `Infrastructure/Settings/DataSeedingOverlayPostConfigure.cs:20`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** DataSeeding hours flow into IOptionsSnapshot live, but the only consumer (the seeder) runs at `--recreate-db` startup, so the effect is observed on the next reseed, not on live traffic.
+- **Short Fix:** This is inherent to the seeder's lifecycle; documented in the Task 3.2 hand-off so the UI can label DataSeeding as "applies on next reseed". **Documented, no code change.**

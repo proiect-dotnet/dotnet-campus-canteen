@@ -12,9 +12,24 @@ using dotnet_campus_canteen.Infrastructure.ExchangeRates;
 using dotnet_campus_canteen.Infrastructure.Payments;
 using dotnet_campus_canteen.Features.Orders.MarkAlmostReadyOrders;
 using dotnet_campus_canteen.Infrastructure.ReadyTimes;
+using dotnet_campus_canteen.Infrastructure.Settings;
 using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Runtime operational-settings overlay. A single SettingsReloadSignal is shared between the
+// configuration provider (which re-reads the SQLite AppSettings table) and the DI container
+// (the admin PUT handler triggers it after a save). Added LAST to the configuration so a stored
+// override wins over the same key in appsettings.json; an absent key keeps the appsettings
+// default. IOptionsSnapshot<T> consumers then re-bind the effective value per request, so a
+// saved change takes effect without restarting the app.
+var settingsReloadSignal = new SettingsReloadSignal();
+((IConfigurationBuilder)builder.Configuration).Add(new SettingsStoreConfigurationSource(
+  () => builder.Configuration["Settings:OverlayConnectionString"]
+        ?? builder.Configuration.GetConnectionString("DefaultConnection")
+        ?? "Data Source=campus_canteen.db",
+  settingsReloadSignal));
+builder.Services.AddSingleton(settingsReloadSignal);
 
 // Keycloak settings reused for both JWT validation (AddKeycloakAuthentication) and
 // the Swagger UI "Authorize" button below. The OAuth2 client id for Swagger login
@@ -86,6 +101,9 @@ builder.Services.Configure<PickupWindowOptions>(builder.Configuration.GetSection
 builder.Services.Configure<OrdersOptions>(builder.Configuration.GetSection(OrdersOptions.SectionName));
 builder.Services.Configure<NoShowPenaltyOptions>(builder.Configuration.GetSection(NoShowPenaltyOptions.SectionName));
 builder.Services.Configure<DataSeedingOptions>(builder.Configuration.GetSection(DataSeedingOptions.SectionName));
+// Runtime int[] overrides for DataSeeding are applied as a post-configure step (the config binder
+// cannot cleanly replace a differently-sized array through layering). See DataSeedingOverlayPostConfigure.
+builder.Services.AddSingleton<Microsoft.Extensions.Options.IPostConfigureOptions<DataSeedingOptions>, dotnet_campus_canteen.Infrastructure.Settings.DataSeedingOverlayPostConfigure>();
 builder.Services.AddFeatureHandlers();
 builder.Services.AddForecasting();
 builder.Services.Configure<ReadyTimeOptions>(builder.Configuration.GetSection(ReadyTimeOptions.SectionName));

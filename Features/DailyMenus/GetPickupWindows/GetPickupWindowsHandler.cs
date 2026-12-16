@@ -15,7 +15,7 @@ public class GetPickupWindowsHandler : IQueryHandler<GetPickupWindowsQuery, IRea
   public GetPickupWindowsHandler(
       IOrderRepository orderRepo,
       ILogger<GetPickupWindowsHandler> logger,
-      IOptions<PickupWindowOptions>? options = null)
+      IOptionsSnapshot<PickupWindowOptions>? options = null)
   {
     _orderRepo = orderRepo;
     _logger = logger;

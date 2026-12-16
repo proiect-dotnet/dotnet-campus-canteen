@@ -30,6 +30,7 @@ public static class DatabaseExtensions
     services.AddScoped<IStockRepository, SqliteStockRepository>();
     services.AddScoped<IUnitOfWork, SqliteUnitOfWork>();
     services.AddScoped<IDataSeeder, DataSeeder>();
+    services.AddScoped<Settings.ISettingsStore, Settings.SqliteSettingsStore>();
 
     return services;
   }
@@ -53,12 +54,16 @@ public static class DatabaseExtensions
 
       var seeder = scope.ServiceProvider.GetRequiredService<IDataSeeder>();
       var seedingOptions = scope.ServiceProvider.GetService<IOptions<DataSeedingOptions>>()?.Value
-                           ?? new DataSeedingOptions();
+                           ?? DataSeedingOptions.CreateDefault();
+      // The option array properties default to EMPTY (so the config binder cannot double them).
+      // When no DataSeeding configuration is bound, fall back to the built-in defaults per field
+      // so the seeder always has service hours to work with.
+      var defaults = DataSeedingOptions.CreateDefault();
       var seederOptions = new DataSeederOptions
       {
-        LunchHours = seedingOptions.LunchHours,
-        DinnerHours = seedingOptions.DinnerHours,
-        SlotMinutes = seedingOptions.SlotMinutes,
+        LunchHours = seedingOptions.LunchHours.Length > 0 ? seedingOptions.LunchHours : defaults.LunchHours,
+        DinnerHours = seedingOptions.DinnerHours.Length > 0 ? seedingOptions.DinnerHours : defaults.DinnerHours,
+        SlotMinutes = seedingOptions.SlotMinutes.Length > 0 ? seedingOptions.SlotMinutes : defaults.SlotMinutes,
       };
       await seeder.SeedAsync(db, seederOptions);
       app.Logger.LogInformation("Database recreated and seeded with fresh valid random data.");

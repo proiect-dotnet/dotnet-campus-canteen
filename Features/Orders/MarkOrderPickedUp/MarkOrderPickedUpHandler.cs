@@ -19,7 +19,7 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
     ILogger<MarkOrderPickedUpHandler> logger,
     TimeProvider timeProvider,
     IUnitOfWork? unitOfWork = null,
-    IOptions<OrdersOptions>? ordersOptions = null)
+    IOptionsSnapshot<OrdersOptions>? ordersOptions = null)
   {
     _repo = repo;
     _logger = logger;

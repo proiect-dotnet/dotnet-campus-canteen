@@ -18,7 +18,7 @@ public sealed class MarkAlmostReadyOrdersHandlerTests
 
     public MarkAlmostReadyOrdersHandlerTests()
     {
-        var options = Options.Create(new ReadyTimeOptions { AlmostReadyThresholdMinutes = 3 });
+        var options = TestOptionsSnapshot<ReadyTimeOptions>.Create(new ReadyTimeOptions { AlmostReadyThresholdMinutes = 3 });
         _handler = new MarkAlmostReadyOrdersHandler(_orderRepo, _clock, options, NullLogger<MarkAlmostReadyOrdersHandler>.Instance);
     }
 

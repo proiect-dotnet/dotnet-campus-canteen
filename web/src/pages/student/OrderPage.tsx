@@ -11,6 +11,7 @@ import { StatusBadge, StatusTrack } from "../../components/Status";
 import { formatTime, friendlyDay, localDateOf } from "../../lib/dates";
 import { orderCode } from "../../lib/orderCode";
 import { useAsync } from "../../lib/useAsync";
+import { ORDERS_HUB, useLiveEvent } from "../../realtime/realtime";
 
 /** Estimarea ML (GET /me/orders/{id}/ready-time) sau, dacă lipsește, motivul. */
 function Estimate({ status, ready }: { status: OrderStatus; ready: ReadyTime }) {
@@ -49,6 +50,9 @@ export function OrderPage() {
     [id],
     10_000,
   );
+  // Live: se reîmprospătează imediat când serverul anunță o schimbare de status (/hubs/orders).
+  // Interogarea periodică de mai sus rămâne, pentru când evenimentele nu ajung (de exemplu RabbitMQ oprit).
+  useLiveEvent(ORDERS_HUB, "OrderStatusChanged", () => void data.refresh());
 
   async function cancel() {
     setBusy(true);

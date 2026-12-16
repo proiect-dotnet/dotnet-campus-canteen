@@ -35,7 +35,7 @@ public class ClaimOfferHandler : ICommandHandler<ClaimOfferCommand, OfferClaimRe
       IMenuItemRepository menuItemRepo,
       TimeProvider timeProvider,
       ILogger<ClaimOfferHandler> logger,
-      IOptions<LastMinuteOfferOptions>? options = null)
+      IOptionsSnapshot<LastMinuteOfferOptions>? options = null)
   {
     _accountRepo = accountRepo;
     _studentRepo = studentRepo;

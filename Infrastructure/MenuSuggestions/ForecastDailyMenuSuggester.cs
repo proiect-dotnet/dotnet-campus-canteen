@@ -47,7 +47,7 @@ public class ForecastDailyMenuSuggester : IDailyMenuSuggester
       .Select(item => new MenuItemCandidate(item, portions.GetValueOrDefault(item.Id), PreparationMinutes(item)))
       .ToList();
 
-    var items = DailyMenuSelector.Select(candidates, input.Stock, input.PreviousDayMenuItemIds, input.Size);
+    var items = DailyMenuSelector.Select(candidates, input.Stock, input.PreviousDayMenuItemIds, input.Size, input.Ratings);
     LogEvaluation(Evaluate(input.MenuItems, input.Size));
     return new DailyMenuSuggestion(input.Date, items);
   }

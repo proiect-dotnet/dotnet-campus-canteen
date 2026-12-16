@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using dotnet_campus_canteen.Infrastructure;
 using dotnet_campus_canteen.Infrastructure.Authentication;
@@ -36,6 +37,17 @@ public class CanteenWebApplicationFactory : WebApplicationFactory<Program>, IAsy
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+
+        // Point the runtime-settings overlay configuration source at the SAME in-memory SQLite
+        // database the test DbContext uses, so a PUT /admin/settings override written by a test
+        // is read back by the overlay (and flows into IOptionsSnapshot) without a restart.
+        builder.ConfigureAppConfiguration((_, config) =>
+        {
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Settings:OverlayConnectionString"] = _keepAliveConnection.ConnectionString,
+            });
+        });
 
         builder.ConfigureServices(services =>
         {

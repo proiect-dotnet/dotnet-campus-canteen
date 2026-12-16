@@ -36,6 +36,7 @@ public class CampusCanteenDbContext : DbContext
   public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
   public DbSet<CachedExchangeRate> CachedExchangeRates => Set<CachedExchangeRate>();
   public DbSet<dotnet_campus_canteen.Domain.Payments.Payment> Payments => Set<dotnet_campus_canteen.Domain.Payments.Payment>();
+  public DbSet<dotnet_campus_canteen.Infrastructure.Settings.AppSetting> AppSettings => Set<dotnet_campus_canteen.Infrastructure.Settings.AppSetting>();
 
   public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
   {

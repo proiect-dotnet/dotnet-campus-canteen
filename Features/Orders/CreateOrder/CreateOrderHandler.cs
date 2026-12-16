@@ -36,9 +36,9 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       IPaymentProvider paymentProvider,
       ILogger<CreateOrderHandler> logger,
       TimeProvider timeProvider,
-      IOptions<PickupWindowOptions>? options = null,
+      IOptionsSnapshot<PickupWindowOptions>? options = null,
       IUnitOfWork? unitOfWork = null,
-      IOptions<OrdersOptions>? ordersOptions = null)
+      IOptionsSnapshot<OrdersOptions>? ordersOptions = null)
   {
     _orderRepo = orderRepo;
     _studentRepo = studentRepo;

@@ -1,3 +1,4 @@
+using dotnet_campus_canteen.Features.Admin.Settings;
 using dotnet_campus_canteen.Features.DailyMenus;
 using dotnet_campus_canteen.Features.Forecasting;
 using dotnet_campus_canteen.Features.Kitchen;
@@ -26,6 +27,9 @@ public static class EndpointExtensions
     app.MapAccountFeatureEndpoints();
     app.MapOfferEndpoints();
     app.MapPickupRecommendationEndpoints();
+    app.MapFeedbackEndpoints();
+    app.MapStockAlertEndpoints();
+    app.MapAdminSettingsEndpoints();
 
     return app;
   }

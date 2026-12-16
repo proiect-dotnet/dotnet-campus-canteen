@@ -26,6 +26,7 @@ export function BarList({
   approx = false,
   max,
   label,
+  format = fmt,
 }: {
   rows: BarRow[];
   /** „porții" */
@@ -35,6 +36,8 @@ export function BarList({
   max?: number;
   /** descrierea listei pentru cititoarele de ecran */
   label: string;
+  /** cum se scrie valoarea (implicit număr întreg); ex. o notă cu o zecimală */
+  format?: (n: number) => string;
 }) {
   const top = max ?? Math.max(1, ...rows.map((r) => r.hi ?? r.value));
   const pct = (v: number) => `${Math.max(0, Math.min(100, (v / top) * 100))}%`;
@@ -42,8 +45,8 @@ export function BarList({
   return (
     <ol className={`bars ${rows.some((r) => r.action) ? "bars--actions" : ""}`} aria-label={label}>
       {rows.map((r) => {
-        const interval = r.lo !== undefined && r.hi !== undefined ? `, interval estimat ${fmt(r.lo)}–${fmt(r.hi)}` : "";
-        const value = `${approx ? "~" : ""}${fmt(r.value)}`;
+        const interval = r.lo !== undefined && r.hi !== undefined ? `, interval estimat ${format(r.lo)}–${format(r.hi)}` : "";
+        const value = `${approx ? "~" : ""}${format(r.value)}`;
         return (
           <li key={r.key} className="bars__row" title={`${r.label}: ${value} ${unit}${interval}`}>
             <div className="bars__label">

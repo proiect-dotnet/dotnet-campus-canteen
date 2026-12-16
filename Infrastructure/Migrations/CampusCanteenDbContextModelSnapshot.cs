@@ -15,7 +15,7 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216162034_AddPayments";
+    public override string LastMigrationId => "20261216165955_AddAppSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -409,6 +409,23 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ProcessedAt", "NextAttemptAt");
 
                 b.ToTable("OutboxMessages");
+            });
+
+        modelBuilder.Entity("dotnet_campus_canteen.Infrastructure.Settings.AppSetting", b =>
+            {
+                b.Property<string>("Key")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Value")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Key");
+
+                b.ToTable("AppSettings");
             });
 
         modelBuilder.Entity("dotnet_campus_canteen.Infrastructure.StockItem", b =>

@@ -315,11 +315,7 @@ export function StudentMenu() {
                     <div className="dish__main">
                       <div className="dish__title-row">
                         <h2 className="dish__name">{item.name}</h2>
-                        {item.ratingCount != null && item.ratingCount > 0 && item.averageRating != null && (
-                          <span className="badge badge--soon num" title="Rating mediu de la studenți">
-                            ★ {item.averageRating.toFixed(1)} ({item.ratingCount})
-                          </span>
-                        )}
+                        <DishRating item={item} />
                       </div>
                       {item.description && <p className="dish__desc">{item.description}</p>}
                       {item.dietaryTags && item.dietaryTags.length > 0 && (
@@ -493,5 +489,29 @@ export function StudentMenu() {
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * Nota felului. Cu câmpurile noi (enoughRatings, smoothedRating): nota netezită și „(n evaluări)", sau
+ * „prea puține evaluări" sub prag. Fără ele (API mai vechi), afișarea de dinainte.
+ */
+function DishRating({ item }: { item: MenuItem }) {
+  const count = item.ratingCount ?? 0;
+  if (count === 0) return null;
+  const evaluari = count === 1 ? "1 evaluare" : `${count} evaluări`;
+  if (item.enoughRatings === true && item.smoothedRating != null)
+    return (
+      <span className="badge badge--soon num" title="Nota medie de la studenți (netezită), din 5">
+        ★ {item.smoothedRating.toLocaleString("ro-RO", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}{" "}
+        <span className="visually-hidden">din 5</span>({evaluari})
+      </span>
+    );
+  if (item.enoughRatings === false) return <span className="rating-note">prea puține evaluări ({evaluari})</span>;
+  if (item.averageRating == null) return null;
+  return (
+    <span className="badge badge--soon num" title="Rating mediu de la studenți">
+      ★ {item.averageRating.toFixed(1)} ({item.ratingCount})
+    </span>
   );
 }

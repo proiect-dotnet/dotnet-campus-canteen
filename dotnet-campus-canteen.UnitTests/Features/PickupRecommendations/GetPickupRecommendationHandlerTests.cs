@@ -27,7 +27,7 @@ public sealed class GetPickupRecommendationHandlerTests
     private GetPickupRecommendationHandler Handler(DateTime localNow, int? maxPerWindow = null) =>
         new(_orders, _menuItems, _estimator, new FakeTimeProvider(new DateTimeOffset(localNow, TimeSpan.Zero)),
             NullLogger<GetPickupRecommendationHandler>.Instance,
-            maxPerWindow is null ? null : Options.Create(new PickupWindowOptions { MaxOrdersPerWindow = maxPerWindow.Value }));
+            maxPerWindow is null ? null : TestOptionsSnapshot<PickupWindowOptions>.Create(new PickupWindowOptions { MaxOrdersPerWindow = maxPerWindow.Value }));
 
     private void Book(int hour, int minute, int count, OrderStatus? status = null)
     {
@@ -139,9 +139,10 @@ public sealed class GetPickupRecommendationHandlerTests
         result.Value.Reason.Should().Be("Nu mai sunt intervale de ridicare în această zi.");
     }
 
-    private sealed class NullValueOptions : IOptions<PickupWindowOptions>
+    private sealed class NullValueOptions : IOptionsSnapshot<PickupWindowOptions>
     {
         public PickupWindowOptions Value => null!;
+        public PickupWindowOptions Get(string? name) => null!;
     }
 
     [Fact]

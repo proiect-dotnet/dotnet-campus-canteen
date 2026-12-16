@@ -26,7 +26,7 @@ public class GetMyOffersHandler : IQueryHandler<GetMyOffersQuery, IReadOnlyList<
       IMenuItemRepository menuItemRepo,
       TimeProvider timeProvider,
       ILogger<GetMyOffersHandler> logger,
-      IOptions<LastMinuteOfferOptions>? options = null)
+      IOptionsSnapshot<LastMinuteOfferOptions>? options = null)
   {
     _accountRepo = accountRepo;
     _orderRepo = orderRepo;

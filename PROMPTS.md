@@ -2241,3 +2241,94 @@ Implement Wave 2 Task 2.1: build the payment application/infrastructure layer dr
 | `REVIEW.md` | Modified | Appended scoped Stripe/webhook review (0 High, 0 Medium, 2 Low) with verified security posture |
 
 - **Verification:** `dotnet build` clean (only pre-existing NU1903 transitive-dependency warning). New payment unit tests 33/33 pass; new webhook integration tests pass. Full unit suite 568 passed / 24 failed — all 24 are the pre-existing ML.NET native-library (libMklImports/FftUtils) failures in Infrastructure.Forecasting and Infrastructure.MenuSuggestions; no new failures. Full integration suite 323/323 pass. `dotnet ef migrations has-pending-model-changes` reports no changes (no schema change, snapshot clean).
+## [2026-12-16] — Feedback pe feluri (ratinguri în sugestia de meniu) + alerte de stoc și listă de cumpărături, live
+
+### Prompt
+Două funcții aditive pe `elenathea/dev`. (1) **Feedbackul devine informație:** nota pe comandă se atribuie felurilor, se agregă pe fel (medie bayesiană, prag minim, distribuție 1–5, tendință 14 vs 14 zile, comentarii anonime), are un endpoint pentru bucătar/admin, câmpuri opționale în meniul studentului și un factor mic, configurabil, în sugestia de meniu, cu test de regresie că fără feedback sugestia rămâne identică. (2) **Alerte de stoc live:** stocul de acum față de necesarul estimat (refolosind `StockNeedsCalculator`), niveluri ok/atenție/critic, alerte cu cooldown și rezolvare automată, trimise prin SignalR doar bucătarilor și adminilor; lista de cumpărături cu marjă și CSV; un modul web comun pentru SignalR. Fără comenzi git care modifică, documentație în română.
+
+### Fișiere create
+- Domeniu: `Domain/Feedback/` (`FeedbackInsightsSettings`, `MenuItemRatingInsight`, `MenuItemRatingInsights`), `Domain/MenuSuggestions/MenuItemRatingAdjustment.cs`, `Domain/StockAlerts/` (`StockRisk`, `StockAlertBook`, `ShoppingListCalculator`).
+- Feature-uri (CQRS, după skill-ul `cqrs`): `Features/Feedback/*` (`MenuItemRatingService`, `FeedbackInsightsOptions`, `GetMenuItemRatings`), `Features/StockAlerts/*` (`StockDemandService`, `StockAlertEvaluator`, `StockAlertOptions`, `GetStockAlerts`, `CheckStockAlerts` + `StockAlertBackgroundService`, `GetShoppingList` + CSV, `Realtime/StockAlertHub`), `Features/FeedbackFeatureExtensions.cs`, `Features/StockAlertFeatureExtensions.cs`.
+- Teste unitare (skill `unit-testing`): `UnitTests/Domain/Feedback/*`, `UnitTests/Domain/MenuSuggestions/DailyMenuSelectorRatingTests.cs`, `UnitTests/Domain/StockAlerts/*`, `UnitTests/Features/Feedback/*`, `UnitTests/Features/StockAlerts/*`, `UnitTests/TestDoubles/RatingTestData.cs`.
+- Teste de integrare (skill `integration-testing`): `IntegrationTests/Features/Feedback/*`, `IntegrationTests/Features/StockAlerts/*` (inclusiv conexiuni SignalR reale).
+- Web: `web/src/realtime/` (`realtime.ts`, `LiveIndicator.tsx`), `web/src/components/StockAlertBanner.tsx`, `web/src/components/charts/StockLevelsChart.tsx`, `web/src/pages/kitchen/` (`StockLivePage.tsx`, `ShoppingListPage.tsx`, `DishFeedbackPage.tsx`), `web/src/styles/live.css`.
+
+### Fișiere existente modificate (minim)
+- `Domain/MenuSuggestions/DailyMenuSelector.cs`, `DailyMenuSuggestionInput.cs`, `Infrastructure/MenuSuggestions/ForecastDailyMenuSuggester.cs`, `Features/DailyMenus/GetDailyMenuSuggestion/GetDailyMenuSuggestionHandler.cs`: parametru opțional cu ratingurile (null = comportamentul vechi).
+- `Features/MenuItems/GetMenuItems/GetMenuItemsResponse.cs`, `GetMenuItemsHandler.cs`, `Features/DailyMenus/GetDailyMenuByDate/GetDailyMenuByDateHandler.cs`: câmpurile opționale `smoothedRating` și `enoughRatings`.
+- `Features/HandlerExtensions.cs`, `Features/EndpointExtensions.cs`: câte două linii de înregistrare.
+- `Infrastructure/Authentication/AuthenticationExtensions.cs`: `access_token` din query acceptat și pentru `/hubs/stock`.
+- `appsettings.json` (secțiunile `FeedbackInsights` și `StockAlerts`), `appsettings.Testing.json` (verificarea de fundal oprită).
+- Web: `package.json`/`package-lock.json` (`@microsoft/signalr`), `vite.config.ts` (proxy `/hubs`), `api/client.ts`, `api/types.ts`, `api/labels.ts`, `App.tsx`, `components/Layout.tsx`, `auth/AuthProvider.tsx`, `components/charts/BarList.tsx` (prop opțional `format`), `pages/student/StudentMenu.tsx`, `pages/student/MyOrders.tsx`, `pages/student/OrderPage.tsx`, `scripts/e2e.mjs`.
+- Documentație: `README.md`, `docs/WEB_SETUP.md` (secțiunea 10), `web/README.md`.
+
+### Decizii
+- Nota comenzii se atribuie fiecărui fel distinct din comandă. Nu am adăugat o notă separată pe fel (ar fi cerut migrație și un formular nou).
+- Factorul din sugestie schimbă doar ordinea (între −12,5% și +7,5% din cererea prezisă, cu valorile implicite). Sub prag sau fără feedback, rezultatul e identic.
+- Alertele compară cu necesarul de **mâine** (prima zi a prognozei pe feluri) și nu arată o oră a epuizării: nu există date de consum pe ore.
+- Alertele merg pe un hub nou, direct (`/hubs/stock`), nu prin outbox și RabbitMQ: sunt stare recalculată, nu evenimente care trebuie livrate garantat, și funcționează și fără broker.
+- Fără migrații noi.
+
+### Rezultate
+- `dotnet build`: 0 avertismente, 0 erori. `dotnet test`: 597 unitare + 335 integrare + 4 (`tests/`), toate trec (baseline: 493 + 307 + 4, toate treceau).
+- Acoperirea codului nou: 855/856 linii (99,9%), 224/228 ramuri (98,2%). Neacoperite: ramurile de eroare ale endpoint-urilor de alertă (evaluatorul nu poate eșua pentru ziua de mâine), o valoare de rezervă pentru `since` și o linie de oprire a serviciului de fundal.
+- `web/`: `npm run build` (inclusiv `tsc -b`) trece. Scriptul e2e a fost extins, dar nu a fost rulat: Keycloak nu era disponibil local.
+
+### Prompt Log: 2026-12-16 19:28:00 - Wave 3 Task 3.1 Runtime-editable operational settings
+
+- **User Prompt:**
+  > Implement Wave 3 Task 3.1 "Runtime-editable operational settings store + service + admin endpoints": a SQLite key/value AppSettings store overlaying appsettings.json for six operational sections (PickupWindow, Orders, ReadyTime, LastMinuteOffers, NoShowPenalty, DataSeeding), read via IOptionsSnapshot so a saved change takes effect without restart; GET/PUT /api/v1/admin/settings CQRS slices with centralized validation bounds; EF migration AddAppSettings; unit + FsCheck + integration tests (incl. a live-cutoff test); excluding all secret/infra sections; then run the code-review skill and fix findings.
+
+- **Summary:** Added a SQLite AppSettings overlay fed into a custom IConfigurationSource plus a reload signal, switched the six option consumers to IOptionsSnapshot (and the AlmostReady background service to IOptionsMonitor) so runtime edits take effect without a restart, and exposed GET/PUT /api/v1/admin/settings as thin CQRS slices with bounds centralized in SettingsCatalog and shared by the handler and property tests. DataSeeding int[] overrides are applied via IPostConfigureOptions to replace (not merge) arrays. The six excluded secret/infra sections are never exposed.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/Settings/AppSetting.cs` | Created | Key/Value/UpdatedAt override entity, key namespaced per config key |
+| `Infrastructure/Settings/ISettingsStore.cs` | Created | Store abstraction; UpsertAsync returns Result (never throws) |
+| `Infrastructure/Settings/SqliteSettingsStore.cs` | Created | EF read/upsert of overrides; catches DbUpdateException to Result failure |
+| `Infrastructure/Settings/SettingsStoreConfigurationSource.cs` | Created | Config source+provider overlaying AppSettings; thread-safe SettingsReloadSignal |
+| `Infrastructure/Settings/DataSeedingOverlayPostConfigure.cs` | Created | Replaces int[] DataSeeding arrays from JSON override post-bind |
+| `Infrastructure/Configurations/AppSettingConfiguration.cs` | Created | EF mapping: AppSettings table, Key PK |
+| `Infrastructure/CampusCanteenDbContext.cs` | Modified | Added AppSettings DbSet |
+| `Infrastructure/DatabaseExtensions.cs` | Modified | Registered ISettingsStore; seeder falls back to defaults on empty arrays |
+| `Infrastructure/DataSeeding/DataSeedingOptions.cs` | Modified | Array defaults now empty with CreateDefault(); avoids config array doubling |
+| `Infrastructure/Migrations/20261216165955_AddAppSettings.cs` | Created | Migration creating the AppSettings table |
+| `Infrastructure/Migrations/20261216165955_AddAppSettings.Designer.cs` | Created | Migration designer snapshot |
+| `Infrastructure/Migrations/CampusCanteenDbContextModelSnapshot.cs` | Modified | Snapshot updated with AppSettings entity |
+| `Features/Admin/Settings/SettingsCatalog.cs` | Created | Centralized field specs + validation bounds shared by handler and tests |
+| `Features/Admin/Settings/SettingsValidator.cs` | Created | Validates int/bool/int[] fields, serializes store strings |
+| `Features/Admin/Settings/SettingsDtos.cs` | Created | Request/response DTOs grouped by section + OverriddenKeys |
+| `Features/Admin/Settings/SettingsResponseFactory.cs` | Created | Builds effective-settings response for GET and PUT |
+| `Features/Admin/Settings/GetSettings/GetSettingsQuery.cs` | Created | Query record |
+| `Features/Admin/Settings/GetSettings/GetSettingsHandler.cs` | Created | Reads effective values via IOptionsSnapshot + override keys |
+| `Features/Admin/Settings/GetSettings/GetSettingsEndpoint.cs` | Created | Thin GET /api/v1/admin/settings endpoint |
+| `Features/Admin/Settings/UpdateSettings/UpdateSettingsCommand.cs` | Created | Command wrapping the update request |
+| `Features/Admin/Settings/UpdateSettings/UpdateSettingsHandler.cs` | Created | Validates all fields, upserts, triggers reload, re-reads effective |
+| `Features/Admin/Settings/UpdateSettings/UpdateSettingsEndpoint.cs` | Created | Thin PUT /api/v1/admin/settings endpoint |
+| `Features/Admin/Settings/AdminSettingsEndpoints.cs` | Created | Maps the admin settings group (v1 admin auth posture documented) |
+| `Features/EndpointExtensions.cs` | Modified | Registered MapAdminSettingsEndpoints |
+| `Features/HandlerExtensions.cs` | Modified | Registered GetSettings/UpdateSettings handlers |
+| `Program.cs` | Modified | Added overlay config source, reload signal, DataSeeding post-configure |
+| `Features/Orders/CreateOrder/CreateOrderHandler.cs` | Modified | IOptions -> IOptionsSnapshot for live cutoff/capacity |
+| `Features/Orders/MarkOrderPickedUp/MarkOrderPickedUpHandler.cs` | Modified | IOptions -> IOptionsSnapshot for live cutoff |
+| `Features/DailyMenus/GetPickupWindows/GetPickupWindowsHandler.cs` | Modified | IOptions -> IOptionsSnapshot for live capacity |
+| `Features/PickupRecommendations/GetPickupRecommendation/GetPickupRecommendationHandler.cs` | Modified | IOptions -> IOptionsSnapshot for live capacity |
+| `Features/Orders/MarkAlmostReadyOrders/MarkAlmostReadyOrdersHandler.cs` | Modified | IOptions -> IOptionsSnapshot for live threshold |
+| `Features/Orders/MarkAlmostReadyOrders/AlmostReadyBackgroundService.cs` | Modified | IOptions -> IOptionsMonitor; re-reads enabled/interval per loop |
+| `Features/Offers/GetMyOffers/GetMyOffersHandler.cs` | Modified | IOptions -> IOptionsSnapshot for live offer params |
+| `Features/Offers/ClaimOffer/ClaimOfferHandler.cs` | Modified | IOptions -> IOptionsSnapshot for live offer params |
+| `dotnet-campus-canteen.UnitTests/TestDoubles/TestOptionsSnapshot.cs` | Created | IOptionsSnapshot test double |
+| `dotnet-campus-canteen.UnitTests/Features/Admin/Settings/SettingsValidatorTests.cs` | Created | In/out-of-range validation per field |
+| `dotnet-campus-canteen.UnitTests/Features/Admin/Settings/SettingsValidatorPropertyTests.cs` | Created | FsCheck: in-bounds accepted/round-trips, out-of-bounds rejected |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/Settings/SettingsStoreConfigurationSourceTests.cs` | Created | Overlay precedence + reload-triggered IOptionsSnapshot refresh |
+| `dotnet-campus-canteen.UnitTests/Features/Offers/OfferHandlersTests.cs` | Modified | Use IOptionsSnapshot test double |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/CreateOrderHandlerTests.cs` | Modified | Use IOptionsSnapshot test double |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/MarkAlmostReadyOrdersHandlerTests.cs` | Modified | Use IOptionsSnapshot test double |
+| `dotnet-campus-canteen.UnitTests/Features/PickupRecommendations/GetPickupRecommendationHandlerTests.cs` | Modified | Use IOptionsSnapshot test double + null-value snapshot |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/CanteenWebApplicationFactory.cs` | Modified | Point overlay source at the in-memory test DB connection |
+| `dotnet-campus-canteen.IntegrationTests/Features/Admin/AdminSettingsTests.cs` | Created | GET/PUT round-trip, invalid 400 no-change, headline live-cutoff test |
+| `REVIEW.md` | Modified | Appended scoped review (1 High, 2 Medium, 3 Low); 3 resolved |
+
+- **Verification:** `dotnet build` clean. New settings unit tests + FsCheck properties + overlay-precedence tests pass; all 5 admin integration tests pass (incl. live-cutoff). Full unit suite 612 passed / 24 failed (all 24 the known ML.NET libMklImports/FftUtils failures in Forecasting/MenuSuggestions; no new failures). Full integration suite 314/314 pass with the ML.NET filter. `dotnet ef migrations add AddAppSettings` created; applied cleanly to a throwaway Data Source; `dotnet ef migrations has-pending-model-changes` reports no changes.

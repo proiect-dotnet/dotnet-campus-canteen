@@ -56,13 +56,13 @@ public sealed class OfferHandlersTests
         return order;
     }
 
-    private static IOptions<LastMinuteOfferOptions> Options(int discount = 50, int minutes = 60) =>
-        Microsoft.Extensions.Options.Options.Create(new LastMinuteOfferOptions { DiscountPercent = discount, OfferDurationMinutes = minutes });
+    private static IOptionsSnapshot<LastMinuteOfferOptions> Options(int discount = 50, int minutes = 60) =>
+        TestOptionsSnapshot<LastMinuteOfferOptions>.Create(new LastMinuteOfferOptions { DiscountPercent = discount, OfferDurationMinutes = minutes });
 
-    private GetMyOffersHandler OffersHandler(IOptions<LastMinuteOfferOptions>? options = null) =>
+    private GetMyOffersHandler OffersHandler(IOptionsSnapshot<LastMinuteOfferOptions>? options = null) =>
         new(_accounts, _orders, _claims, _menuItems, _clock, NullLogger<GetMyOffersHandler>.Instance, options);
 
-    private ClaimOfferHandler ClaimHandler(IOptions<LastMinuteOfferOptions>? options = null) =>
+    private ClaimOfferHandler ClaimHandler(IOptionsSnapshot<LastMinuteOfferOptions>? options = null) =>
         new(_accounts, _students, _orders, _claims, _menuItems, _clock, NullLogger<ClaimOfferHandler>.Instance, options ?? Options());
 
     // ---- GetMyOffers
