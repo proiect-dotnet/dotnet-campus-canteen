@@ -10,25 +10,64 @@ import {
 
 export type StatusTone = "neutral" | "active" | "soon" | "done" | "closed" | "problem";
 
-interface StatusInfo {
-  label: string;
-  /** Text scurt pentru cititoarele de ecran și pentru context. */
-  hint: string;
+/**
+ * Funcție de traducere compatibilă cu `t` din react-i18next.
+ * Semnătura e permisivă intenționat, ca `TFunction` (puternic supra-tipizat) să fie direct
+ * atribuibilă fără cast. Rezultatul e convertit la text la folosire (vezi `translate`).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Translate = (...args: any[]) => unknown;
+
+/** Rezolvă o cheie i18n la text, cu interpolări opționale, independent de supra-tipizarea TFunction. */
+function translate(t: Translate, key: string, options?: Record<string, unknown>): string {
+  return String(t(key, options));
+}
+
+interface StatusMeta {
+  /** Cheia i18n pentru eticheta scurtă (ex. „status.placed.label"). */
+  labelKey: string;
+  /** Cheia i18n pentru textul de context / pentru cititoarele de ecran. */
+  hintKey: string;
   /** Simbol afișat lângă etichetă, ca informația să nu depindă doar de culoare. */
   symbol: string;
   tone: StatusTone;
 }
 
-export const STATUS: Record<OrderStatus, StatusInfo> = {
-  [OrderStatus.Placed]: { label: "Plasată", hint: "Așteaptă confirmarea bucătăriei", symbol: "○", tone: "neutral" },
-  [OrderStatus.Cooking]: { label: "Se gătește", hint: "Bucătăria o pregătește", symbol: "◔", tone: "active" },
-  [OrderStatus.AlmostReady]: { label: "Aproape gata", hint: "Mai sunt câteva minute", symbol: "◕", tone: "soon" },
-  [OrderStatus.Ready]: { label: "Gata de ridicat", hint: "Te așteaptă la ghișeu", symbol: "●", tone: "done" },
-  [OrderStatus.PickedUp]: { label: "Ridicată", hint: "Comanda a fost ridicată. Poftă bună!", symbol: "✓", tone: "closed" },
-  [OrderStatus.NoShow]: { label: "Neridicată", hint: "Nu a fost ridicată la timp", symbol: "!", tone: "problem" },
-  [OrderStatus.Cancelled]: { label: "Anulată", hint: "Comanda a fost anulată", symbol: "×", tone: "closed" },
-  [OrderStatus.AwaitingPayment]: { label: "Așteaptă plata", hint: "Finalizează plata cu cardul ca să trimitem comanda la bucătărie", symbol: "€", tone: "soon" },
+/** Numele canonic al fiecărui status, folosit în cheile i18n (status.<name>.label / .hint). */
+const STATUS_NAME: Record<OrderStatus, string> = {
+  [OrderStatus.Placed]: "placed",
+  [OrderStatus.Cooking]: "cooking",
+  [OrderStatus.AlmostReady]: "almostReady",
+  [OrderStatus.Ready]: "ready",
+  [OrderStatus.PickedUp]: "pickedUp",
+  [OrderStatus.NoShow]: "noShow",
+  [OrderStatus.Cancelled]: "cancelled",
+  [OrderStatus.AwaitingPayment]: "awaitingPayment",
 };
+
+/** Metadatele independente de limbă (simbol + ton) plus cheile i18n pentru etichetă și context. */
+export const STATUS: Record<OrderStatus, StatusMeta> = {
+  [OrderStatus.Placed]: { labelKey: "status.placed.label", hintKey: "status.placed.hint", symbol: "○", tone: "neutral" },
+  [OrderStatus.Cooking]: { labelKey: "status.cooking.label", hintKey: "status.cooking.hint", symbol: "◔", tone: "active" },
+  [OrderStatus.AlmostReady]: { labelKey: "status.almostReady.label", hintKey: "status.almostReady.hint", symbol: "◕", tone: "soon" },
+  [OrderStatus.Ready]: { labelKey: "status.ready.label", hintKey: "status.ready.hint", symbol: "●", tone: "done" },
+  [OrderStatus.PickedUp]: { labelKey: "status.pickedUp.label", hintKey: "status.pickedUp.hint", symbol: "✓", tone: "closed" },
+  [OrderStatus.NoShow]: { labelKey: "status.noShow.label", hintKey: "status.noShow.hint", symbol: "!", tone: "problem" },
+  [OrderStatus.Cancelled]: { labelKey: "status.cancelled.label", hintKey: "status.cancelled.hint", symbol: "×", tone: "closed" },
+  [OrderStatus.AwaitingPayment]: { labelKey: "status.awaitingPayment.label", hintKey: "status.awaitingPayment.hint", symbol: "€", tone: "soon" },
+};
+
+/** Eticheta tradusă a unui status (cheie i18n rezolvată prin `t`). */
+export function statusLabel(t: Translate, status: OrderStatus): string {
+  return translate(t, STATUS[status].labelKey);
+}
+
+/** Textul de context tradus al unui status. */
+export function statusHint(t: Translate, status: OrderStatus): string {
+  return translate(t, STATUS[status].hintKey);
+}
+
+export { STATUS_NAME };
 
 /** Firul de status arătat studentului (ordinea reală din Domain/Orders/Order.cs). */
 export const STUDENT_TRACK: OrderStatus[] = [
@@ -61,10 +100,20 @@ const INGREDIENT_RO: Record<IngredientName, string> = {
   Rice: "Orez",
 };
 
-/** Acceptă atât numărul (majoritatea endpoint-urilor), cât și numele (forecast/stock-needs). */
-export function ingredientLabel(value: number | IngredientName): string {
+/**
+ * Acceptă atât numărul (majoritatea endpoint-urilor), cât și numele (forecast/stock-needs).
+ *
+ * Fără `t` cade pe eticheta română (pentru contextele încă nemigrate). Cu `t`, caută cheia
+ * `ingredient.<Name>` în limba aleasă, cu fallback pe eticheta română dacă lipsește.
+ */
+export function ingredientLabel(value: number | IngredientName, t?: Translate): string {
   const name = typeof value === "number" ? INGREDIENT_NAMES[value] : value;
-  return name ? INGREDIENT_RO[name] : String(value);
+  if (!name) return String(value);
+  if (t) {
+    const translated = translate(t, `ingredient.${name}`);
+    if (translated && translated !== `ingredient.${name}`) return translated;
+  }
+  return INGREDIENT_RO[name] ?? String(value);
 }
 
 const ALLERGEN_RO: Record<AllergenName, string> = {
@@ -84,9 +133,17 @@ const ALLERGEN_RO: Record<AllergenName, string> = {
   Lupin: "Lupin",
 };
 
-/** Acceptă numărul din API (majoritatea răspunsurilor) sau numele din mesajele de eroare. */
-export function allergenLabel(value: number | string): string {
+/**
+ * Acceptă numărul din API (majoritatea răspunsurilor) sau numele din mesajele de eroare.
+ *
+ * Fără `t` cade pe eticheta română. Cu `t`, caută cheia `allergen.<Name>` în limba aleasă.
+ */
+export function allergenLabel(value: number | string, t?: Translate): string {
   const name = typeof value === "number" ? ALLERGEN_NAMES[value] : value;
+  if (t && name && (ALLERGEN_NAMES as readonly string[]).includes(name)) {
+    const translated = translate(t, `allergen.${name}`);
+    if (translated && translated !== `allergen.${name}`) return translated;
+  }
   return (name && ALLERGEN_RO[name as AllergenName]) || String(value);
 }
 

@@ -7,6 +7,7 @@ public sealed class OfferClaimTests
 {
     private static readonly Guid Owner = Guid.NewGuid();
     private static readonly Guid Claimer = Guid.NewGuid();
+    private static readonly Guid OrderId = Guid.NewGuid();
 
     [Fact]
     public void Given_OpenOffer_When_Create_Then_ReservedClaimCopiesOfferData()
@@ -16,7 +17,7 @@ public sealed class OfferClaimTests
         var claimedAt = OfferTestData.NoShowAt.AddMinutes(5);
         var id = Guid.NewGuid();
 
-        var result = OfferClaim.Create(id, offer, Claimer, claimedAt);
+        var result = OfferClaim.Create(id, offer, Claimer, OrderId, claimedAt);
 
         result.IsSuccess.Should().BeTrue();
         var claim = result.Value;
@@ -26,6 +27,7 @@ public sealed class OfferClaimTests
         claim.MenuItemId.Should().Be(menuItem);
         claim.Quantity.Should().Be(2);
         claim.ClaimedByStudentId.Should().Be(Claimer);
+        claim.OrderId.Should().Be(OrderId);
         claim.OriginalPrice.Should().Be(15.00m);
         claim.OfferPrice.Should().Be(7.50m);
         claim.Currency.Should().Be(Currency.EUR);
@@ -38,7 +40,7 @@ public sealed class OfferClaimTests
     [Fact]
     public void Given_NullOffer_When_Create_Then_FailsWithInvalidOfferClaim()
     {
-        var result = OfferClaim.Create(Guid.NewGuid(), null!, Claimer, OfferTestData.NoShowAt);
+        var result = OfferClaim.Create(Guid.NewGuid(), null!, Claimer, OrderId, OfferTestData.NoShowAt);
 
         result.Error!.Code.Should().Be("InvalidOfferClaim");
     }
@@ -48,7 +50,17 @@ public sealed class OfferClaimTests
     {
         var offer = OfferTestData.SingleOffer(OfferTestData.NoShowOrder(Owner, (Guid.NewGuid(), 1, 5m)));
 
-        var result = OfferClaim.Create(Guid.Empty, offer, Claimer, OfferTestData.NoShowAt);
+        var result = OfferClaim.Create(Guid.Empty, offer, Claimer, OrderId, OfferTestData.NoShowAt);
+
+        result.Error!.Code.Should().Be("InvalidOfferClaim");
+    }
+
+    [Fact]
+    public void Given_EmptyOrderId_When_Create_Then_FailsWithInvalidOfferClaim()
+    {
+        var offer = OfferTestData.SingleOffer(OfferTestData.NoShowOrder(Owner, (Guid.NewGuid(), 1, 5m)));
+
+        var result = OfferClaim.Create(Guid.NewGuid(), offer, Claimer, Guid.Empty, OfferTestData.NoShowAt);
 
         result.Error!.Code.Should().Be("InvalidOfferClaim");
     }
@@ -58,7 +70,7 @@ public sealed class OfferClaimTests
     {
         var offer = OfferTestData.SingleOffer(OfferTestData.NoShowOrder(Owner, (Guid.NewGuid(), 1, 5m)));
 
-        var result = OfferClaim.Create(Guid.NewGuid(), offer, Owner, OfferTestData.NoShowAt);
+        var result = OfferClaim.Create(Guid.NewGuid(), offer, Owner, OrderId, OfferTestData.NoShowAt);
 
         result.Error!.Code.Should().Be("OfferOwnOrderNotAllowed");
     }
@@ -67,7 +79,7 @@ public sealed class OfferClaimTests
     public void Given_ReservedClaim_When_MarkPickedUp_Then_StatusPickedUpWithTimestamp()
     {
         var offer = OfferTestData.SingleOffer(OfferTestData.NoShowOrder(Owner, (Guid.NewGuid(), 1, 5m)));
-        var claim = OfferClaim.Create(Guid.NewGuid(), offer, Claimer, OfferTestData.NoShowAt).Value;
+        var claim = OfferClaim.Create(Guid.NewGuid(), offer, Claimer, OrderId, OfferTestData.NoShowAt).Value;
         var at = OfferTestData.NoShowAt.AddMinutes(20);
 
         var result = claim.MarkPickedUp(at);
@@ -81,7 +93,7 @@ public sealed class OfferClaimTests
     public void Given_PickedUpClaim_When_MarkPickedUpAgain_Then_FailsWithPickupConflict()
     {
         var offer = OfferTestData.SingleOffer(OfferTestData.NoShowOrder(Owner, (Guid.NewGuid(), 1, 5m)));
-        var claim = OfferClaim.Create(Guid.NewGuid(), offer, Claimer, OfferTestData.NoShowAt).Value;
+        var claim = OfferClaim.Create(Guid.NewGuid(), offer, Claimer, OrderId, OfferTestData.NoShowAt).Value;
         claim.MarkPickedUp(OfferTestData.NoShowAt.AddMinutes(1));
 
         var result = claim.MarkPickedUp(OfferTestData.NoShowAt.AddMinutes(2));

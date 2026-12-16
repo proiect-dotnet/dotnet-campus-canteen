@@ -2,7 +2,7 @@ import { LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { ROLE, ROLE_LABEL, type Role } from "../auth/keycloak";
+import { ROLE, ROLE_LABEL_KEY, type Role } from "../auth/keycloak";
 import { LanguageCurrencySwitcher } from "./LanguageCurrencySwitcher";
 import { StockAlertBanner } from "./StockAlertBanner";
 
@@ -64,7 +64,7 @@ export function Layout() {
               <div className="account">
                 <span className="account__who">
                   <span className="account__name">{name}</span>
-                  {role && <span className="account__role">{ROLE_LABEL[role]}</span>}
+                  {role && <span className="account__role">{t(ROLE_LABEL_KEY[role])}</span>}
                 </span>
                 <button type="button" className="btn btn--quiet" onClick={logout}>
                   <LogOut size={16} aria-hidden="true" />

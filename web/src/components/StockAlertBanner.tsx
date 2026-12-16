@@ -1,8 +1,9 @@
 import { AlertTriangle, X } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
-import { ingredientLabel } from "../api/labels";
+import { ingredientLabel, type Translate } from "../api/labels";
 import type { StockAlertChange } from "../api/types";
 import { useAsync } from "../lib/useAsync";
 import { STOCK_HUB, useLiveEvent, useLiveRefresh } from "../realtime/realtime";
@@ -16,6 +17,7 @@ const STOCK_EVENT = "StockAlertChanged";
  * Ultima schimbare e anunțată politicos cititoarelor de ecran (aria-live="polite").
  */
 export function StockAlertBanner() {
+  const { t } = useTranslation();
   const data = useAsync(() => api.stock.alerts(), []);
   const [lastChange, setLastChange] = useState<StockAlertChange | null>(null);
   const [dismissed, setDismissed] = useState(false);
@@ -35,21 +37,21 @@ export function StockAlertBanner() {
   return (
     <div className="stock-banner-slot">
       <p className="visually-hidden" aria-live="polite">
-        {lastChange ? announce(lastChange) : ""}
+        {lastChange ? announce(t, lastChange) : ""}
       </p>
       {visible && (
         <div className={`stock-banner ${critical.length > 0 ? "stock-banner--critical" : "stock-banner--warning"}`}>
           <AlertTriangle size={18} aria-hidden="true" />
           <p className="stock-banner__text">
-            <strong>{summary(critical.length, warning.length)}</strong>{" "}
-            <span className="stock-banner__names">{[...critical, ...warning].map((a) => ingredientLabel(a.ingredient)).join(", ")}</span>
+            <strong>{summary(t, critical.length, warning.length)}</strong>{" "}
+            <span className="stock-banner__names">{[...critical, ...warning].map((a) => ingredientLabel(a.ingredient, t)).join(", ")}</span>
           </p>
           <Link to="/bucatarie/stoc" className="btn btn--secondary btn--small">
-            Vezi stocul
+            {t("stockBanner.viewStock")}
           </Link>
           <button type="button" className="btn btn--quiet btn--small" onClick={() => setDismissed(true)}>
             <X size={16} aria-hidden="true" />
-            <span className="visually-hidden">Ascunde alerta</span>
+            <span className="visually-hidden">{t("stockBanner.dismiss")}</span>
           </button>
         </div>
       )}
@@ -57,16 +59,16 @@ export function StockAlertBanner() {
   );
 }
 
-function summary(critical: number, warning: number): string {
+function summary(t: Translate, critical: number, warning: number): string {
   const parts: string[] = [];
-  if (critical > 0) parts.push(critical === 1 ? "1 ingredient nu ajunge" : `${critical} ingrediente nu ajung`);
-  if (warning > 0) parts.push(warning === 1 ? "1 ingredient e la limită" : `${warning} ingrediente sunt la limită`);
-  return `Stoc pentru mâine (estimare): ${parts.join(", ")}.`;
+  if (critical > 0) parts.push(String(critical === 1 ? t("stockBanner.oneShort") : t("stockBanner.manyShort", { count: critical })));
+  if (warning > 0) parts.push(String(warning === 1 ? t("stockBanner.oneLow") : t("stockBanner.manyLow", { count: warning })));
+  return String(t("stockBanner.summary", { parts: parts.join(", ") }));
 }
 
-function announce(c: StockAlertChange): string {
-  const name = ingredientLabel(c.ingredient);
-  if (c.resolved) return `Stocul de ${name} ajunge din nou pentru mâine.`;
-  if (c.level === 2) return `Atenție: ${name} nu ajunge pentru mâine, lipsesc aproximativ ${c.missing} bucăți.`;
-  return `${name} e la limită pentru mâine.`;
+function announce(t: Translate, c: StockAlertChange): string {
+  const name = ingredientLabel(c.ingredient, t);
+  if (c.resolved) return String(t("stockBanner.announceResolved", { name }));
+  if (c.level === 2) return String(t("stockBanner.announceCritical", { name, missing: c.missing }));
+  return String(t("stockBanner.announceWarning", { name }));
 }

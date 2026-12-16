@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { errorMessage } from "../../api/errors";
-import { STATUS } from "../../api/labels";
+import { statusLabel, type Translate } from "../../api/labels";
 import { OrderStatus, type Order } from "../../api/types";
 import { ErrorState, ListSkeleton, Notice } from "../../components/States";
 import { RecentFeedbackPanel } from "../../components/RecentFeedbackPanel";
@@ -10,33 +11,34 @@ import { orderCode } from "../../lib/orderCode";
 import { useAsync } from "../../lib/useAsync";
 import { OfferClaimsPanel } from "./OfferClaimsPanel";
 
-type Action = { label: string; run: (id: string) => Promise<unknown>; done: string };
+type Action = { labelKey: string; run: (id: string) => Promise<unknown>; doneKey: string };
 
 /** Un singur pas următor pe fiecare coloană (tranzițiile din Domain/Orders/Order.cs). */
-const COLUMNS: { status: OrderStatus; title: string; next?: Action }[] = [
+const COLUMNS: { status: OrderStatus; titleKey: string; next?: Action }[] = [
   {
     status: OrderStatus.Placed,
-    title: "Plasate",
-    next: { label: "Confirmă", run: api.kitchen.confirm, done: "Comanda a intrat la gătit." },
+    titleKey: "kitchenBoard.colPlaced",
+    next: { labelKey: "kitchenBoard.actionConfirm", run: api.kitchen.confirm, doneKey: "kitchenBoard.actionConfirmDone" },
   },
   {
     status: OrderStatus.Cooking,
-    title: "Se gătesc",
-    next: { label: "Gata", run: api.kitchen.ready, done: "Comanda e gata de ridicat." },
+    titleKey: "kitchenBoard.colCooking",
+    next: { labelKey: "kitchenBoard.actionReady", run: api.kitchen.ready, doneKey: "kitchenBoard.actionReadyDone" },
   },
   {
     status: OrderStatus.AlmostReady,
-    title: "Aproape gata",
-    next: { label: "Gata", run: api.kitchen.ready, done: "Comanda e gata de ridicat." },
+    titleKey: "kitchenBoard.colAlmostReady",
+    next: { labelKey: "kitchenBoard.actionReady", run: api.kitchen.ready, doneKey: "kitchenBoard.actionReadyDone" },
   },
   {
     status: OrderStatus.Ready,
-    title: "Gata de ridicat",
-    next: { label: "Ridicată", run: api.kitchen.pickedUp, done: "Comanda a fost ridicată." },
+    titleKey: "kitchenBoard.colReady",
+    next: { labelKey: "kitchenBoard.actionPickedUp", run: api.kitchen.pickedUp, doneKey: "kitchenBoard.actionPickedUpDone" },
   },
 ];
 
 export function KitchenBoard() {
+  const { t } = useTranslation();
   const [date, setDate] = useState(today());
   const [busyId, setBusyId] = useState<string | null>(null);
   // „Neridicată" e ireversibil și contează la restricția studentului: cere o confirmare.
@@ -80,7 +82,7 @@ export function KitchenBoard() {
       const n = res.markedOrderIds.length;
       setNotice({
         tone: "success",
-        text: n === 0 ? "Nu există comenzi expirate de marcat." : `${n} ${n === 1 ? "comandă a fost marcată" : "comenzi au fost marcate"} ca neridicate.`,
+        text: n === 0 ? t("kitchenBoard.expiredNone") : n === 1 ? t("kitchenBoard.expiredMarkedOne", { count: n }) : t("kitchenBoard.expiredMarkedMany", { count: n }),
       });
     } catch (err) {
       setNotice({ tone: "error", text: errorMessage(err) });
@@ -94,12 +96,12 @@ export function KitchenBoard() {
     <section>
       <div className="toolbar">
         <div>
-          <h1 className="h1">Comenzi pentru {friendlyDay(date)}</h1>
-          <p className="refresh-note">Lista se actualizează singură la fiecare 10 secunde.</p>
+          <h1 className="h1">{t("kitchenBoard.title", { day: friendlyDay(date) })}</h1>
+          <p className="refresh-note">{t("kitchenBoard.refreshNote")}</p>
         </div>
         <div className="inline-controls">
           <div className="field">
-            <label htmlFor="board-date">Ziua ridicării</label>
+            <label htmlFor="board-date">{t("kitchenBoard.pickupDay")}</label>
             <input id="board-date" type="date" value={date} onChange={(e) => isCompleteDate(e.target.value) && setDate(e.target.value)} />
           </div>
         </div>
@@ -113,7 +115,7 @@ export function KitchenBoard() {
 
       <OfferClaimsPanel />
 
-      {data.state.kind === "loading" && <ListSkeleton rows={4} label="Se încarcă comenzile…" />}
+      {data.state.kind === "loading" && <ListSkeleton rows={4} label={t("kitchenBoard.loading")} />}
       {data.state.kind === "error" && <ErrorState error={data.state.error} onRetry={data.reload} />}
       {data.state.kind === "ready" && (
         <>
@@ -125,14 +127,14 @@ export function KitchenBoard() {
                 <section key={col.status} className="column" aria-labelledby={`col-${col.status}`}>
                   <header className="column__head">
                     <h2 id={`col-${col.status}`} className="column__title">
-                      {col.title}
+                      {t(col.titleKey)}
                     </h2>
-                    <span className="column__count" aria-label={`${list.length} comenzi`}>
+                    <span className="column__count" aria-label={t("kitchenBoard.ordersCountAria", { count: list.length })}>
                       {list.length}
                     </span>
                   </header>
                   {list.length === 0 ? (
-                    <p className="column__empty">Nicio comandă aici.</p>
+                    <p className="column__empty">{t("kitchenBoard.columnEmpty")}</p>
                   ) : (
                     <ul>
                       {list.map((o) => {
@@ -148,7 +150,7 @@ export function KitchenBoard() {
                             <ul className="ticket__lines">
                               {o.lines.map((l) => (
                                 <li key={l.menuItemId}>
-                                  <strong className="num">{l.quantity}×</strong> {names.get(l.menuItemId) ?? "Fel necunoscut"}
+                                  <strong className="num">{l.quantity}×</strong> {names.get(l.menuItemId) ?? t("kitchenBoard.unknownDish")}
                                 </li>
                               ))}
                             </ul>
@@ -158,32 +160,32 @@ export function KitchenBoard() {
                                   type="button"
                                   className="btn btn--primary"
                                   disabled={busyId === o.id}
-                                  onClick={() => act(o, col.next!.run, col.next!.done)}
+                                  onClick={() => act(o, col.next!.run, t(col.next!.doneKey))}
                                 >
-                                  {busyId === o.id ? "…" : col.next.label}
+                                  {busyId === o.id ? "…" : t(col.next.labelKey)}
                                 </button>
                               )}
                               {/* API-ul permite no-show din orice status activ; în interfață îl arătăm
                                   doar pentru comenzile gata, ca să nu fie apăsat din greșeală. */}
                               {col.status === OrderStatus.Ready &&
                                 (noShowId === o.id ? (
-                                  <span className="confirm confirm--inline" role="group" aria-label="Confirmă: comanda nu a fost ridicată">
-                                    <span>Nu a venit?</span>
+                                  <span className="confirm confirm--inline" role="group" aria-label={t("kitchenBoard.noShowConfirmLabel")}>
+                                    <span>{t("kitchenBoard.noShowQuestion")}</span>
                                     <button
                                       type="button"
                                       className="btn btn--danger btn--small"
                                       disabled={busyId === o.id}
-                                      onClick={() => act(o, api.kitchen.noShow, "marcată ca neridicată.")}
+                                      onClick={() => act(o, api.kitchen.noShow, t("kitchenBoard.noShowDone"))}
                                     >
-                                      Da, neridicată
+                                      {t("kitchenBoard.noShowYes")}
                                     </button>
                                     <button type="button" className="link" onClick={() => setNoShowId(null)}>
-                                      Nu
+                                      {t("kitchenBoard.no")}
                                     </button>
                                   </span>
                                 ) : (
                                   <button type="button" className="link link--muted" disabled={busyId === o.id} onClick={() => setNoShowId(o.id)}>
-                                    Neridicată
+                                    {t("kitchenBoard.noShow")}
                                   </button>
                                 ))}
                             </div>
@@ -201,24 +203,24 @@ export function KitchenBoard() {
             <div className="board-footer__counts">
               {[OrderStatus.PickedUp, OrderStatus.NoShow, OrderStatus.Cancelled].map((s) => (
                 <span key={s}>
-                  {STATUS[s].label}:{" "}
+                  {statusLabel(t as Translate, s)}:{" "}
                   <strong className="num">{data.state.kind === "ready" ? data.state.data.orders.filter((o) => o.status === s).length : 0}</strong>
                 </span>
               ))}
             </div>
             {confirmExpired ? (
-              <span className="confirm confirm--inline" role="group" aria-label="Confirmă marcarea comenzilor expirate">
-                <span>Toate comenzile cu fereastra trecută devin „Neridicate". Continui?</span>
+              <span className="confirm confirm--inline" role="group" aria-label={t("kitchenBoard.expiredConfirmLabel")}>
+                <span>{t("kitchenBoard.expiredConfirmQuestion")}</span>
                 <button type="button" className="btn btn--danger btn--small" onClick={processExpired}>
-                  Da, marchează
+                  {t("kitchenBoard.expiredConfirmYes")}
                 </button>
                 <button type="button" className="link" onClick={() => setConfirmExpired(false)}>
-                  Nu
+                  {t("kitchenBoard.no")}
                 </button>
               </span>
             ) : (
               <button type="button" className="link link--small link--muted" onClick={() => setConfirmExpired(true)}>
-                Marchează ca neridicate comenzile cu fereastra expirată
+                {t("kitchenBoard.expiredTrigger")}
               </button>
             )}
           </div>

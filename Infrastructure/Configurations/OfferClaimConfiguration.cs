@@ -24,6 +24,10 @@ public class OfferClaimConfiguration : IEntityTypeConfiguration<OfferClaim>
     builder.Property(c => c.SourceLineId).IsRequired();
     builder.Property(c => c.MenuItemId).IsRequired();
     builder.Property(c => c.ClaimedByStudentId).IsRequired();
+    // Links the claim to the real Order created for the student. Claiming now creates an order
+    // (the claim row is the atomic one-per-offer dedup record) rather than a stand-alone reservation.
+    builder.Property(c => c.OrderId).IsRequired();
+    builder.HasIndex(c => c.OrderId);
     builder.Property(c => c.Currency).HasConversion<string>().IsRequired();
     builder.Property(c => c.Status).HasConversion<string>().IsRequired();
 

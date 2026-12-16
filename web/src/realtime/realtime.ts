@@ -11,6 +11,13 @@ import { accessToken } from "../api/client";
 export const STOCK_HUB = "/hubs/stock";
 export const ORDERS_HUB = "/hubs/orders";
 
+// SignalR connects DIRECTLY to the backend, not through the Vite dev proxy whose WebSocket
+// upgrade for /hubs is unreliable ("stopped during negotiation"). In dev this is the .NET
+// origin (http://localhost:5119); the backend allows this origin via CORS. In production the
+// app and API share an origin, so leave VITE_HUB_BASE empty and the relative /hubs path is used.
+const HUB_BASE = import.meta.env.VITE_HUB_BASE ?? "";
+const hubUrl = (path: string) => (HUB_BASE ? `${HUB_BASE}${path}` : path);
+
 export type LiveStatus = "connecting" | "connected" | "reconnecting" | "offline";
 
 const MAX_DELAY_MS = 30_000;
@@ -94,7 +101,7 @@ class LiveChannel {
     this.stopped = false;
     if (!this.connection) {
       this.connection = new HubConnectionBuilder()
-        .withUrl(this.path, { accessTokenFactory: async () => (await accessToken()) ?? "" })
+        .withUrl(hubUrl(this.path), { accessTokenFactory: async () => (await accessToken()) ?? "" })
         .withAutomaticReconnect({ nextRetryDelayInMilliseconds: (ctx) => backoffDelay(ctx.previousRetryCount) })
         .configureLogging(LogLevel.Warning)
         .build();
@@ -152,10 +159,20 @@ export async function stopAllRealtime(): Promise<void> {
   await Promise.all([...channels.values()].map((c) => c.stop()));
 }
 
+/**
+ * Kill-switch pentru SignalR. Când hub-urile nu se pot conecta (ex. upgrade-ul WebSocket prin
+ * proxy-ul de dezvoltare eșuează), clientul reîncearcă agresiv și poate satura pool-ul de
+ * conexiuni HTTP/1.1 al proxy-ului, blocând request-urile normale (ex. polling-ul plății).
+ * Setează VITE_DISABLE_REALTIME=true ca să dezactivezi complet live-ul; aplicația cade pe
+ * reîmprospătarea periodică (useAsync / useLiveRefresh) și pe polling, care acoperă UX-ul.
+ */
+const REALTIME_DISABLED = import.meta.env.VITE_DISABLE_REALTIME === "true";
+
 /** Ține conexiunea deschisă cât timp componenta e afișată și întoarce starea ei. */
 export function useLiveStatus(path: string, enabled = true): LiveStatus {
+  const effectiveEnabled = enabled && !REALTIME_DISABLED;
   const c = channel(path);
-  useEffect(() => (enabled ? c.acquire() : undefined), [c, enabled]);
+  useEffect(() => (effectiveEnabled ? c.acquire() : undefined), [c, effectiveEnabled]);
   return useSyncExternalStore(c.subscribeStatus, c.getStatus);
 }
 

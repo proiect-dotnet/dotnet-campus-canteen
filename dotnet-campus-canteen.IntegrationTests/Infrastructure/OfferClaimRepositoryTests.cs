@@ -49,7 +49,7 @@ public class OfferClaimRepositoryTests : IDisposable
       new Price(10m, Currency.EUR), new Price(5m, Currency.EUR), Now.AddMinutes(-10), Now.AddMinutes(50));
 
   private static OfferClaim Claim(LastMinuteOffer offer) =>
-    OfferClaim.Create(Guid.NewGuid(), offer, Guid.NewGuid(), Now).Value;
+    OfferClaim.Create(Guid.NewGuid(), offer, Guid.NewGuid(), Guid.NewGuid(), Now).Value;
 
   /// <summary>Right before the repository's INSERT, another "request" stores a claim for the same offer.</summary>
   private sealed class CompetingClaimInterceptor : SaveChangesInterceptor

@@ -20,8 +20,9 @@ public class KitchenAndAdminOfferTests : OfferTestBase
         var offerId = (await OrderInDatabaseAsync(order.Id)).Lines[0].Id;
         var res = await StudentClientFor(ClaimerUser).PostAsync($"/api/v2/me/offers/{offerId}/claim", null);
         res.StatusCode.Should().Be(HttpStatusCode.Created);
-        var claim = await res.Content.ReadFromJsonAsync<OfferClaimResponse>();
-        return (claim!.ClaimId, order.Id);
+        // The claim is now a real order; the dedup claim row still exists and drives the kitchen panel.
+        var claim = (await ClaimsInDatabaseAsync()).Single(c => c.SourceOrderId == order.Id);
+        return (claim.Id, order.Id);
     }
 
     [Fact]

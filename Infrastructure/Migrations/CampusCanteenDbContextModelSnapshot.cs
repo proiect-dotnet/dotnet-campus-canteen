@@ -195,6 +195,9 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.Property<decimal>("OfferPrice")
                     .HasColumnType("TEXT");
 
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("TEXT");
+
                 b.Property<decimal>("OriginalPrice")
                     .HasColumnType("TEXT");
 
@@ -221,6 +224,8 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("ClaimedByStudentId");
+
+                b.HasIndex("OrderId");
 
                 b.HasIndex("SourceLineId")
                     .IsUnique();

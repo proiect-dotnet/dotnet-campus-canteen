@@ -17,10 +17,11 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import { getStripe } from "../../api/stripe";
-import { OrderStatus, type Currency, type CreateOrderResult } from "../../api/types";
+import { type Currency, type CreateOrderResult } from "../../api/types";
 import { ErrorState, ListSkeleton, Loading, Notice } from "../../components/States";
 import { useDisplaySettings, useMoney } from "../../i18n/DisplaySettings";
 import { useAsync } from "../../lib/useAsync";
+import { useAwaitOrderPlaced, type AwaitOutcome } from "./useAwaitOrderPlaced";
 
 /** Amount in the order's own currency, plus an optional "EUR is estimated" hint. */
 interface Amount {
@@ -34,23 +35,12 @@ interface PaymentContext {
   amount: Amount | null;
 }
 
-const POLL_INTERVAL_MS = 1500;
-const POLL_TIMEOUT_MS = 30_000;
-
-/** Interoghează comanda până devine Placed sau până la timeout. Rezolvă cu true dacă a ajuns Placed. */
-async function pollUntilPlaced(orderId: string): Promise<boolean> {
-  const deadline = Date.now() + POLL_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    try {
-      const order = await api.student.order(orderId);
-      if (order.status === OrderStatus.Placed) return true;
-      if (order.status === OrderStatus.Cancelled) return false;
-    } catch {
-      // O eroare punctuală de rețea nu oprește interogarea; reîncercăm până la timeout.
-    }
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  }
-  return false;
+/**
+ * Mesajul pentru un rezultat negativ (anulare sau timeout). Succesul e tratat separat (Notice de
+ * succes + navigare), ca să fie clar și fără echivoc. Nicio cale NU rămâne pe spinner la infinit.
+ */
+function failureMessage(t: (k: string) => string, outcome: Exclude<AwaitOutcome, "placed">): string {
+  return outcome === "cancelled" ? t("checkout.canceled") : t("checkout.couldNotConfirm");
 }
 
 export function PaymentPage() {
@@ -140,53 +130,70 @@ function PaymentAmount({ amount }: { amount: Amount | null }) {
   );
 }
 
-/** Formularul Stripe (în interiorul <Elements>). Confirmă plata, apoi interoghează până la Placed. */
+/** Formularul Stripe (în interiorul <Elements>). Confirmă plata, apoi așteaptă confirmarea (live + polling). */
 function StripeCardForm({ orderId, amount }: { orderId: string; amount: Amount | null }) {
   const { t } = useTranslation();
   const money = useMoney();
   const navigate = useNavigate();
   const stripe = useStripe();
   const elements = useElements();
-  const [phase, setPhase] = useState<"idle" | "confirming" | "polling">("idle");
+  const { start } = useAwaitOrderPlaced();
+  const [phase, setPhase] = useState<"idle" | "confirming" | "polling" | "success">("idle");
   const [error, setError] = useState<string | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => () => void (mounted.current = false), []);
+  const successTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(successTimer.current), []);
 
-  const busy = phase !== "idle";
+  const busy = phase === "confirming" || phase === "polling" || phase === "success";
 
   async function pay() {
     if (!stripe || !elements) return;
     setError(null);
     setPhase("confirming");
-    // redirect: "if_required" ținem fluxul pe aceeași pagină când se poate (fără redirect la 3DS).
-    const result = await stripe.confirmPayment({ elements, redirect: "if_required" });
-    if (result.error) {
-      if (!mounted.current) return;
-      // card_error / validation_error au mesaj prietenos; restul rămân în stare, lăsăm reîncercarea.
-      setError(result.error.message ?? t("checkout.failed"));
-      setPhase("idle");
+
+    // Pornim DEOPOTRIVĂ confirmarea Stripe (care declanșează plata) ȘI așteptarea ca backend-ul
+    // să ducă comanda în Placed (prin webhook). Rulează în PARALEL, nu secvențial: în unele
+    // browsere (ex. Firefox cu Enhanced Tracking Protection) iframe-ul de verificare/3DS al lui
+    // Stripe e partiționat, iar promisiunea stripe.confirmPayment pe cazul de SUCCES poate să nu
+    // se rezolve niciodată — deși plata chiar reușește și webhook-ul confirmă comanda. Sursa de
+    // adevăr e statusul comenzii, nu promisiunea din browser. De aceea nu mai așteptăm
+    // confirmPayment înainte de polling; pornim polling-ul imediat și câștigă primul semnal.
+    const confirmPromise = stripe
+      .confirmPayment({
+        elements,
+        confirmParams: { return_url: `${window.location.origin}/student/comanda/${orderId}` },
+        redirect: "if_required",
+      })
+      .catch((e) => ({ error: { message: (e as Error)?.message } }));
+
+    setPhase("polling");
+    const outcome = await start(orderId);
+    if (outcome === "placed") {
+      // Succes fără echivoc: afișăm întâi un Notice de succes, apoi navigăm la comandă.
+      setError(null);
+      setPhase("success");
+      successTimer.current = window.setTimeout(
+        () => navigate(`/student/comanda/${orderId}`, { state: { justPaid: true } }),
+        900,
+      );
       return;
     }
-    // Plata e confirmată de Stripe; backend-ul primește webhook-ul și mută comanda în Placed.
-    // Interogăm până vedem Placed (sau timeout).
-    if (!mounted.current) return;
-    setPhase("polling");
-    const placed = await pollUntilPlaced(orderId);
-    if (!mounted.current) return;
-    if (placed) {
-      navigate(`/student/comanda/${orderId}`, { state: { justPaid: true } });
-    } else {
-      setError(t("checkout.timeout"));
-      setPhase("idle");
-    }
+    // Comanda nu a ajuns Placed în fereastra de așteptare. Dacă Stripe a raportat deja o eroare
+    // (ex. card refuzat), o preferăm; altfel afișăm mesajul de anulare/timeout.
+    const result = await confirmPromise;
+    setError(result?.error?.message ?? failureMessage(t, outcome));
+    setPhase("idle");
   }
 
   return (
     <div className="panel pay-panel">
+      {phase === "success" && <Notice tone="success">{t("checkout.paymentConfirmed")}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       <PaymentElement />
+      <p className="hint">{t("checkout.blockerHint")}</p>
       {phase === "polling" ? (
         <Loading label={t("checkout.waitingConfirm")} />
+      ) : phase === "success" ? (
+        <Loading label={t("checkout.paymentConfirmed")} />
       ) : (
         <button type="button" className="btn btn--primary" onClick={pay} disabled={!stripe || !elements || busy}>
           {phase === "confirming"
@@ -203,11 +210,12 @@ function StripeCardForm({ orderId, amount }: { orderId: string; amount: Amount |
 function SimulatePayment({ orderId }: { orderId: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [phase, setPhase] = useState<"idle" | "confirming" | "polling">("idle");
+  const { start } = useAwaitOrderPlaced();
+  const [phase, setPhase] = useState<"idle" | "confirming" | "polling" | "success">("idle");
   const [error, setError] = useState<string | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => () => void (mounted.current = false), []);
-  const busy = phase !== "idle";
+  const successTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(successTimer.current), []);
+  const busy = phase === "confirming" || phase === "polling" || phase === "success";
 
   async function simulate() {
     setError(null);
@@ -215,19 +223,22 @@ function SimulatePayment({ orderId }: { orderId: string }) {
     try {
       await api.student.confirmPayment(orderId);
     } catch (err) {
-      if (!mounted.current) return;
       setError(errorMessage(err));
       setPhase("idle");
       return;
     }
-    if (!mounted.current) return;
+    // La fel ca la Stripe: așteptăm confirmarea prin evenimentul live sau prin polling-ul de rezervă.
     setPhase("polling");
-    const placed = await pollUntilPlaced(orderId);
-    if (!mounted.current) return;
-    if (placed) {
-      navigate(`/student/comanda/${orderId}`, { state: { justPaid: true } });
+    const outcome = await start(orderId);
+    if (outcome === "placed") {
+      setError(null);
+      setPhase("success");
+      successTimer.current = window.setTimeout(
+        () => navigate(`/student/comanda/${orderId}`, { state: { justPaid: true } }),
+        900,
+      );
     } else {
-      setError(t("checkout.timeout"));
+      setError(failureMessage(t, outcome));
       setPhase("idle");
     }
   }
@@ -235,10 +246,13 @@ function SimulatePayment({ orderId }: { orderId: string }) {
   return (
     <div className="panel pay-panel">
       <Notice tone="warning">{t("checkout.simulateHint")}</Notice>
+      {phase === "success" && <Notice tone="success">{t("checkout.paymentConfirmed")}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       <h2 className="h3">{t("checkout.simulateTitle")}</h2>
       {phase === "polling" ? (
         <Loading label={t("checkout.waitingConfirm")} />
+      ) : phase === "success" ? (
+        <Loading label={t("checkout.paymentConfirmed")} />
       ) : (
         <button type="button" className="btn btn--primary" onClick={simulate} disabled={busy}>
           {phase === "confirming" ? t("checkout.simulating") : t("checkout.simulate")}

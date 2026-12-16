@@ -1,6 +1,7 @@
 using dotnet_campus_canteen.Domain.Allergens;
 using dotnet_campus_canteen.Domain.Offers;
 using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Domain.Payments;
 using dotnet_campus_canteen.Domain.Students;
 using dotnet_campus_canteen.Features.Offers;
 using dotnet_campus_canteen.Features.Offers.ClaimOffer;
@@ -9,6 +10,7 @@ using dotnet_campus_canteen.Features.Offers.GetKitchenOfferClaims;
 using dotnet_campus_canteen.Features.Offers.GetMyOfferClaims;
 using dotnet_campus_canteen.Features.Offers.GetMyOffers;
 using dotnet_campus_canteen.Features.Offers.MarkOfferClaimPickedUp;
+using dotnet_campus_canteen.Infrastructure.Payments;
 using dotnet_campus_canteen.Tests.Domain.Offers;
 using dotnet_campus_canteen.Tests.TestDoubles;
 using FluentAssertions;
@@ -27,6 +29,8 @@ public sealed class OfferHandlersTests
     private readonly FakeOrderRepository _orders = new();
     private readonly FakeOfferClaimRepository _claims = new();
     private readonly FakeMenuItemRepository _menuItems = new();
+    private readonly FakePaymentRepository _payments = new();
+    private readonly FakePaymentProvider _paymentProvider = new();
     private readonly FakeTimeProvider _clock = new(OfferTestData.NoShowAt.AddMinutes(10));
 
     private readonly Student _owner;
@@ -63,7 +67,7 @@ public sealed class OfferHandlersTests
         new(_accounts, _orders, _claims, _menuItems, _clock, NullLogger<GetMyOffersHandler>.Instance, options);
 
     private ClaimOfferHandler ClaimHandler(IOptionsSnapshot<LastMinuteOfferOptions>? options = null) =>
-        new(_accounts, _students, _orders, _claims, _menuItems, _clock, NullLogger<ClaimOfferHandler>.Instance, options ?? Options());
+        new(_accounts, _students, _orders, _claims, _menuItems, _payments, _paymentProvider, _clock, NullLogger<ClaimOfferHandler>.Instance, unitOfWork: null, options ?? Options());
 
     // ---- GetMyOffers
 
@@ -99,7 +103,7 @@ public sealed class OfferHandlersTests
     {
         AddNoShow(_claimer.Id, _burger.Id);                                  // own uncollected order
         var claimed = AddNoShow(_owner.Id, _burger.Id);                       // already claimed
-        _claims.Claims.Add(OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(claimed), AddStudent("third", "Dan").Id, OfferTestData.NoShowAt).Value);
+        _claims.Claims.Add(OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(claimed), AddStudent("third", "Dan").Id, Guid.NewGuid(), OfferTestData.NoShowAt).Value);
         AddNoShow(_owner.Id, Guid.NewGuid());                                 // menu item deleted
         var expired = OfferTestData.NoShowOrder(_owner.Id, OfferTestData.NoShowAt.AddHours(-3), (_burger.Id, 1, 12m));
         _orders.Orders.Add(expired);
@@ -135,31 +139,98 @@ public sealed class OfferHandlersTests
     // ---- ClaimOffer
 
     [Fact]
-    public async Task Given_OpenOffer_When_Claim_Then_ReservedClaimStoredAndSourceOrderStaysNoShow()
+    public async Task Given_OpenOffer_When_ClaimWithCash_Then_PlacedOrderPricedAtOfferPriceWithCashDuePaymentAndClaimLinked()
     {
         var order = AddNoShow(_owner.Id, _burger.Id);
 
-        var result = await ClaimHandler().HandleAsync(new ClaimOfferCommand(ClaimerUser, order.Lines[0].Id, false));
+        var result = await ClaimHandler().HandleAsync(new ClaimOfferCommand(ClaimerUser, order.Lines[0].Id, false, PaymentMethod.Cash));
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.OfferId.Should().Be(order.Lines[0].Id);
-        result.Value.MenuItemName.Should().Be("Burger");
-        result.Value.OfferPrice.Should().Be(6m);
-        result.Value.Status.Should().Be(OfferClaimStatus.Reserved);
-        result.Value.ClaimedAt.Should().Be(_clock.GetUtcNow());
-        _claims.Claims.Should().ContainSingle().Which.ClaimedByStudentId.Should().Be(_claimer.Id);
+        // A cash offer order is placed straight away, priced at the discounted OfferPrice (6 = 12 × 50% off).
+        result.Value.Status.Should().Be(OrderStatus.Placed);
+        result.Value.PaymentMethod.Should().Be(PaymentMethod.Cash);
+        result.Value.Total.Value.Should().Be(6m);
+        result.Value.Total.Currency.Should().Be(Currency.EUR);
+        result.Value.Lines.Should().ContainSingle().Which.UnitPrice.Should().Be(6m);
+        result.Value.PaymentClientSecret.Should().BeNull();
+
+        var createdOrder = _orders.Orders.Single(o => o.Id == result.Value.Id);
+        createdOrder.StudentId.Should().Be(_claimer.Id);
+        createdOrder.Status.Should().Be(OrderStatus.Placed);
+
+        var payment = _payments.Payments.Should().ContainSingle().Subject;
+        payment.OrderId.Should().Be(result.Value.Id);
+        payment.Status.Should().Be(PaymentStatus.CashDue);
+
+        // The claim row is the atomic one-per-offer dedup record, linked to the created order.
+        var claim = _claims.Claims.Should().ContainSingle().Subject;
+        claim.ClaimedByStudentId.Should().Be(_claimer.Id);
+        claim.OrderId.Should().Be(result.Value.Id);
+        // The source order is left untouched (stock was never re-deducted).
         order.Status.Should().Be(OrderStatus.NoShow);
+    }
+
+    [Fact]
+    public async Task Given_OpenOffer_When_ClaimWithCard_Then_AwaitingPaymentOrderWithPendingPaymentAndProviderReference()
+    {
+        var order = AddNoShow(_owner.Id, _burger.Id);
+
+        var result = await ClaimHandler().HandleAsync(new ClaimOfferCommand(ClaimerUser, order.Lines[0].Id, false, PaymentMethod.Card));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be(OrderStatus.AwaitingPayment);
+        result.Value.PaymentMethod.Should().Be(PaymentMethod.Card);
+        result.Value.PaymentReference.Should().StartWith(FakePaymentProvider.ReferencePrefix);
+        result.Value.Total.Value.Should().Be(6m);
+
+        var payment = _payments.Payments.Should().ContainSingle().Subject;
+        payment.Method.Should().Be(PaymentMethod.Card);
+        payment.Status.Should().Be(PaymentStatus.Pending);
+        payment.ProviderReference.Should().Be(result.Value.PaymentReference);
+
+        _orders.Orders.Single(o => o.Id == result.Value.Id).Status.Should().Be(OrderStatus.AwaitingPayment);
+    }
+
+    [Fact]
+    public async Task Given_MultiPortionOfferWithUnevenTotal_When_Claim_Then_ChargedExactlyTheAdvertisedOfferPrice()
+    {
+        // A 3-portion line at 3.33 each: original 9.99, offer (50% off) rounds to 5.00. Pricing the
+        // line per unit must not drift the charged Order.Total away from the advertised 5.00.
+        var order = OfferTestData.NoShowOrder(_owner.Id, (_burger.Id, 3, 3.33m));
+        _orders.Orders.Add(order);
+
+        var result = await ClaimHandler().HandleAsync(new ClaimOfferCommand(ClaimerUser, order.Lines[0].Id, false, PaymentMethod.Cash));
+
+        result.IsSuccess.Should().BeTrue();
+        decimal.Round(result.Value.Total.Value, 2, MidpointRounding.AwayFromZero).Should().Be(5.00m);
+        result.Value.Lines.Should().ContainSingle().Which.Quantity.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Given_OrderPersistenceFails_When_Claim_Then_NoClaimRowSurvives()
+    {
+        // The claim row is written first, but if a later step (here the payment insert) fails the
+        // whole operation must roll back so no orphan claim is left blocking the offer line.
+        var order = AddNoShow(_owner.Id, _burger.Id);
+        _payments.AddResult = dotnet_campus_canteen.Domain.Common.Result.Failure(
+            new dotnet_campus_canteen.Domain.Common.Error("DatabaseError", "boom"));
+        var handler = new ClaimOfferHandler(_accounts, _students, _orders, _claims, _menuItems, _payments, _paymentProvider, _clock, NullLogger<ClaimOfferHandler>.Instance, new RollbackUnitOfWork(_claims.Claims), Options());
+
+        var result = await handler.HandleAsync(new ClaimOfferCommand(ClaimerUser, order.Lines[0].Id, false, PaymentMethod.Cash));
+
+        result.IsFailure.Should().BeTrue();
+        _claims.Claims.Should().BeEmpty();
     }
 
     [Fact]
     public async Task Given_NoOptionsRegistered_When_Claim_Then_DefaultDiscountIsUsed()
     {
         var order = AddNoShow(_owner.Id, _burger.Id);
-        var handler = new ClaimOfferHandler(_accounts, _students, _orders, _claims, _menuItems, _clock, NullLogger<ClaimOfferHandler>.Instance);
+        var handler = new ClaimOfferHandler(_accounts, _students, _orders, _claims, _menuItems, _payments, _paymentProvider, _clock, NullLogger<ClaimOfferHandler>.Instance);
 
         var result = await handler.HandleAsync(new ClaimOfferCommand(ClaimerUser, order.Lines[0].Id, false));
 
-        result.Value.OfferPrice.Should().Be(6m);
+        result.Value.Total.Value.Should().Be(6m);
     }
 
     [Fact]
@@ -309,9 +380,9 @@ public sealed class OfferHandlersTests
     [Fact]
     public async Task Given_OwnAndOthersClaims_When_GetMyOfferClaims_Then_OnlyOwnNewestFirstWithNames()
     {
-        var first = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, _burger.Id)), _claimer.Id, OfferTestData.NoShowAt).Value;
-        var second = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, Guid.NewGuid())), _claimer.Id, OfferTestData.NoShowAt.AddMinutes(1)).Value;
-        var others = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_claimer.Id, _burger.Id)), _owner.Id, OfferTestData.NoShowAt).Value;
+        var first = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, _burger.Id)), _claimer.Id, Guid.NewGuid(), OfferTestData.NoShowAt).Value;
+        var second = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, Guid.NewGuid())), _claimer.Id, Guid.NewGuid(), OfferTestData.NoShowAt.AddMinutes(1)).Value;
+        var others = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_claimer.Id, _burger.Id)), _owner.Id, Guid.NewGuid(), OfferTestData.NoShowAt).Value;
         _claims.Claims.AddRange([first, second, others]);
         var handler = new GetMyOfferClaimsHandler(_accounts, _claims, _menuItems, NullLogger<GetMyOfferClaimsHandler>.Instance);
 
@@ -326,12 +397,12 @@ public sealed class OfferHandlersTests
     [Fact]
     public async Task Given_ReservedPickedUpAndOldClaims_When_GetKitchenOfferClaims_Then_OnlyTodaysReservedOldestFirst()
     {
-        var older = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, _burger.Id)), _claimer.Id, OfferTestData.NoShowAt).Value;
-        var newer = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, Guid.NewGuid())), Guid.NewGuid(), OfferTestData.NoShowAt.AddMinutes(2)).Value;
-        var pickedUp = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, _burger.Id)), _claimer.Id, OfferTestData.NoShowAt).Value;
+        var older = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, _burger.Id)), _claimer.Id, Guid.NewGuid(), OfferTestData.NoShowAt).Value;
+        var newer = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, Guid.NewGuid())), Guid.NewGuid(), Guid.NewGuid(), OfferTestData.NoShowAt.AddMinutes(2)).Value;
+        var pickedUp = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, _burger.Id)), _claimer.Id, Guid.NewGuid(), OfferTestData.NoShowAt).Value;
         pickedUp.MarkPickedUp(OfferTestData.NoShowAt.AddMinutes(3));
         var yesterday = OfferTestData.NoShowOrder(_owner.Id, OfferTestData.NoShowAt.AddDays(-1), (_burger.Id, 1, 12m));
-        var stale = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(yesterday), _claimer.Id, OfferTestData.NoShowAt.AddDays(-1)).Value;
+        var stale = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(yesterday), _claimer.Id, Guid.NewGuid(), OfferTestData.NoShowAt.AddDays(-1)).Value;
         _claims.Claims.AddRange([newer, pickedUp, stale, older]);
         var handler = new GetKitchenOfferClaimsHandler(_claims, _menuItems, _students, _clock, NullLogger<GetKitchenOfferClaimsHandler>.Instance);
 
@@ -358,7 +429,7 @@ public sealed class OfferHandlersTests
     [Fact]
     public async Task Given_ReservedClaim_When_MarkPickedUp_Then_PickedUpNow()
     {
-        var claim = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, _burger.Id)), _claimer.Id, OfferTestData.NoShowAt).Value;
+        var claim = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, _burger.Id)), _claimer.Id, Guid.NewGuid(), OfferTestData.NoShowAt).Value;
         _claims.Claims.Add(claim);
         var handler = new MarkOfferClaimPickedUpHandler(_claims, _clock, NullLogger<MarkOfferClaimPickedUpHandler>.Instance);
 
@@ -370,7 +441,7 @@ public sealed class OfferHandlersTests
     [Fact]
     public async Task Given_PickedUpClaim_When_MarkPickedUpAgain_Then_PickupConflict()
     {
-        var claim = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, _burger.Id)), _claimer.Id, OfferTestData.NoShowAt).Value;
+        var claim = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, _burger.Id)), _claimer.Id, Guid.NewGuid(), OfferTestData.NoShowAt).Value;
         claim.MarkPickedUp(OfferTestData.NoShowAt);
         _claims.Claims.Add(claim);
         var handler = new MarkOfferClaimPickedUpHandler(_claims, _clock, NullLogger<MarkOfferClaimPickedUpHandler>.Instance);
@@ -383,7 +454,7 @@ public sealed class OfferHandlersTests
     [Fact]
     public async Task Given_StorageFails_When_MarkPickedUp_Then_ErrorIsPassedThrough()
     {
-        var claim = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, _burger.Id)), _claimer.Id, OfferTestData.NoShowAt).Value;
+        var claim = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(AddNoShow(_owner.Id, _burger.Id)), _claimer.Id, Guid.NewGuid(), OfferTestData.NoShowAt).Value;
         _claims.Claims.Add(claim);
         _claims.UpdateResult = dotnet_campus_canteen.Domain.Common.Result.Failure(new dotnet_campus_canteen.Domain.Common.Error("OfferClaimConflict", "stale"));
         var handler = new MarkOfferClaimPickedUpHandler(_claims, _clock, NullLogger<MarkOfferClaimPickedUpHandler>.Instance);
@@ -399,7 +470,7 @@ public sealed class OfferHandlersTests
     public async Task Given_NoDate_When_GetFoodRescueSummary_Then_UsesTodayFromClock()
     {
         var order = AddNoShow(_owner.Id, _burger.Id, quantity: 3);
-        _claims.Claims.Add(OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(order), _claimer.Id, OfferTestData.NoShowAt).Value);
+        _claims.Claims.Add(OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(order), _claimer.Id, Guid.NewGuid(), OfferTestData.NoShowAt).Value);
         var handler = new GetFoodRescueSummaryHandler(_orders, _claims, _clock, NullLogger<GetFoodRescueSummaryHandler>.Instance);
 
         var result = await handler.HandleAsync(new GetFoodRescueSummaryQuery(null));
@@ -432,5 +503,26 @@ public sealed class OfferHandlersTests
 
         options.GetEffectiveDiscountPercent().Should().Be(expectedDiscount);
         options.GetEffectiveDuration().Should().Be(TimeSpan.FromMinutes(expectedMinutes));
+    }
+
+    /// <summary>
+    /// Emulates the real SqliteUnitOfWork's rollback for the in-memory fakes: snapshots the claims
+    /// list before the operation and restores it when the operation fails, so a failed claim+order
+    /// commit leaves no orphan claim behind.
+    /// </summary>
+    private sealed class RollbackUnitOfWork(List<OfferClaim> claims) : dotnet_campus_canteen.Domain.Common.IUnitOfWork
+    {
+        public async Task<dotnet_campus_canteen.Domain.Common.Result<T>> ExecuteAsync<T>(Func<Task<dotnet_campus_canteen.Domain.Common.Result<T>>> operation)
+        {
+            var snapshot = claims.ToList();
+            var result = await operation();
+            if (result.IsFailure)
+            {
+                claims.Clear();
+                claims.AddRange(snapshot);
+            }
+
+            return result;
+        }
     }
 }

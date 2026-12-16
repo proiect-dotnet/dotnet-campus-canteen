@@ -4,9 +4,12 @@ using dotnet_campus_canteen.Domain.MenuItems;
 namespace dotnet_campus_canteen.Domain.Offers;
 
 /// <summary>
-/// A student's reservation of a last-minute offer. The source order line is unique in storage,
-/// so two students can never hold the same offer. Claiming never touches stock: the ingredients
-/// were deducted when the original order was placed.
+/// A student's claim of a last-minute offer. The source order line is unique in storage, so two
+/// students can never hold the same offer: the second INSERT is rejected by the unique index.
+/// Claiming never touches stock (the ingredients were deducted when the original order was placed).
+/// A claim now also links to the real <see cref="OrderId"/> created for the student, so the offer
+/// behaves like any other order (payment gate, pickup code, "My Orders"); the claim row survives
+/// only as the atomic dedup record that guarantees one claim per offer line.
 /// </summary>
 public class OfferClaim
 {
@@ -22,6 +25,9 @@ public class OfferClaim
   public int Quantity { get; private set; }
 
   public Guid ClaimedByStudentId { get; private set; }
+
+  /// <summary>The real Order created when this offer was claimed. The offer is now a normal order.</summary>
+  public Guid OrderId { get; private set; }
 
   public decimal OriginalPrice { get; private set; }
 
@@ -42,7 +48,7 @@ public class OfferClaim
   {
   }
 
-  public static Result<OfferClaim> Create(Guid id, LastMinuteOffer offer, Guid studentId, DateTimeOffset claimedAt)
+  public static Result<OfferClaim> Create(Guid id, LastMinuteOffer offer, Guid studentId, Guid orderId, DateTimeOffset claimedAt)
   {
     if (offer is null)
     {
@@ -52,6 +58,11 @@ public class OfferClaim
     if (id == Guid.Empty)
     {
       return Result.Failure<OfferClaim>(new Error("InvalidOfferClaim", "Offer claim ID cannot be empty"));
+    }
+
+    if (orderId == Guid.Empty)
+    {
+      return Result.Failure<OfferClaim>(new Error("InvalidOfferClaim", "Offer claim OrderId cannot be empty"));
     }
 
     var claimable = LastMinuteOfferPolicy.EnsureClaimable(offer, studentId, claimedAt);
@@ -68,6 +79,7 @@ public class OfferClaim
       MenuItemId = offer.MenuItemId,
       Quantity = offer.Quantity,
       ClaimedByStudentId = studentId,
+      OrderId = orderId,
       OriginalPrice = offer.OriginalPrice.Value,
       OfferPrice = offer.OfferPrice.Value,
       Currency = offer.OfferPrice.Currency,

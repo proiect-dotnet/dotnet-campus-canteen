@@ -7,6 +7,7 @@ using dotnet_campus_canteen.Features.Offers.GetKitchenOfferClaims;
 using dotnet_campus_canteen.Features.Offers.GetMyOfferClaims;
 using dotnet_campus_canteen.Features.Offers.GetMyOffers;
 using dotnet_campus_canteen.Features.Offers.MarkOfferClaimPickedUp;
+using dotnet_campus_canteen.Features.Orders.CreateOrder;
 using dotnet_campus_canteen.Infrastructure;
 using dotnet_campus_canteen.Infrastructure.Authentication;
 
@@ -27,7 +28,7 @@ public static class OfferFeatureExtensions
     services.AddScoped<IOfferClaimRepository, SqliteOfferClaimRepository>();
 
     services.AddScoped<IQueryHandler<GetMyOffersQuery, IReadOnlyList<GetMyOffersResponse>>, GetMyOffersHandler>();
-    services.AddScoped<ICommandHandler<ClaimOfferCommand, OfferClaimResponse>, ClaimOfferHandler>();
+    services.AddScoped<ICommandHandler<ClaimOfferCommand, CreateOrderResponse>, ClaimOfferHandler>();
     services.AddScoped<IQueryHandler<GetMyOfferClaimsQuery, IReadOnlyList<OfferClaimResponse>>, GetMyOfferClaimsHandler>();
     services.AddScoped<IQueryHandler<GetKitchenOfferClaimsQuery, IReadOnlyList<GetKitchenOfferClaimsResponse>>, GetKitchenOfferClaimsHandler>();
     services.AddScoped<ICommandHandler<MarkOfferClaimPickedUpCommand, MarkOfferClaimPickedUpResponse>, MarkOfferClaimPickedUpHandler>();

@@ -11,7 +11,7 @@ import {
   isPickupWindowCrowdedError,
   isStudentSuspendedError,
 } from "../../api/errors";
-import { ACTIVE_STATUSES, STATUS, allergenLabel } from "../../api/labels";
+import { ACTIVE_STATUSES, allergenLabel, statusLabel } from "../../api/labels";
 import { DIETARY_FILTER_TAGS, PaymentMethod, type MenuItem, type PickupRecommendation, type PickupWindowCapacity, type PickupWindowLoad } from "../../api/types";
 import { localeFor, useDisplaySettings, useMoney } from "../../i18n/DisplaySettings";
 import { Empty, ErrorState, Loading, Notice } from "../../components/States";
@@ -69,7 +69,7 @@ export function StudentMenu() {
   // Recompensa de fidelitate aleasă la checkout (codul ei), sau "" pentru fără reducere.
   const [rewardCode, setRewardCode] = useState("");
   const myAllergies = new Set(student.allergies ?? []);
-  const myAllergyNames = new Set((student.allergies ?? []).map((a) => allergenLabel(a).toLowerCase()));
+  const myAllergyNames = new Set((student.allergies ?? []).map((a) => allergenLabel(a, t).toLowerCase()));
   const myCustomAllergies = new Set((student.customAllergies ?? []).map((a) => a.toLowerCase()));
 
   // Meniul zilei dă doar ID-uri; numele și prețurile vin din catalog.
@@ -277,7 +277,7 @@ export function StudentMenu() {
             <Trans
               i18nKey="menu.activeOrder"
               values={{
-                status: STATUS[active.state.data[0].status].label,
+                status: statusLabel(t, active.state.data[0].status),
                 time: formatTime(active.state.data[0].pickupWindow.start),
               }}
               components={[<strong />]}
@@ -382,7 +382,7 @@ export function StudentMenu() {
                         <p className="dish__allergens">
                           {t("menu.contains")}
                           {standardAllergens.map((a, idx) => {
-                            const label = allergenLabel(a).toLowerCase();
+                            const label = allergenLabel(a, t).toLowerCase();
                             const isMine = myAllergies.has(a) || myCustomAllergies.has(label);
                             return (
                               <span key={`std-${a}`}>

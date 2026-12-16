@@ -29,7 +29,6 @@ import type {
   OrderFeedbackResponse,
   OrderForecastDay,
   OrderHistoryDay,
-  PaymentMethod,
   PenaltyStatus,
   PickupRecommendation,
   PickupWindow,
@@ -43,6 +42,9 @@ import type {
   Stock,
   StockNeeds,
 } from "./types";
+// PaymentMethod is a runtime const object (not just a type), so it needs a value import to be
+// used as a default argument.
+import { PaymentMethod } from "./types";
 
 const BASE = "/api/v2";
 
@@ -233,8 +235,14 @@ export const api = {
         (menuItemIds.length ? `?${menuItemIds.map((id) => `menuItemIds=${id}`).join("&")}` : ""),
       ),
     offers: () => get<LastMinuteOffer[]>(`/me/offers`),
-    claimOffer: (offerId: Guid, acknowledgeAllergens = false) =>
-      post<OfferClaim>(`/me/offers/${offerId}/claim`, { acknowledgeAllergens }),
+    /**
+     * Revendică o ofertă de ultim moment. Oferta devine o COMANDĂ reală care trece prin aceeași
+     * poartă de plată ca o comandă normală: întoarce CreateOrderResult (status + eventual
+     * `paymentClientSecret` pentru card). `paymentMethod` e un NUMĂR pe fir (0 numerar, 1 card),
+     * implicit numerar pe backend.
+     */
+    claimOffer: (offerId: Guid, acknowledgeAllergens = false, paymentMethod: PaymentMethod = PaymentMethod.Cash) =>
+      post<CreateOrderResult>(`/me/offers/${offerId}/claim`, { acknowledgeAllergens, paymentMethod }),
     offerClaims: () => get<OfferClaim[]>(`/me/offer-claims`),
   },
 

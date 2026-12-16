@@ -126,6 +126,22 @@ builder.Services.AddHostedService<OutboxRetentionBackgroundService>();
 // Testing), so it makes no outbound HTTP call there; registering it unconditionally is safe.
 builder.Services.AddHostedService<ExchangeRateRefreshBackgroundService>();
 
+// CORS for the local Vite dev server (http://localhost:5173) so the browser can connect the
+// SignalR hubs DIRECTLY to the backend (http://localhost:5119) instead of through Vite's dev
+// proxy, whose WebSocket upgrade for /hubs is unreliable ("stopped during negotiation").
+// AllowCredentials is required for SignalR. The allowed origins are dev-only; configure
+// "Cors:AllowedOrigins" to override.
+var corsOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+  ?? new[] { "http://localhost:5173", "http://127.0.0.1:5173" };
+builder.Services.AddCors(options =>
+{
+  options.AddPolicy("web", policy => policy
+    .WithOrigins(corsOrigins)
+    .AllowAnyHeader()
+    .AllowAnyMethod()
+    .AllowCredentials());
+});
+
 var app = builder.Build();
 
 app.UseExceptionHandler();
@@ -146,6 +162,8 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("EnableS
 }
 
 app.MapGet("/", () => Results.Redirect("/swagger"));
+
+app.UseCors("web");
 
 app.UseAuthentication();
 app.UseAuthorization();

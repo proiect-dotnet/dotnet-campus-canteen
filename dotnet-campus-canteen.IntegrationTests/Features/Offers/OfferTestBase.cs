@@ -65,6 +65,12 @@ public abstract class OfferTestBase : MeTestBase
         return await dbScope.Db.Orders.AsNoTracking().SingleAsync(o => o.Id == id);
     }
 
+    protected async Task<dotnet_campus_canteen.Domain.Payments.Payment?> PaymentForOrderAsync(Guid orderId)
+    {
+        using var dbScope = CreateDbScope();
+        return await dbScope.Db.Payments.AsNoTracking().SingleOrDefaultAsync(p => p.OrderId == orderId);
+    }
+
     protected async Task<int> StockAsync(Ingredient ingredient)
     {
         using var dbScope = CreateDbScope();

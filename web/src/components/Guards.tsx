@@ -1,8 +1,9 @@
 import { Lock } from "lucide-react";
 import type { ReactNode } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { ROLE_HOME, ROLE_LABEL, type Role } from "../auth/keycloak";
+import { ROLE_HOME, ROLE_LABEL_KEY, type Role } from "../auth/keycloak";
 import { Loading } from "./States";
 
 /** Unde se întoarce utilizatorul după login: pagina pe care o ceruse. */
@@ -18,10 +19,11 @@ export function loginPath(pathname: string, expired = false): string {
  * Protecția reală e în API (401/403); garda doar alege ce ecran să arate.
  */
 export function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
+  const { t } = useTranslation();
   const { status, user } = useAuth();
   const location = useLocation();
 
-  if (status === "loading") return <Loading label="Se verifică sesiunea…" />;
+  if (status === "loading") return <Loading label={t("guards.checkingSession")} />;
   if (status === "unavailable") return <AuthUnavailable />;
   if (status === "anonymous" || status === "expired" || !user) {
     return <Navigate to={loginPath(location.pathname + location.search, status === "expired")} replace />;
@@ -31,24 +33,29 @@ export function RequireRole({ roles, children }: { roles: Role[]; children: Reac
 }
 
 export function NoAccess() {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const home = user?.role ? ROLE_HOME[user.role] : "/intra";
   return (
     <section className="narrow center-page">
       <Lock size={28} aria-hidden="true" className="center-page__icon" />
-      <h1 className="h1">Nu ai acces aici</h1>
+      <h1 className="h1">{t("guards.noAccessTitle")}</h1>
       <p className="lead">
-        Pagina aceasta e pentru alt rol.
+        {t("guards.noAccessLead")}
         {user?.role && (
           <>
             {" "}
-            Contul tău este de <strong>{ROLE_LABEL[user.role].toLowerCase()}</strong>.
+            <Trans
+              i18nKey="guards.noAccessRole"
+              values={{ role: t(ROLE_LABEL_KEY[user.role]).toLowerCase() }}
+              components={[<strong />]}
+            />
           </>
         )}
       </p>
       <p>
         <Link to={home} className="btn btn--primary">
-          Mergi la zona ta
+          {t("guards.goToYourArea")}
         </Link>
       </p>
     </section>
@@ -56,13 +63,14 @@ export function NoAccess() {
 }
 
 export function AuthUnavailable() {
+  const { t } = useTranslation();
   return (
     <section className="narrow center-page" role="alert">
-      <h1 className="h1">Nu putem verifica autentificarea</h1>
-      <p className="lead">Serverul de autentificare (Keycloak) nu răspunde. Verifică dacă rulează și încearcă din nou.</p>
+      <h1 className="h1">{t("guards.authUnavailableTitle")}</h1>
+      <p className="lead">{t("guards.authUnavailableLead")}</p>
       <p>
         <button type="button" className="btn btn--primary" onClick={() => window.location.reload()}>
-          Încearcă din nou
+          {t("states.retry")}
         </button>
       </p>
     </section>

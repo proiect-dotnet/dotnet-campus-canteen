@@ -2363,10 +2363,28 @@ select[aria-invalid="true"] {
 .offer-card__side .btn {
   min-height: var(--tap);
 }
-.offer-reserved {
-  display: grid;
+.offer-card__pay {
+  display: inline-flex;
   gap: var(--s1);
+}
+.offer-pay {
+  min-height: var(--tap);
+  padding: 0 var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
   font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.offer-pay.is-active {
+  border-color: var(--accent);
+  background: var(--accent-weak, var(--surface));
+  font-weight: 600;
+}
+.offer-pay:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 @media (max-width: 420px) {
   .offer-card {
