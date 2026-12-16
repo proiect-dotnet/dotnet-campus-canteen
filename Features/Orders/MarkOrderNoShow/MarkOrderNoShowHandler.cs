@@ -1,6 +1,7 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Loyalty;
 
 namespace dotnet_campus_canteen.Features.Orders.MarkOrderNoShow;
 
@@ -10,17 +11,20 @@ public class MarkOrderNoShowHandler : ICommandHandler<MarkOrderNoShowCommand, Ma
   private readonly ILogger<MarkOrderNoShowHandler> _logger;
   private readonly TimeProvider _timeProvider;
   private readonly IUnitOfWork? _unitOfWork;
+  private readonly LoyaltyService? _loyaltyService;
 
   public MarkOrderNoShowHandler(
       IOrderRepository repo,
       ILogger<MarkOrderNoShowHandler> logger,
       TimeProvider? timeProvider = null,
-      IUnitOfWork? unitOfWork = null)
+      IUnitOfWork? unitOfWork = null,
+      LoyaltyService? loyaltyService = null)
   {
     _repo = repo;
     _logger = logger;
     _timeProvider = timeProvider ?? TimeProvider.System;
     _unitOfWork = unitOfWork;
+    _loyaltyService = loyaltyService;
   }
 
   public async Task<Result<MarkOrderNoShowResponse>> HandleAsync(MarkOrderNoShowCommand command)
@@ -43,6 +47,18 @@ public class MarkOrderNoShowHandler : ICommandHandler<MarkOrderNoShowCommand, Ma
 
     async Task<Result<MarkOrderNoShowResponse>> PersistAsync()
     {
+      // Forfeit any redeemed points (no refund) and reset the earning multiplier to 1.0x until the
+      // next pickup. Staged before UpdateAsync so the account change and status change save together.
+      if (_loyaltyService is not null)
+      {
+        var forfeit = await _loyaltyService.ForfeitAndResetAsync(order);
+        if (forfeit.IsFailure)
+        {
+          _logger.LogWarning("Failed to apply loyalty NoShow consequence for Order {Id}: {Message}", command.Id, forfeit.Error!.Message);
+          return Result.Failure<MarkOrderNoShowResponse>(forfeit.Error!);
+        }
+      }
+
       var updateResult = await _repo.UpdateAsync(order);
       if (updateResult.IsFailure)
       {

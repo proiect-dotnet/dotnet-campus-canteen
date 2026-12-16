@@ -19,6 +19,7 @@ import type {
   KitchenFeedbackResponse,
   KitchenOfferClaim,
   LastMinuteOffer,
+  LoyaltyAccount,
   Me,
   MenuItem,
   MenuItemForecast,
@@ -64,7 +65,7 @@ interface AuthBridge {
   onUnauthorized: () => void;
 }
 
-let auth: AuthBridge = { getToken: async () => null, onUnauthorized: () => {} };
+let auth: AuthBridge = { getToken: async () => null, onUnauthorized: () => { } };
 
 /** Legătura cu sesiunea; o setează AuthProvider. */
 export function connectAuth(bridge: AuthBridge) {
@@ -155,6 +156,8 @@ export interface NewOrder {
   lines: { menuItemId: Guid; quantity: number }[];
   acknowledgeAllergens?: boolean;
   paymentMethod?: PaymentMethod;
+  /** Cod de recompensă de fidelizare (opțional): backend-ul scade punctele și aplică reducerea. */
+  rewardCode?: string;
 }
 
 export interface NewMenuItem {
@@ -211,7 +214,10 @@ export const api = {
         lines: order.lines,
         acknowledgeAllergens: order.acknowledgeAllergens ?? false,
         ...(order.paymentMethod !== undefined ? { paymentMethod: order.paymentMethod } : {}),
+        ...(order.rewardCode ? { rewardCode: order.rewardCode } : {}),
       }),
+    /** Cardul de fidelitate: sold, nivel, catalog de recompense și ultimele mișcări din registru. */
+    loyalty: () => get<LoyaltyAccount>(`/me/loyalty`),
     /**
      * Confirmă plata unei comenzi la card (POST /api/v1/payments/orders/{id}/confirm). Calea
      * reală Stripe NU folosește asta: webhook-ul backend-ului confirmă după ce Stripe.js
@@ -226,7 +232,7 @@ export const api = {
     pickupRecommendation: (date: string, menuItemIds: Guid[]) =>
       get<PickupRecommendation>(
         `/menus/${date}/pickup-windows/recommendation` +
-          (menuItemIds.length ? `?${menuItemIds.map((id) => `menuItemIds=${id}`).join("&")}` : ""),
+        (menuItemIds.length ? `?${menuItemIds.map((id) => `menuItemIds=${id}`).join("&")}` : ""),
       ),
     offers: () => get<LastMinuteOffer[]>(`/me/offers`),
     /**

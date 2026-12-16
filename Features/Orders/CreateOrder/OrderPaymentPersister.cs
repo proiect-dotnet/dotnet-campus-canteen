@@ -26,7 +26,10 @@ public static class OrderPaymentPersister
     DateTimeOffset now,
     ILogger logger)
   {
-    var amountMinorUnits = MoneyMinorUnits.FromDecimal(order.Total.Value, order.Total.Currency);
+    // Charge the net amount the student actually owes: FinalTotal = subtotal - loyalty discount,
+    // clamped at zero. With no redemption FinalTotal equals order.Total.Value, so flows that never
+    // redeem (e.g. the offer-claim path) are unchanged.
+    var amountMinorUnits = MoneyMinorUnits.FromDecimal(order.FinalTotal, order.Total.Currency);
 
     if (order.PaymentMethod == PaymentMethod.Card)
     {

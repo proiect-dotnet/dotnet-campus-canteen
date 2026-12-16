@@ -6,6 +6,7 @@ import {
   errorMessage,
   formatPenaltyDateTime,
   isAllergenConflict,
+  isLoyaltyRedeemError,
   isNotFound,
   isPickupWindowCrowdedError,
   isStudentSuspendedError,
@@ -65,6 +66,8 @@ export function StudentMenu() {
   const [needsAck, setNeedsAck] = useState(false);
   // Metoda de plată aleasă la checkout (implicit numerar, ca până acum).
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(PaymentMethod.Cash);
+  // Recompensa de fidelitate aleasă la checkout (codul ei), sau "" pentru fără reducere.
+  const [rewardCode, setRewardCode] = useState("");
   const myAllergies = new Set(student.allergies ?? []);
   const myAllergyNames = new Set((student.allergies ?? []).map((a) => allergenLabel(a, t).toLowerCase()));
   const myCustomAllergies = new Set((student.customAllergies ?? []).map((a) => a.toLowerCase()));
@@ -91,6 +94,11 @@ export function StudentMenu() {
     async () => (await api.student.orders()).filter((o) => ACTIVE_STATUSES.includes(o.status)),
     [student.id],
   );
+
+  // Soldul și catalogul de recompense pentru selectorul de la checkout. Dacă nu se încarcă,
+  // checkout-ul funcționează normal, doar fără opțiunea de puncte.
+  const loyalty = useAsync(() => api.student.loyalty().catch(() => null), [student.id], 30_000);
+  const loyaltyData = loyalty.state.kind === "ready" ? loyalty.state.data : null;
 
   // Gradul de ocupare pe ferestre de 15 minute se reîmprospătează automat la 10s.
   const pickupWindows = useAsync(
@@ -159,6 +167,28 @@ export function StudentMenu() {
   const portions = chosen.reduce((sum, i) => sum + lines[i.id].quantity, 0);
   const currency = chosen[0]?.currency ?? items[0]?.currency ?? 0;
 
+  // Previzualizarea reducerii din puncte. Backend-ul rămâne sursa de adevăr; aici oglindim
+  // LoyaltyRedeemPolicy: discount din recompensă, FinalTotal = Max(0, subtotal - discount).
+  const balance = loyaltyData?.pointsBalance ?? 0;
+  // A reward is only usable on a RON cart the student can currently afford; anything else is
+  // treated as "no reward" even if a stale code lingers in state (guarded by the effect below).
+  const rewardsUsable = currency === 2;
+  const selectedReward =
+    rewardsUsable
+      ? loyaltyData?.rewards.find((r) => r.code === rewardCode && balance >= r.costPoints) ?? null
+      : null;
+  const discount = selectedReward ? selectedReward.discountRon : 0;
+  const finalTotal = Math.max(0, total - discount);
+  const pointsAfter = selectedReward ? balance - selectedReward.costPoints : balance;
+
+  // Drop a selected reward that is no longer valid: the cart left RON, or the balance dropped
+  // below its cost (e.g. after a background refresh or a concurrent redemption elsewhere).
+  useEffect(() => {
+    if (rewardCode === "") return;
+    const stillValid = currency === 2 && (loyaltyData?.rewards.some((r) => r.code === rewardCode && balance >= r.costPoints) ?? false);
+    if (!stillValid) setRewardCode("");
+  }, [rewardCode, currency, balance, loyaltyData]);
+
   // Recomandarea de interval: ține cont de coș (timpul de gătire) și de cât de plin e fiecare interval.
   const cartIds = chosen.flatMap((i) => Array<string>(lines[i.id].quantity).fill(i.id));
   const recommendation = useAsync(
@@ -182,6 +212,7 @@ export function StudentMenu() {
     setLines({});
     setError(null);
     setNeedsAck(false);
+    setRewardCode("");
   }
 
   function setQuantity(id: string, quantity: number) {
@@ -206,7 +237,10 @@ export function StudentMenu() {
         lines: chosen.map((i) => ({ menuItemId: i.id, quantity: lines[i.id].quantity })),
         acknowledgeAllergens: needsAck,
         paymentMethod,
+        ...(selectedReward ? { rewardCode: selectedReward.code } : {}),
       });
+      // Soldul s-a schimbat dacă s-au folosit puncte; reîmprospătăm cardul de fidelitate.
+      if (order.pointsRedeemed > 0) void loyalty.refresh();
       if (paymentMethod === PaymentMethod.Card) {
         // Comanda e în AwaitingPayment: mergem la ecranul de plată, cu rezultatul creării
         // (inclusiv client secret-ul Stripe, care nu se mai întoarce de la GET).
@@ -222,6 +256,9 @@ export function StudentMenu() {
         setSlot("");
         void pickupWindows.refresh();
       }
+      // A loyalty redemption that lost a concurrent race or ran short of points leaves the balance
+      // unchanged on the server; refresh the card so the preview reflects the true balance.
+      if (isLoyaltyRedeemError(err)) void loyalty.refresh();
       const conflict = isAllergenConflict(err);
       setNeedsAck(conflict);
       setError(errorMessage(err, "placeOrder") + (conflict ? t("menu.confirmAllergens") : ""));
@@ -504,9 +541,58 @@ export function StudentMenu() {
                 </label>
               </div>
             </fieldset>
+
+            {loyaltyData && loyaltyData.rewards.length > 0 && currency === 2 && portions > 0 && (
+              <fieldset className="reward-picker">
+                <legend className="label">{t("checkout.usePoints")}</legend>
+                <p className="hint">{t("checkout.rewardBalance", { points: balance })}</p>
+                <label className="visually-hidden" htmlFor="reward-select">
+                  {t("checkout.usePoints")}
+                </label>
+                <select
+                  id="reward-select"
+                  className="reward-picker__select"
+                  value={rewardCode}
+                  onChange={(e) => {
+                    setRewardCode(e.target.value);
+                    setError(null);
+                  }}
+                >
+                  <option value="">{t("checkout.usePointsNone")}</option>
+                  {loyaltyData.rewards.map((reward) => {
+                    const affordable = balance >= reward.costPoints;
+                    return (
+                      <option key={reward.code} value={reward.code} disabled={!affordable}>
+                        {t("checkout.rewardOption", { discount: money(reward.discountRon, 2), points: reward.costPoints })}
+                        {affordable ? "" : ` — ${t("loyalty.rewardLocked", { points: reward.costPoints - balance })}`}
+                      </option>
+                    );
+                  })}
+                </select>
+
+                {selectedReward && (
+                  <dl className="reward-preview" aria-live="polite">
+                    <div>
+                      <dt>{t("checkout.subtotal")}</dt>
+                      <dd className="num">{money(total, currency)}</dd>
+                    </div>
+                    <div className="reward-preview__discount">
+                      <dt>{t("checkout.discount")}</dt>
+                      <dd className="num">−{money(discount, 2)}</dd>
+                    </div>
+                    <div className="reward-preview__final">
+                      <dt>{t("checkout.finalTotal")}</dt>
+                      <dd className="num">{money(finalTotal, currency)}</dd>
+                    </div>
+                    <p className="hint reward-preview__after">{t("checkout.pointsAfter", { points: Math.max(0, pointsAfter) })}</p>
+                  </dl>
+                )}
+              </fieldset>
+            )}
+
             <div className="checkout__row">
               <div>
-                <span className="checkout__total">{money(total, currency)}</span>
+                <span className="checkout__total">{money(selectedReward ? finalTotal : total, currency)}</span>
                 <span className="checkout__count">
                   {portions === 0
                     ? t("menu.nothingChosen")

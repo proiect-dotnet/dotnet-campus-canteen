@@ -10,4 +10,5 @@ public record CreateMyOrderCommand(
     DateTime? End,
     IReadOnlyCollection<CreateOrderLineRequest>? Lines,
     bool AcknowledgeAllergens,
-    PaymentMethod PaymentMethod = PaymentMethod.Cash);
+    PaymentMethod PaymentMethod = PaymentMethod.Cash,
+    string? RewardCode = null);

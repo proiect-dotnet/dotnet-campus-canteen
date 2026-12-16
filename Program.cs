@@ -99,6 +99,7 @@ builder.Services.InitDatabaseConnections(builder.Configuration);
 builder.Services.AddKeycloakAuthentication(builder.Configuration);
 builder.Services.Configure<PickupWindowOptions>(builder.Configuration.GetSection(PickupWindowOptions.SectionName));
 builder.Services.Configure<OrdersOptions>(builder.Configuration.GetSection(OrdersOptions.SectionName));
+builder.Services.Configure<dotnet_campus_canteen.Features.Loyalty.LoyaltyRewardsOptions>(builder.Configuration.GetSection(dotnet_campus_canteen.Features.Loyalty.LoyaltyRewardsOptions.SectionName));
 builder.Services.Configure<NoShowPenaltyOptions>(builder.Configuration.GetSection(NoShowPenaltyOptions.SectionName));
 builder.Services.Configure<DataSeedingOptions>(builder.Configuration.GetSection(DataSeedingOptions.SectionName));
 // Runtime int[] overrides for DataSeeding are applied as a post-configure step (the config binder

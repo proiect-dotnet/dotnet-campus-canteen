@@ -41,6 +41,13 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
       .HasConversion<string>()
       .IsRequired();
 
+    // Loyalty redemption record (nullable: most orders redeem nothing). Kept on the order so the
+    // cancel-refund and noshow-forfeit hooks know the exact reward/points/discount to act on.
+    builder.Property(o => o.RewardCode);
+    builder.Property(o => o.RedeemedPoints);
+    builder.Property(o => o.DiscountAmount);
+    builder.Ignore(o => o.FinalTotal);
+
     var jsonOptions = new JsonSerializerOptions
     {
       PropertyNamingPolicy = JsonNamingPolicy.CamelCase,

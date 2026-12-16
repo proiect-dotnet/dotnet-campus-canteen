@@ -11,4 +11,6 @@ public record CreateOrderRequest(
     bool AcknowledgeAllergens = false,
     // Optional so existing clients/tests keep working: an omitted PaymentMethod means a cash
     // order, which is placed immediately exactly as before.
-    PaymentMethod PaymentMethod = PaymentMethod.Cash);
+    PaymentMethod PaymentMethod = PaymentMethod.Cash,
+    // Optional loyalty reward code to redeem at checkout. Omitted/null means no redemption.
+    string? RewardCode = null);

@@ -16,6 +16,7 @@ import { KitchenBoard } from "./pages/kitchen/KitchenBoard";
 import { KitchenMenu } from "./pages/kitchen/KitchenMenu";
 import { ShoppingListPage } from "./pages/kitchen/ShoppingListPage";
 import { StockLivePage } from "./pages/kitchen/StockLivePage";
+import { LoyaltyPanel } from "./pages/student/LoyaltyPanel";
 import { MyOrders } from "./pages/student/MyOrders";
 import { OrderPage } from "./pages/student/OrderPage";
 import { PaymentPage } from "./pages/student/PaymentPage";
@@ -46,6 +47,7 @@ export function App() {
                 <Routes>
                   <Route index element={<StudentMenu />} />
                   <Route path="comenzi" element={<MyOrders />} />
+                  <Route path="puncte" element={<LoyaltyPanel />} />
                   <Route path="comanda/:id" element={<OrderPage />} />
                   <Route path="plata/:id" element={<PaymentPage />} />
                   <Route path="profil" element={<StudentProfile />} />

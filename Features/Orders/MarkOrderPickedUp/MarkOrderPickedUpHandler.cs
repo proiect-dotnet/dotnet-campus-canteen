@@ -1,6 +1,7 @@
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
+using dotnet_campus_canteen.Features.Loyalty;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
 using Microsoft.Extensions.Options;
 
@@ -12,6 +13,7 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
   private readonly ILogger<MarkOrderPickedUpHandler> _logger;
   private readonly TimeProvider _timeProvider;
   private readonly IUnitOfWork? _unitOfWork;
+  private readonly LoyaltyService? _loyaltyService;
   private readonly TimeOnly _orderCutoff;
 
   public MarkOrderPickedUpHandler(
@@ -19,12 +21,14 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
     ILogger<MarkOrderPickedUpHandler> logger,
     TimeProvider timeProvider,
     IUnitOfWork? unitOfWork = null,
-    IOptionsSnapshot<OrdersOptions>? ordersOptions = null)
+    IOptionsSnapshot<OrdersOptions>? ordersOptions = null,
+    LoyaltyService? loyaltyService = null)
   {
     _repo = repo;
     _logger = logger;
     _timeProvider = timeProvider;
     _unitOfWork = unitOfWork;
+    _loyaltyService = loyaltyService;
 
     // Resolve the configured cutoff the same way CreateOrderHandler does, so a configured
     // OrderCutoffHour/Minute is honoured here too instead of the static 10:00 default.
@@ -67,6 +71,19 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
 
     async Task<Result<MarkOrderPickedUpResponse>> PersistAsync()
     {
+      // Stage the loyalty award (account + ledger) on the net paid (FinalTotal) first, then let
+      // UpdateAsync's SaveChanges persist the status change and the staged loyalty entities in one
+      // write, inside the ambient transaction. Idempotent via the ledger unique index.
+      if (_loyaltyService is not null)
+      {
+        var award = await _loyaltyService.AwardForOrderAsync(order);
+        if (award.IsFailure)
+        {
+          _logger.LogWarning("Failed to award loyalty points for Order {Id}: {Message}", command.Id, award.Error!.Message);
+          return Result.Failure<MarkOrderPickedUpResponse>(award.Error!);
+        }
+      }
+
       var updateResult = await _repo.UpdateAsync(order);
       if (updateResult.IsFailure)
       {
