@@ -16,7 +16,6 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
     builder.ToTable("Orders");
 
     builder.HasKey(o => o.Id);
-    builder.HasIndex(o => o.Id);
     builder.HasIndex(o => o.StudentId);
     builder.HasIndex(o => o.Status);
 
@@ -35,6 +34,10 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
       .IsConcurrencyToken();
 
     builder.Property(o => o.Status)
+      .HasConversion<string>()
+      .IsRequired();
+
+    builder.Property(o => o.PaymentMethod)
       .HasConversion<string>()
       .IsRequired();
 

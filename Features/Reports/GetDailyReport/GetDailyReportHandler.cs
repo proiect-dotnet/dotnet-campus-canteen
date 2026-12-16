@@ -47,9 +47,17 @@ public class GetDailyReportHandler : IQueryHandler<GetDailyReportQuery, GetDaily
     int cancelledCount = dayOrders.Count(o => o.Status == OrderStatus.Cancelled);
     int noShowCount = dayOrders.Count(o => o.Status == OrderStatus.NoShow);
 
-    var validOrders = dayOrders.Where(o => o.Status != OrderStatus.Cancelled).ToList();
+    // Realized revenue excludes Cancelled orders (never happened) AND AwaitingPayment orders
+    // (unpaid card orders that have not cleared the payment gate — counting them would inflate
+    // revenue with money not yet collected). Once ConfirmPayment moves a card order to Placed it
+    // counts normally. All other statuses represent an order the student is committed to.
+    var validOrders = dayOrders
+        .Where(o => o.Status != OrderStatus.Cancelled && o.Status != OrderStatus.AwaitingPayment)
+        .ToList();
     decimal totalRevenue = validOrders.Sum(o => o.Total.Value);
-    var currency = validOrders.Count > 0 ? validOrders[0].Total.Currency : Currency.USD;
+    // RON is the canteen's canonical default currency; use it when there are no orders
+    // to read a currency from. Orders present always report their own line currency.
+    var currency = validOrders.Count > 0 ? validOrders[0].Total.Currency : Currency.RON;
 
     var itemsSoldMap = new Dictionary<Guid, (int Quantity, decimal Revenue)>();
     foreach (var order in validOrders)

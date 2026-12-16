@@ -8,6 +8,7 @@ import { OrderStatus, type Order } from "../../api/types";
 import { Empty, ErrorState, ListSkeleton, Notice } from "../../components/States";
 import { StatusBadge } from "../../components/Status";
 import { formatTime, friendlyDay, localDateOf } from "../../lib/dates";
+import { orderCode } from "../../lib/orderCode";
 import { useAsync } from "../../lib/useAsync";
 import { PenaltyStatusBanner } from "./PenaltyStatusBanner";
 
@@ -154,6 +155,9 @@ export function MyOrders() {
                   </span>
                   <span className="order-row__what">{summary}</span>
                   <span className="order-row__meta">
+                    <span className="order-row__code num" aria-label={`Cod ridicare ${orderCode(o.id)}`}>
+                      {orderCode(o.id)}
+                    </span>
                     <StatusBadge status={o.status} />
                     <span className="num">{money(o.total.value, o.total.currency)}</span>
                   </span>

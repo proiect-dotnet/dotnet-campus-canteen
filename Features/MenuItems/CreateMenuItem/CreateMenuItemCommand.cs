@@ -6,7 +6,7 @@ namespace dotnet_campus_canteen.Features.MenuItems.CreateMenuItem;
 
 public record CreateMenuItemCommand(
     decimal Price,
-    Currency Currency,
+    Currency? Currency,
     string Name,
     string ImgUrl,
     string? Description,

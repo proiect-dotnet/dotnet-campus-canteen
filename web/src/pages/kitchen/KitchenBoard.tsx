@@ -6,6 +6,7 @@ import { OrderStatus, type Order } from "../../api/types";
 import { ErrorState, ListSkeleton, Notice } from "../../components/States";
 import { RecentFeedbackPanel } from "../../components/RecentFeedbackPanel";
 import { formatTime, friendlyDay, isCompleteDate, localDateOf, today } from "../../lib/dates";
+import { orderCode } from "../../lib/orderCode";
 import { useAsync } from "../../lib/useAsync";
 import { OfferClaimsPanel } from "./OfferClaimsPanel";
 
@@ -35,8 +36,6 @@ const COLUMNS: { status: OrderStatus; title: string; next?: Action }[] = [
   },
 ];
 
-const shortCode = (id: string) => `#${id.slice(-4).toUpperCase()}`;
-
 export function KitchenBoard() {
   const [date, setDate] = useState(today());
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -64,9 +63,9 @@ export function KitchenBoard() {
     setNotice(null);
     try {
       await run(order.id);
-      setNotice({ tone: "success", text: `${shortCode(order.id)}: ${done}` });
+      setNotice({ tone: "success", text: `${orderCode(order.id)}: ${done}` });
     } catch (err) {
-      setNotice({ tone: "error", text: `${shortCode(order.id)}: ${errorMessage(err, "statusChange")}` });
+      setNotice({ tone: "error", text: `${orderCode(order.id)}: ${errorMessage(err, "statusChange")}` });
     } finally {
       await data.refresh();
       setBusyId(null);
@@ -144,7 +143,7 @@ export function KitchenBoard() {
                               <span className="ticket__time">
                                 {formatTime(o.pickupWindow.start)}–{formatTime(o.pickupWindow.end)}
                               </span>
-                              <span className="ticket__code">{shortCode(o.id)}</span>
+                              <span className="ticket__code">{orderCode(o.id)}</span>
                             </div>
                             <ul className="ticket__lines">
                               {o.lines.map((l) => (

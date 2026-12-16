@@ -6,6 +6,7 @@ using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Students;
 using dotnet_campus_canteen.Infrastructure.Configurations;
 using dotnet_campus_canteen.Infrastructure.Encryption;
+using dotnet_campus_canteen.Infrastructure.ExchangeRates;
 using Microsoft.EntityFrameworkCore;
 
 namespace dotnet_campus_canteen.Infrastructure;
@@ -33,6 +34,8 @@ public class CampusCanteenDbContext : DbContext
   public DbSet<OrderFeedback> OrderFeedbacks => Set<OrderFeedback>();
   public DbSet<StockItem> Stocks => Set<StockItem>();
   public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+  public DbSet<CachedExchangeRate> CachedExchangeRates => Set<CachedExchangeRate>();
+  public DbSet<dotnet_campus_canteen.Domain.Payments.Payment> Payments => Set<dotnet_campus_canteen.Domain.Payments.Payment>();
 
   public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
   {

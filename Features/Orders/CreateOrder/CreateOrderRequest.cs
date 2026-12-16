@@ -1,3 +1,5 @@
+using dotnet_campus_canteen.Domain.Orders;
+
 namespace dotnet_campus_canteen.Features.Orders.CreateOrder;
 
 public record CreateOrderRequest(
@@ -6,4 +8,7 @@ public record CreateOrderRequest(
     DateTime? Start,
     DateTime? End,
     List<CreateOrderLineRequest>? Lines,
-    bool AcknowledgeAllergens = false);
+    bool AcknowledgeAllergens = false,
+    // Optional so existing clients/tests keep working: an omitted PaymentMethod means a cash
+    // order, which is placed immediately exactly as before.
+    PaymentMethod PaymentMethod = PaymentMethod.Cash);

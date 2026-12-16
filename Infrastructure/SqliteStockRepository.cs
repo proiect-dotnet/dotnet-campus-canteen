@@ -141,7 +141,15 @@ public class SqliteStockRepository : IStockRepository
 
   public async Task<IReadOnlyDictionary<Ingredient, decimal>> GetAllPricesAsync()
   {
-    var prices = await _context.Stocks.AsNoTracking().ToDictionaryAsync(s => s.Ingredient, s => s.Price);
-    return new ReadOnlyDictionary<Ingredient, decimal>(prices);
+    await _stockLock.WaitAsync();
+    try
+    {
+      var prices = await _context.Stocks.AsNoTracking().ToDictionaryAsync(s => s.Ingredient, s => s.Price);
+      return new ReadOnlyDictionary<Ingredient, decimal>(prices);
+    }
+    finally
+    {
+      _stockLock.Release();
+    }
   }
 }

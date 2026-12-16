@@ -18,11 +18,24 @@ public class GetOrdersHandler : IQueryHandler<GetOrdersQuery, IReadOnlyList<GetO
   public async Task<Result<IReadOnlyList<GetOrdersResponse>>> HandleAsync(GetOrdersQuery query)
   {
     _logger.LogInformation("Fetching Orders, filter studentId: {StudentId}", query.StudentId);
-    var orders = query.StudentId.HasValue
-      ? await _repo.GetByStudentIdAsync(query.StudentId.Value)
-      : await _repo.GetAllAsync();
 
-    IReadOnlyList<GetOrdersResponse> response = orders.Select(MapToResponse).ToList();
+    if (query.StudentId.HasValue)
+    {
+      // Student-scoped listing (e.g. GetMyOrders). A student must still see their own
+      // card order while it is AwaitingPayment (mid-payment), so no status filtering here.
+      var studentOrders = await _repo.GetByStudentIdAsync(query.StudentId.Value);
+      return Result.Success<IReadOnlyList<GetOrdersResponse>>(studentOrders.Select(MapToResponse).ToList());
+    }
+
+    // Unscoped listing is the kitchen/staff board. Unpaid card orders (AwaitingPayment) must
+    // stay invisible to the kitchen until payment is confirmed, at which point ConfirmPayment()
+    // moves them to Placed and they appear exactly like a cash order. Cash orders are created
+    // as Placed, so they show up immediately. All other statuses are unchanged.
+    var orders = await _repo.GetAllAsync();
+    IReadOnlyList<GetOrdersResponse> response = orders
+      .Where(o => o.Status != OrderStatus.AwaitingPayment)
+      .Select(MapToResponse)
+      .ToList();
     return Result.Success(response);
   }
 

@@ -17,9 +17,11 @@ public class CreateMenuItemHandler : ICommandHandler<CreateMenuItemCommand, Crea
 
   public async Task<Result<CreateMenuItemResponse>> HandleAsync(CreateMenuItemCommand command)
   {
-    _logger.LogInformation("Creating new MenuItem with Name: {ItemName} and Price: {Price} {Currency}", command.Name, command.Price, command.Currency);
+    // RON is the canteen's canonical default currency; use it when the caller omits one.
+    var currency = command.Currency ?? Currency.RON;
+    _logger.LogInformation("Creating new MenuItem with Name: {ItemName} and Price: {Price} {Currency}", command.Name, command.Price, currency);
     var newId = Guid.NewGuid();
-    var price = new Price(command.Price, command.Currency);
+    var price = new Price(command.Price, currency);
     var ingredients = command.Ingredients;
     if ((ingredients is null || ingredients.Count == 0) && command.IngredientCounts is not null)
     {

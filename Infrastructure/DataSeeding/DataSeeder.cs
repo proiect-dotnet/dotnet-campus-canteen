@@ -13,7 +13,7 @@ public class DataSeeder : IDataSeeder
     private const int MinSeedStockQuantity = 250;
     private const int MaxSeedStockQuantityExclusive = 600;
 
-    // Seed ingredient price: random in [PriceBase, PriceBase + PriceSpan) dollars, rounded to PriceDecimals.
+    // Seed ingredient price: random in [PriceBase, PriceBase + PriceSpan) RON, rounded to PriceDecimals.
     private const double SeedPriceBase = 1.0;
     private const double SeedPriceSpan = 5.0;
     private const int SeedPriceDecimals = 2;
@@ -55,20 +55,20 @@ public class DataSeeder : IDataSeeder
 
     private static readonly (string Name, string Description, decimal Price, Ingredient[] Ingredients, string Slug, string[] DietaryTags)[] CatalogTemplates =
     [
-        ("Classic Cheeseburger", "Juicy beef patty with melted cheese, lettuce, tomato, and ketchup on a soft bun.", 7.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Ketchup], "cheeseburger", []),
-        ("Double Beef Burger", "Two hearty beef patties, double cheese, and mayo on a toasted bun.", 10.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Mayo], "double-beef-burger", []),
-        ("Crispy Chicken Burger", "Tender chicken breast with crisp lettuce and creamy mayo on a bun.", 8.25m, [Ingredient.Bun, Ingredient.Chicken, Ingredient.Lettuce, Ingredient.Mayo], "chicken-burger", [DietaryTags.DairyFree]),
-        ("Campus Club Sandwich", "Layered sandwich with chicken, lettuce, tomato, cheese, and mayo on sliced bread.", 6.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Mayo], "club-sandwich", []),
-        ("Bacon & Egg Sandwich", "Hearty fried egg with cheese and ketchup on toasted bread.", 5.25m, [Ingredient.Bread, Ingredient.Egg, Ingredient.Cheese, Ingredient.Ketchup], "egg-sandwich", []),
-        ("Grilled Chicken Rice Bowl", "Steamed white rice topped with seasoned chicken breast, egg, and fresh lettuce.", 9.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Lettuce], "chicken-rice-bowl", [DietaryTags.DairyFree]),
-        ("Canteen Fried Rice", "Wok-fried rice tossed with egg, potato cubes, and ketchup.", 7.00m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Potato, Ingredient.Ketchup], "fried-rice", [DietaryTags.Vegetarian, DietaryTags.DairyFree]),
-        ("Loaded French Fries", "Crispy golden potato fries topped with melted cheese, ketchup, and mayo.", 4.50m, [Ingredient.Potato, Ingredient.Cheese, Ingredient.Ketchup, Ingredient.Mayo], "loaded-fries", [DietaryTags.Vegetarian]),
-        ("Classic French Fries", "Golden crispy salted potato fries served with ketchup.", 3.50m, [Ingredient.Potato, Ingredient.Ketchup], "classic-fries", [DietaryTags.Post, DietaryTags.Vegan, DietaryTags.Vegetarian, DietaryTags.DairyFree]),
-        ("Garden Fresh Salad", "Crisp lettuce, diced tomatoes, shredded cheese, and mayo dressing.", 5.50m, [Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Cheese, Ingredient.Mayo], "garden-salad", [DietaryTags.Vegetarian]),
-        ("Chicken & Tomato Wrap", "Grilled chicken, ripe tomato slices, lettuce, and mayo wrapped in flatbread.", 7.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Tomato, Ingredient.Lettuce, Ingredient.Mayo], "chicken-wrap", [DietaryTags.DairyFree]),
-        ("Cheesy Potato Wedges", "Seasoned baked potato wedges drizzled with warm melted cheese.", 4.75m, [Ingredient.Potato, Ingredient.Cheese], "potato-wedges", [DietaryTags.Vegetarian]),
-        ("Protein Power Bowl", "Double portion of chicken and eggs over seasoned rice with lettuce.", 11.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Egg, Ingredient.Lettuce], "protein-bowl", [DietaryTags.DairyFree]),
-        ("Egg & Rice Breakfast", "Steamed rice served with two sunny-side eggs and ketchup.", 5.75m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Egg, Ingredient.Ketchup], "egg-rice", [DietaryTags.Vegetarian, DietaryTags.DairyFree])
+        ("Burger clasic cu brânză", "Chiftea de vită suculentă cu cașcaval topit, salată, roșii și ketchup într-o chiflă pufoasă.", 7.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Ketchup], "cheeseburger", []),
+        ("Burger dublu de vită", "Două chiftele consistente de vită, cașcaval dublu și maioneză într-o chiflă prăjită.", 10.50m, [Ingredient.Bun, Ingredient.BeefPatty, Ingredient.BeefPatty, Ingredient.Cheese, Ingredient.Mayo], "double-beef-burger", []),
+        ("Burger crocant cu pui", "Piept de pui fraged cu salată crocantă și maioneză cremoasă într-o chiflă.", 8.25m, [Ingredient.Bun, Ingredient.Chicken, Ingredient.Lettuce, Ingredient.Mayo], "chicken-burger", [DietaryTags.DairyFree]),
+        ("Sandviș club studențesc", "Sandviș în straturi cu pui, salată, roșii, cașcaval și maioneză pe felii de pâine.", 6.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Cheese, Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Mayo], "club-sandwich", []),
+        ("Sandviș cu ou și brânză", "Ou prăjit consistent cu cașcaval și ketchup pe pâine prăjită.", 5.25m, [Ingredient.Bread, Ingredient.Egg, Ingredient.Cheese, Ingredient.Ketchup], "egg-sandwich", []),
+        ("Bol cu orez și pui la grătar", "Orez alb aburit cu piept de pui condimentat, ou și salată proaspătă.", 9.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Lettuce], "chicken-rice-bowl", [DietaryTags.DairyFree]),
+        ("Orez prăjit de cantină", "Orez prăjit la wok cu ou, cuburi de cartof și ketchup.", 7.00m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Potato, Ingredient.Ketchup], "fried-rice", [DietaryTags.Vegetarian, DietaryTags.DairyFree]),
+        ("Cartofi prăjiți cu brânză", "Cartofi prăjiți aurii și crocanți cu cașcaval topit, ketchup și maioneză.", 4.50m, [Ingredient.Potato, Ingredient.Cheese, Ingredient.Ketchup, Ingredient.Mayo], "loaded-fries", [DietaryTags.Vegetarian]),
+        ("Cartofi prăjiți clasici", "Cartofi prăjiți aurii și crocanți, sărați, serviți cu ketchup.", 3.50m, [Ingredient.Potato, Ingredient.Ketchup], "classic-fries", [DietaryTags.Post, DietaryTags.Vegan, DietaryTags.Vegetarian, DietaryTags.DairyFree]),
+        ("Salată proaspătă de grădină", "Salată crocantă, roșii tăiate cubulețe, cașcaval ras și dressing cu maioneză.", 5.50m, [Ingredient.Lettuce, Ingredient.Tomato, Ingredient.Cheese, Ingredient.Mayo], "garden-salad", [DietaryTags.Vegetarian]),
+        ("Wrap cu pui și roșii", "Pui la grătar, felii de roșii coapte, salată și maioneză învelite în lipie.", 7.75m, [Ingredient.Bread, Ingredient.Chicken, Ingredient.Tomato, Ingredient.Lettuce, Ingredient.Mayo], "chicken-wrap", [DietaryTags.DairyFree]),
+        ("Cartofi wedges cu brânză", "Felii de cartof coapte și condimentate, stropite cu cașcaval cald topit.", 4.75m, [Ingredient.Potato, Ingredient.Cheese], "potato-wedges", [DietaryTags.Vegetarian]),
+        ("Bol proteic energizant", "Porție dublă de pui și ouă peste orez condimentat cu salată.", 11.00m, [Ingredient.Rice, Ingredient.Chicken, Ingredient.Egg, Ingredient.Egg, Ingredient.Lettuce], "protein-bowl", [DietaryTags.DairyFree]),
+        ("Mic dejun cu ou și orez", "Orez aburit servit cu două ouă ochiuri și ketchup.", 5.75m, [Ingredient.Rice, Ingredient.Egg, Ingredient.Egg, Ingredient.Ketchup], "egg-rice", [DietaryTags.Vegetarian, DietaryTags.DairyFree])
     ];
 
     private static readonly string[] FirstNames =
@@ -117,7 +117,7 @@ public class DataSeeder : IDataSeeder
         {
             var template = CatalogTemplates[i % CatalogTemplates.Length];
             var name = i < CatalogTemplates.Length ? template.Name : $"{template.Name} #{i + 1}";
-            var price = new Price(template.Price, Currency.USD);
+            var price = new Price(template.Price, Currency.RON);
             var imgUrl = $"https://images.campus-canteen.local/menu/{template.Slug}.jpg";
 
             var itemResult = MenuItem.Create(
@@ -262,7 +262,12 @@ public class DataSeeder : IDataSeeder
                 }
                 else if (roll < NoShowStatusThreshold)
                 {
-                    order.MarkNoShow();
+                    // Record the no-show at the moment it happens (as the kitchen endpoint does),
+                    // so the derived last-minute offer has a real anchor and opens its 60-minute
+                    // window from now. Leaving NoShowAt null falls back to the pickup window end
+                    // treated as UTC, which for seeded future/past slots yields offers that are
+                    // never live and so never appear in the student's "missed offers" section.
+                    order.MarkNoShow(DateTime.UtcNow);
                 }
 
                 orders.Add(order);

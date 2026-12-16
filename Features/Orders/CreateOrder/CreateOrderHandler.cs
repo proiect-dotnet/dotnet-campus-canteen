@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Ingredients;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Domain.Payments;
 using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Domain.Students;
 using dotnet_campus_canteen.Features.Common;
@@ -16,6 +17,8 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
   private readonly IStudentRepository _studentRepo;
   private readonly IMenuItemRepository _menuItemRepo;
   private readonly IStockRepository _stockRepo;
+  private readonly IPaymentRepository _paymentRepo;
+  private readonly IPaymentProvider _paymentProvider;
   private readonly ILogger<CreateOrderHandler> _logger;
   private readonly int _maxOrdersPerWindow;
   private readonly TimeProvider _timeProvider;
@@ -29,6 +32,8 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       IStudentRepository studentRepo,
       IMenuItemRepository menuItemRepo,
       IStockRepository stockRepo,
+      IPaymentRepository paymentRepo,
+      IPaymentProvider paymentProvider,
       ILogger<CreateOrderHandler> logger,
       TimeProvider timeProvider,
       IOptions<PickupWindowOptions>? options = null,
@@ -39,6 +44,8 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     _studentRepo = studentRepo;
     _menuItemRepo = menuItemRepo;
     _stockRepo = stockRepo;
+    _paymentRepo = paymentRepo;
+    _paymentProvider = paymentProvider;
     _logger = logger;
     _timeProvider = timeProvider;
     _unitOfWork = unitOfWork;
@@ -171,7 +178,7 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     }
 
     var newId = Guid.NewGuid();
-    var orderResult = Order.Create(newId, command.StudentId, pickupWindow, orderLines);
+    var orderResult = Order.Create(newId, command.StudentId, pickupWindow, orderLines, command.PaymentMethod);
     if (orderResult.IsFailure)
     {
       _logger.LogWarning("Failed to create Order: {Message}", orderResult.Error!.Message);
@@ -219,7 +226,62 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
         return Result.Failure<CreateOrderResponse>(addResult.Error!);
       }
 
-      return Result.Success(MapToResponse(order));
+      // Every order gets exactly one Payment row. A card order creates a Pending payment plus a
+      // provider PaymentIntent in this same transaction, so a provider failure rolls back the
+      // order and the stock deduction. A cash order records a CashDue payment and never touches
+      // the provider (money is collected at pickup).
+      var now = _timeProvider.GetUtcNow();
+      var amountMinorUnits = MoneyMinorUnits.FromDecimal(order.Total.Value, order.Total.Currency);
+      string? paymentReference = null;
+      string? paymentClientSecret = null;
+
+      if (order.PaymentMethod == PaymentMethod.Card)
+      {
+        var paymentResult = Payment.CreateForCard(Guid.NewGuid(), order.Id, amountMinorUnits, order.Total.Currency, now);
+        if (paymentResult.IsFailure)
+        {
+          _logger.LogWarning("Failed to create card Payment for Order {OrderId}: {Message}", order.Id, paymentResult.Error!.Message);
+          return Result.Failure<CreateOrderResponse>(paymentResult.Error!);
+        }
+
+        var payment = paymentResult.Value;
+
+        var intentResult = await _paymentProvider.CreatePaymentIntentAsync(order.Id, amountMinorUnits, order.Total.Currency);
+        if (intentResult.IsFailure)
+        {
+          _logger.LogWarning("Payment provider {Provider} failed to create an intent for Order {OrderId}: {Message}", _paymentProvider.Name, order.Id, intentResult.Error!.Message);
+          return Result.Failure<CreateOrderResponse>(intentResult.Error!);
+        }
+
+        payment.AttachProviderReference(intentResult.Value.ProviderReference, now);
+        paymentReference = intentResult.Value.ProviderReference;
+        paymentClientSecret = intentResult.Value.ClientSecret;
+
+        var addPaymentResult = await _paymentRepo.AddAsync(payment);
+        if (addPaymentResult.IsFailure)
+        {
+          _logger.LogWarning("Failed to persist card Payment for Order {OrderId}: {Message}", order.Id, addPaymentResult.Error!.Message);
+          return Result.Failure<CreateOrderResponse>(addPaymentResult.Error!);
+        }
+      }
+      else
+      {
+        var paymentResult = Payment.CreateForCash(Guid.NewGuid(), order.Id, amountMinorUnits, order.Total.Currency, now);
+        if (paymentResult.IsFailure)
+        {
+          _logger.LogWarning("Failed to create cash Payment for Order {OrderId}: {Message}", order.Id, paymentResult.Error!.Message);
+          return Result.Failure<CreateOrderResponse>(paymentResult.Error!);
+        }
+
+        var addPaymentResult = await _paymentRepo.AddAsync(paymentResult.Value);
+        if (addPaymentResult.IsFailure)
+        {
+          _logger.LogWarning("Failed to persist cash Payment for Order {OrderId}: {Message}", order.Id, addPaymentResult.Error!.Message);
+          return Result.Failure<CreateOrderResponse>(addPaymentResult.Error!);
+        }
+      }
+
+      return Result.Success(MapToResponse(order, paymentReference, paymentClientSecret));
     }
 
     var persistenceResult = _unitOfWork is null
@@ -235,11 +297,11 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     return persistenceResult;
   }
 
-  private static CreateOrderResponse MapToResponse(Order order)
+  private static CreateOrderResponse MapToResponse(Order order, string? paymentReference, string? paymentClientSecret)
   {
     var pickupDto = new OrderPickupWindowDto(order.PickupWindow.Start, order.PickupWindow.End);
     var lineDtos = order.Lines.Select(l => new OrderLineDto(l.MenuItemId, l.Quantity, l.UnitPrice.Value, l.UnitPrice.Currency, l.RemovedIngredients)).ToList();
     var totalDto = new OrderPriceDto(order.Total.Value, order.Total.Currency);
-    return new CreateOrderResponse(order.Id, order.StudentId, pickupDto, order.Status, lineDtos, totalDto);
+    return new CreateOrderResponse(order.Id, order.StudentId, pickupDto, order.Status, lineDtos, totalDto, order.PaymentMethod, paymentReference, paymentClientSecret);
   }
 }

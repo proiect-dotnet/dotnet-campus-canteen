@@ -13,7 +13,6 @@ public class DailyMenuConfiguration : IEntityTypeConfiguration<DailyMenu>
     builder.ToTable("DailyMenus");
 
     builder.HasKey(d => d.Id);
-    builder.HasIndex(d => d.Id);
     builder.HasIndex(d => d.MenuDate);
 
     builder.Property(d => d.MenuDate)

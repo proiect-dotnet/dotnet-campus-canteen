@@ -15,7 +15,7 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209222351_AddOrderFeedbackAndMenuEnhancements";
+    public override string LastMigrationId => "20261216162034_AddPayments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -53,8 +53,6 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.HasKey("Id");
-
-                b.HasIndex("Id");
 
                 b.HasIndex("MenuDate");
 
@@ -106,8 +104,6 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.HasKey("Id");
-
-                b.HasIndex("Id");
 
                 b.HasIndex("Name");
 
@@ -191,6 +187,10 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("NoShowAt")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("PaymentMethod")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("PickupWindow")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -211,8 +211,6 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.HasKey("Id");
-
-                b.HasIndex("Id");
 
                 b.HasIndex("Status");
 
@@ -253,6 +251,51 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("StudentId");
 
                 b.ToTable("OrderFeedbacks");
+            });
+
+        modelBuilder.Entity("dotnet_campus_canteen.Domain.Payments.Payment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("AmountMinorUnits")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Currency")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Method")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ProviderReference")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OrderId")
+                    .IsUnique();
+
+                b.HasIndex("ProviderReference");
+
+                b.HasIndex("Status");
+
+                b.ToTable("Payments");
             });
 
         modelBuilder.Entity("dotnet_campus_canteen.Domain.Students.Student", b =>
@@ -297,13 +340,39 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("Id");
-
                 b.HasIndex("LastName");
 
                 b.HasIndex("PhoneNumberHash");
 
                 b.ToTable("Students");
+            });
+
+        modelBuilder.Entity("dotnet_campus_canteen.Infrastructure.ExchangeRates.CachedExchangeRate", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Base")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTimeOffset>("FetchedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Quote")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<decimal>("RatePerBaseUnit")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Base", "Quote")
+                    .IsUnique();
+
+                b.ToTable("CachedExchangeRates");
             });
 
         modelBuilder.Entity("dotnet_campus_canteen.Infrastructure.OutboxMessage", b =>
@@ -458,6 +527,15 @@ partial class CampusCanteenDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("dotnet_campus_canteen.Domain.Orders.OrderFeedback", b =>
+            {
+                b.HasOne("dotnet_campus_canteen.Domain.Orders.Order", null)
+                    .WithMany()
+                    .HasForeignKey("OrderId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("dotnet_campus_canteen.Domain.Payments.Payment", b =>
             {
                 b.HasOne("dotnet_campus_canteen.Domain.Orders.Order", null)
                     .WithMany()

@@ -9,6 +9,7 @@ import { ReadyTimeline } from "../../components/charts/ReadyTimeline";
 import { ErrorState, ListSkeleton, Notice } from "../../components/States";
 import { StatusBadge, StatusTrack } from "../../components/Status";
 import { formatTime, friendlyDay, localDateOf } from "../../lib/dates";
+import { orderCode } from "../../lib/orderCode";
 import { useAsync } from "../../lib/useAsync";
 
 /** Estimarea ML (GET /me/orders/{id}/ready-time) sau, dacă lipsește, motivul. */
@@ -120,6 +121,12 @@ export function OrderPage() {
           {notice.text}
         </Notice>
       )}
+
+      <div className="pickup-code">
+        <span className="pickup-code__label">Cod ridicare</span>
+        <span className="pickup-code__value num">{orderCode(order.id)}</span>
+        <span className="pickup-code__hint">Arată-l la ghișeu ca să-ți găsim comanda.</span>
+      </div>
 
       <div className="panel order-status" aria-live="polite">
         {inTrack && <StatusTrack status={status} />}

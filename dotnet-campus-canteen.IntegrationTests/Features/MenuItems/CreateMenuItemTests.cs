@@ -33,6 +33,28 @@ public class CreateMenuItemTests : IntegrationTestBase
         saved.Price.Value.Should().Be(4.50m);
     }
 
+    [Fact]
+    public async Task Given_RequestWithoutCurrency_When_CreateMenuItem_Then_PersistsRon()
+    {
+        // Arrange: omit Currency entirely; RON is the canonical default.
+        var request = new { Name = "Ciorbă de legume", Price = 12.00m };
+
+        // Act
+        var response = await Client.PostAsJsonAsync("/api/v1/menuitem", request);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var body = await response.Content.ReadFromJsonAsync<CreateMenuItemResponse>();
+        body.Should().NotBeNull();
+
+        using var dbScope = CreateDbScope();
+        var db = dbScope.Db;
+        var saved = await db.MenuItems.FindAsync(body!.Id);
+        saved.Should().NotBeNull();
+        saved!.Price.Currency.Should().Be(dotnet_campus_canteen.Domain.MenuItems.Currency.RON);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]

@@ -16,6 +16,8 @@ public class Order : AggregateRoot
 
   public OrderStatus Status { get; private set; }
 
+  public PaymentMethod PaymentMethod { get; private set; }
+
   public DateTimeOffset? ConfirmedAt { get; private set; }
 
   public DateTimeOffset? EstimatedReadyFrom { get; private set; }
@@ -36,29 +38,41 @@ public class Order : AggregateRoot
 
   public IReadOnlyList<OrderLine> Lines => _lines.AsReadOnly();
 
+  // RON is the canonical default currency for the canteen. An order with lines always
+  // reports the currency of its first line (all lines share one currency; Order.Create
+  // rejects mismatches). The empty-lines branch is unreachable through Order.Create,
+  // which requires at least one line, but is kept as a safe, currency-correct fallback.
   public Price Total => new(
     _lines.Sum(line => line.UnitPrice.Value * line.Quantity),
-    _lines.Count > 0 ? _lines[0].UnitPrice.Currency : Currency.USD
+    _lines.Count > 0 ? _lines[0].UnitPrice.Currency : Currency.RON
   );
 
   private Order()
   {
   }
 
-  private Order(Guid id, Guid studentId, PickupWindow pickupWindow, IEnumerable<OrderLine> lines)
+  private Order(Guid id, Guid studentId, PickupWindow pickupWindow, IEnumerable<OrderLine> lines, PaymentMethod paymentMethod)
   {
     Id = id;
     StudentId = studentId;
     PickupWindow = pickupWindow;
     _lines.AddRange(lines);
-    Status = OrderStatus.Placed;
+    PaymentMethod = paymentMethod;
+    // A card order must clear the payment gate before the kitchen can see it; a cash order
+    // is placed straight away.
+    Status = paymentMethod == PaymentMethod.Card ? OrderStatus.AwaitingPayment : OrderStatus.Placed;
   }
 
-  public static Result<Order> Create(Guid id, Guid studentId, PickupWindow pickupWindow, IEnumerable<OrderLine> lines)
+  public static Result<Order> Create(Guid id, Guid studentId, PickupWindow pickupWindow, IEnumerable<OrderLine> lines, PaymentMethod paymentMethod = PaymentMethod.Cash)
   {
     if (studentId == Guid.Empty)
     {
       return Result.Failure<Order>(new Error("InvalidOrder", $"Can't set Order.StudentId to an empty Guid | Provided StudentId: {studentId}"));
+    }
+
+    if (!Enum.IsDefined(paymentMethod))
+    {
+      return Result.Failure<Order>(new Error("InvalidOrder", $"Can't create Order with an unknown PaymentMethod | Provided PaymentMethod: {paymentMethod}"));
     }
 
     if (pickupWindow is null)
@@ -93,7 +107,22 @@ public class Order : AggregateRoot
       return Result.Failure<Order>(new Error("InvalidOrder", $"Can't create Order with lines having different currencies | Expected Currency: {firstCurrency}"));
     }
 
-    return Result.Success(new Order(id, studentId, pickupWindow, linesList));
+    return Result.Success(new Order(id, studentId, pickupWindow, linesList, paymentMethod));
+  }
+
+  // A card order sits in AwaitingPayment until payment is confirmed; this transition moves it
+  // into Placed so the kitchen pipeline (Confirm/MarkCooking) can pick it up. Distinct from the
+  // kitchen's Confirm() (Placed -> Cooking).
+  public Result ConfirmPayment()
+  {
+    if (Status != OrderStatus.AwaitingPayment)
+    {
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't confirm payment for Order when status is {Status} | Transition is only allowed from {OrderStatus.AwaitingPayment}"));
+    }
+
+    Status = OrderStatus.Placed;
+    Raise(new OrderStatusChanged(Id, StudentId, Status, EstimatedReadyFrom, EstimatedReadyTo, null));
+    return Result.Success();
   }
 
   public Result MarkCooking()
@@ -159,13 +188,15 @@ public class Order : AggregateRoot
     return Result.Success();
   }
   
-  // cancel is allowed only before the kitchen confirms the order (status Placed)
-  // after confirmation the food is being cooked, so Cooking, AlmostReady and Ready orders can't be cancelled (and their ingredients are not restocked)
+  // cancel is allowed before the kitchen confirms the order: an unpaid card order
+  // (AwaitingPayment) or a Placed order can still be cancelled. After confirmation the food is
+  // being cooked, so Cooking, AlmostReady and Ready orders can't be cancelled (and their
+  // ingredients are not restocked).
   public Result Cancel()
   {
-    if (Status != OrderStatus.Placed)
+    if (Status != OrderStatus.Placed && Status != OrderStatus.AwaitingPayment)
     {
-      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't cancel Order when status is {Status} | Transition is only allowed from {OrderStatus.Placed}"));
+      return Result.Failure(new Error("InvalidOrderStatusTransition", $"Can't cancel Order when status is {Status} | Transition is only allowed from {OrderStatus.Placed} or {OrderStatus.AwaitingPayment}"));
     }
 
     Status = OrderStatus.Cancelled;

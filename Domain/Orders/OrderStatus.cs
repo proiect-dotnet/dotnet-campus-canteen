@@ -8,5 +8,9 @@ public enum OrderStatus
   Cancelled,
   PickedUp,
   NoShow,
-  AlmostReady
+  AlmostReady,
+  // Appended for safety so existing persisted ordinals don't shift. Status is stored as a
+  // string via HasConversion<string>(), so position does not affect persistence either way.
+  // A card order starts here and becomes Placed only once payment is confirmed.
+  AwaitingPayment
 }

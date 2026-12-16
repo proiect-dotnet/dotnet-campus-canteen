@@ -49,6 +49,9 @@ public static class PickupWindowAvailabilityService
       IEnumerable<Order> orders,
       int maxOrdersPerWindow = DefaultMaxOrdersPerWindow)
   {
+    // Every order that still holds the slot counts toward crowding: everything except Cancelled.
+    // AwaitingPayment (unpaid card order) counts here on purpose so a student mid-payment reserves
+    // the slot and a later order is redirected/blocked exactly as it would be by a Placed order.
     var count = orders.Count(o => o.Status != OrderStatus.Cancelled && o.PickupWindow == requestedWindow);
     return count >= maxOrdersPerWindow;
   }

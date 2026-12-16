@@ -119,6 +119,50 @@ public sealed class GetDailyReportHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task Given_AwaitingPaymentCardOrder_When_GeneratingReport_Then_ContributesZeroRevenueUntilConfirmed()
+    {
+        // Arrange
+        var student = Student.Create(Guid.NewGuid(), "Ion", "Pop", "0722111222").Value;
+        var menuItem = MenuItem.Create(Guid.NewGuid(), new Price(10m, Currency.USD), "Burger", ingredients: [Ingredient.Bun]).Value;
+        await _db.Students.AddAsync(student);
+        await _db.MenuItems.AddAsync(menuItem);
+
+        var targetDate = new DateOnly(2026, 11, 3);
+        var targetStart = new DateTime(2026, 11, 3, 12, 0, 0);
+
+        // A card order left AwaitingPayment (unpaid) — must NOT count towards revenue.
+        var line = OrderLine.Create(Guid.NewGuid(), menuItem.Id, 2, menuItem.Price).Value;
+        var window = PickupWindow.Create(targetStart, targetStart.AddMinutes(15)).Value;
+        var order = Order.Create(Guid.NewGuid(), student.Id, window, [line], PaymentMethod.Card).Value;
+        order.Status.Should().Be(OrderStatus.AwaitingPayment);
+
+        await _db.Orders.AddAsync(order);
+        await _db.SaveChangesAsync();
+
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 10, 0, 0, 0, TimeSpan.Zero));
+        var handler = new GetDailyReportHandler(new SqliteOrderRepository(_db), new SqliteMenuItemRepository(_db), clock, NullLogger<GetDailyReportHandler>.Instance);
+
+        // Act — before payment confirmation.
+        var before = await handler.HandleAsync(new GetDailyReportQuery(targetDate));
+
+        // Assert — the AwaitingPayment order is counted in TotalOrders but not in revenue/items.
+        before.IsSuccess.Should().BeTrue();
+        before.Value.TotalOrders.Should().Be(1);
+        before.Value.TotalRevenue.Should().Be(0m);
+        before.Value.ItemsSold.Should().BeEmpty();
+
+        // Confirm payment: the order becomes Placed and now realizes revenue.
+        order.ConfirmPayment();
+        await _db.SaveChangesAsync();
+
+        var after = await handler.HandleAsync(new GetDailyReportQuery(targetDate));
+
+        after.IsSuccess.Should().BeTrue();
+        after.Value.TotalRevenue.Should().Be(20m);
+        after.Value.ItemsSold.Should().ContainSingle(i => i.MenuItemId == menuItem.Id && i.PortionsSold == 2);
+    }
+
+    [Fact]
     public async Task Given_NoDateProvided_When_GeneratingReport_Then_DefaultsToTimeProviderToday()
     {
         // Arrange

@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Features.Forecasting;
 using dotnet_campus_canteen.Features.Kitchen;
 using dotnet_campus_canteen.Features.MenuItems;
 using dotnet_campus_canteen.Features.Orders;
+using dotnet_campus_canteen.Features.Payments;
 using dotnet_campus_canteen.Features.Reports;
 using dotnet_campus_canteen.Features.Stocks;
 using dotnet_campus_canteen.Features.Students;
@@ -18,6 +19,7 @@ public static class EndpointExtensions
     app.MapStudentEndpoints();
     app.MapOrdersEndpoints();
     app.MapKitchenEndpoints();
+    app.MapPaymentsEndpoints();
     app.MapStockEndpoints();
     app.MapForecastEndpoints();
     app.MapReportsEndpoints();

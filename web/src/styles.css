@@ -886,6 +886,35 @@ input[type="number"] {
   gap: var(--s2);
   font-size: var(--fs-sm);
 }
+
+/* Codul de ridicare afișat studentului — identic cu cel de pe bonul bucătăriei. */
+.pickup-code {
+  display: grid;
+  justify-items: center;
+  gap: var(--s2);
+  padding: var(--s5) var(--s4);
+  margin-bottom: var(--s4);
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  text-align: center;
+}
+.pickup-code__label {
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-hover);
+}
+.pickup-code__value {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+.pickup-code__hint {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
 .estimate {
   font-size: var(--fs-md);
 }
@@ -1013,6 +1042,12 @@ input[type="number"] {
   align-items: center;
   gap: var(--s3);
   font-size: var(--fs-sm);
+}
+.order-row__code {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--accent);
 }
 
 /* ---------- Bucătărie ---------- */

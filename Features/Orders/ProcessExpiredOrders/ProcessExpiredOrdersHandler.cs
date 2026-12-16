@@ -8,6 +8,12 @@ namespace dotnet_campus_canteen.Features.Orders.ProcessExpiredOrders;
 /// Automatic / staff batch rule: every uncollected order (Placed, Cooking, AlmostReady, Ready)
 /// whose pickup window has expired is marked as NoShow using TimeProvider.
 /// </summary>
+/// <remarks>
+/// AwaitingPayment orders are intentionally NOT swept here: Order.IsDueForNoShow only matches
+/// Placed/Cooking/AlmostReady/Ready, so an unpaid card order never becomes a NoShow. Expiring
+/// abandoned AwaitingPayment orders (so they stop reserving a pickup slot) is a separate Wave 2
+/// concern (restock-on-payment-failure / a dedicated AwaitingPayment sweep), not this task.
+/// </remarks>
 public class ProcessExpiredOrdersHandler : ICommandHandler<ProcessExpiredOrdersCommand, ProcessExpiredOrdersResponse>
 {
   private readonly IOrderRepository _repo;

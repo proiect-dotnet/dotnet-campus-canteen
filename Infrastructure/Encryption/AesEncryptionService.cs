@@ -92,19 +92,29 @@ public class AesEncryptionService : IEncryptionService
       throw new ArgumentNullException(nameof(cipherText));
     }
 
+    // Fail loudly on anything that is not our ciphertext format. The only producer of the
+    // values this method reads is Encrypt (via the Student phone-number value converter and
+    // the seeder, which both write through Encrypt), so an undecryptable value means
+    // corruption or a key mismatch, not a legacy plaintext row. Returning the raw input in
+    // that case would surface ciphertext (or an attacker-chosen string) as cleartext, so we
+    // throw instead. There is no legitimate plaintext-passthrough migration path in this
+    // codebase; if one is ever introduced it should migrate rows explicitly, not rely on a
+    // silent fallback here.
     byte[] combined;
     try
     {
       combined = Convert.FromBase64String(cipherText);
     }
-    catch (FormatException)
+    catch (FormatException ex)
     {
-      return cipherText;
+      throw new InvalidOperationException(
+        "Value could not be decrypted: input is not valid base64 ciphertext.", ex);
     }
 
     if (combined.Length < 16)
     {
-      return cipherText;
+      throw new InvalidOperationException(
+        "Value could not be decrypted: ciphertext is too short to contain the 16-byte IV.");
     }
 
     var iv = new byte[16];
@@ -126,9 +136,10 @@ public class AesEncryptionService : IEncryptionService
       var plainBytes = decryptor.TransformFinalBlock(cipherBytes, 0, cipherBytes.Length);
       return Encoding.UTF8.GetString(plainBytes);
     }
-    catch (CryptographicException)
+    catch (CryptographicException ex)
     {
-      return cipherText;
+      throw new InvalidOperationException(
+        "Value could not be decrypted: decryption failed, likely due to a wrong key or corrupted ciphertext.", ex);
     }
   }
 

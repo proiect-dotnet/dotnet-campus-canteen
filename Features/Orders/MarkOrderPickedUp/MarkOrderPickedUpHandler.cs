@@ -2,6 +2,7 @@ using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
+using Microsoft.Extensions.Options;
 
 namespace dotnet_campus_canteen.Features.Orders.MarkOrderPickedUp;
 
@@ -11,31 +12,41 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
   private readonly ILogger<MarkOrderPickedUpHandler> _logger;
   private readonly TimeProvider _timeProvider;
   private readonly IUnitOfWork? _unitOfWork;
+  private readonly TimeOnly _orderCutoff;
 
   public MarkOrderPickedUpHandler(
     IOrderRepository repo,
     ILogger<MarkOrderPickedUpHandler> logger,
     TimeProvider timeProvider,
-    IUnitOfWork? unitOfWork = null)
+    IUnitOfWork? unitOfWork = null,
+    IOptions<OrdersOptions>? ordersOptions = null)
   {
     _repo = repo;
     _logger = logger;
     _timeProvider = timeProvider;
     _unitOfWork = unitOfWork;
+
+    // Resolve the configured cutoff the same way CreateOrderHandler does, so a configured
+    // OrderCutoffHour/Minute is honoured here too instead of the static 10:00 default.
+    var cutoffHour = ordersOptions?.Value?.OrderCutoffHour;
+    var cutoffMinute = ordersOptions?.Value?.OrderCutoffMinute;
+    _orderCutoff = cutoffHour is >= 0 and <= 23 && cutoffMinute is >= 0 and <= 59
+        ? new TimeOnly(cutoffHour.Value, cutoffMinute.Value)
+        : CreateOrderHandler.OrderCutoff;
   }
 
   public async Task<Result<MarkOrderPickedUpResponse>> HandleAsync(MarkOrderPickedUpCommand command)
   {
     _logger.LogInformation("Marking Order with ID {Id} as PickedUp", command.Id);
 
-    // Pickup is not allowed before 10:00 — the kitchen is still accepting orders until then
+    // Pickup is not allowed before the configured cutoff — the kitchen is still accepting orders until then
     var now = _timeProvider.GetLocalNow();
-    if (TimeOnly.FromTimeSpan(now.TimeOfDay) < CreateOrderHandler.OrderCutoff)
+    if (TimeOnly.FromTimeSpan(now.TimeOfDay) < _orderCutoff)
     {
       var error = new Error(
         "PickupNotYetAllowed",
-        $"Pickup is not allowed before {CreateOrderHandler.OrderCutoff}. Current time: {now:HH:mm}");
-      _logger.LogWarning("Cannot mark order as picked up before {Cutoff}: {Message}", CreateOrderHandler.OrderCutoff, error.Message);
+        $"Pickup is not allowed before {_orderCutoff}. Current time: {now:HH:mm}");
+      _logger.LogWarning("Cannot mark order as picked up before {Cutoff}: {Message}", _orderCutoff, error.Message);
       return Result.Failure<MarkOrderPickedUpResponse>(error);
     }
 

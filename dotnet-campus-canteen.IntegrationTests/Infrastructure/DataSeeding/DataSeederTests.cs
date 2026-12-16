@@ -54,6 +54,18 @@ public class DataSeederTests : IDisposable
     }
 
     [Fact]
+    public async Task Given_SeededMenuItems_When_Inspected_Then_AllPricedInRon()
+    {
+        // Act
+        await _seeder.SeedAsync(_context, new DataSeederOptions { Seed = 100 });
+
+        // Assert: RON is the canonical default currency for seeded catalogue items.
+        var menuItems = await _context.MenuItems.ToListAsync();
+        menuItems.Should().NotBeEmpty();
+        menuItems.Should().OnlyContain(m => m.Price.Currency == dotnet_campus_canteen.Domain.MenuItems.Currency.RON);
+    }
+
+    [Fact]
     public async Task Given_CustomOptions_When_SeedAsync_Then_RespectsConfiguredCounts()
     {
         // Arrange

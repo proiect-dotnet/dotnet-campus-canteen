@@ -24,6 +24,8 @@ public class StockAndIngredientOrderingTests : IDisposable
   private readonly SqliteMenuItemRepository _menuItemRepo;
   private readonly SqliteStudentRepository _studentRepo;
   private readonly SqliteOrderRepository _orderRepo;
+  private readonly SqlitePaymentRepository _paymentRepo;
+  private readonly dotnet_campus_canteen.Infrastructure.Payments.FakePaymentProvider _paymentProvider = new();
 
   public StockAndIngredientOrderingTests()
   {
@@ -41,6 +43,7 @@ public class StockAndIngredientOrderingTests : IDisposable
     _menuItemRepo = new SqliteMenuItemRepository(_context);
     _studentRepo = new SqliteStudentRepository(_context);
     _orderRepo = new SqliteOrderRepository(_context);
+    _paymentRepo = new SqlitePaymentRepository(_context);
   }
 
   public void Dispose()
@@ -107,6 +110,8 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
+      _paymentRepo,
+      _paymentProvider,
       NullLogger<CreateOrderHandler>.Instance,
 
       BeforeCutoff
@@ -158,6 +163,8 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
+      _paymentRepo,
+      _paymentProvider,
       NullLogger<CreateOrderHandler>.Instance,
 
       BeforeCutoff
@@ -211,6 +218,8 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
+      _paymentRepo,
+      _paymentProvider,
       NullLogger<CreateOrderHandler>.Instance,
 
       BeforeCutoff
@@ -261,6 +270,8 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
+      _paymentRepo,
+      _paymentProvider,
       NullLogger<CreateOrderHandler>.Instance,
 
       BeforeCutoff
@@ -310,6 +321,8 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
+      _paymentRepo,
+      _paymentProvider,
       NullLogger<CreateOrderHandler>.Instance,
 
       BeforeCutoff
@@ -381,6 +394,8 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
+      _paymentRepo,
+      _paymentProvider,
       NullLogger<CreateOrderHandler>.Instance,
 
       BeforeCutoff
@@ -490,6 +505,8 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
+      _paymentRepo,
+      _paymentProvider,
       NullLogger<CreateOrderHandler>.Instance,
 
       BeforeCutoff
@@ -539,6 +556,8 @@ public class StockAndIngredientOrderingTests : IDisposable
       _studentRepo,
       _menuItemRepo,
       _stockRepo,
+      _paymentRepo,
+      _paymentProvider,
       NullLogger<CreateOrderHandler>.Instance,
 
       BeforeCutoff

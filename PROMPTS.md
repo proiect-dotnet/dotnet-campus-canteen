@@ -2000,3 +2000,244 @@ Două extinderi aditive pe `elenathea/dev`. (1) **Oferte de ultim moment:** por�
 - `dotnet build -c Release`: 0 avertismente. `dotnet test -c Release`: 476 unitare + 303 integrare + 4 (`tests/`), toate trec. `ConcurrentOfferClaimTests` 5/5 rulări.
 - Acoperirea codului nou: 811/815 linii (99,5%), 141/144 ramuri (97,9%). Neacoperite: ramurile de eroare imposibile din două endpoint-uri de citire și `menuItemIds ?? []`.
 - `web/`: `npm ci` + `npm run build` (inclusiv `tsc -b`) trec.
+
+## [2026-12-16] — Task 0.3: Cod de ridicare vizibil pe ecranele studentului (doar afișare)
+
+### Prompt
+Implementează Task 0.3 „Highlight the pickup code on student order screens” în frontend-ul React + Vite + TypeScript din `web/`. Afișează studentului un „cod de ridicare” proeminent, doar pentru afișare, egal cu codul pe care îl arată deja bucătăria. Fără validare nicăieri. Creează un helper comun `orderCode(id)`, refactorizează `KitchenBoard` să-l folosească, adaugă afișarea proeminentă pe `OrderPage` și una compactă pe `MyOrders`, stilizează. Build/lint, rulează skill-ul de code-review pe fișierele web schimbate.
+
+### Fișiere create
+- `web/src/lib/orderCode.ts`: helper comun `orderCode(id: string): string` = `` `#${id.slice(-4).toUpperCase()}` ``, singura sursă a formatului codului.
+
+### Fișiere existente modificate
+- `web/src/pages/kitchen/KitchenBoard.tsx`: eliminat `shortCode`-ul local; importă și folosește `orderCode` (comportament identic).
+- `web/src/pages/student/OrderPage.tsx`: casetă proeminentă „Cod ridicare” cu codul evidențiat, sub notificare.
+- `web/src/pages/student/MyOrders.tsx`: cod compact pe fiecare rând de comandă, în `order-row__meta`.
+- `web/src/styles.css`: stiluri noi `.pickup-code*` și `.order-row__code`.
+- `REVIEW.md`: sesiune nouă de code-review (2 constatări Low, ambele rezolvate).
+
+### Decizii
+- Un singur helper (`orderCode`) ca sursă unică a formatului; bucătărie și student arată garantat același cod.
+- Doar afișare: niciun apel API, nicio validare, niciun endpoint nou.
+- Nu există test runner în `web/` (fără script `test`, fără vitest/jest). Conform instrucțiunilor, nu s-a introdus un framework de test; corectitudinea e verificată printr-o aserțiune Node standalone (lowercase hex, mixed case, GUID real) — toate egale cu formatul bucătăriei.
+
+### Rezultate
+- `npm run build` (`tsc -b` + `vite build`): trece, fără erori.
+- Nu există script de lint în `web/package.json`; type-check-ul din build acoperă verificarea statică.
+- Aserțiune student==bucătărie: toate cazurile egale (ex. `550e8400-...440000` → `#0000`).
+- Demo manual: deschide o comandă din „Comenzile mele” → ecranul comenzii arată caseta „Cod ridicare” (ex. `#0000`); același cod apare pe bonul din Bucătărie (`ticket__code`) și pe rândul din lista de comenzi.
+
+### Prompt Log: 2026-12-16 17:10:00 - Task 0.2 Database Improvement Pass (SQLite-safe)
+
+- **User Prompt:**
+  > Implement Task 0.2 "Database improvement pass (SQLite-safe)". Keep SQLite. Scope: Infrastructure persistence/encryption internals only. (1) Make AesEncryptionService.Decrypt fail loudly (throw) instead of silently returning the input ciphertext on bad base64 / too-short / CryptographicException, after confirming nothing relies on the silent passthrough; keep Encrypt/Decrypt symmetric for valid data. (2) Remove redundant explicit HasIndex on primary-key Id columns in EF configs and add an EF Core migration capturing the dropped indexes, updating the snapshot. (3) Make GetAllPricesAsync take the same static _stockLock as the other stock methods. (4) Verify/prove the "require configured encryption keys outside Development/Testing" fail-fast behaviour. Add unit + integration tests, build and test until green, then run the code-review skill scoped to the changed Infrastructure files.
+
+- **Summary:** Hardened the persistence layer: `Decrypt` now throws a descriptive `InvalidOperationException` instead of leaking ciphertext as cleartext; four redundant primary-key indexes were removed with a new EF migration; `GetAllPricesAsync` now serializes on the shared stock lock like the other stock methods. Confirmed the existing strict-environment key requirement works and added tests proving it, plus round-trip/failure encryption tests and a migration/schema integration test.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Infrastructure/Encryption/AesEncryptionService.cs` | Modified | Decrypt throws InvalidOperationException on bad base64, too-short, or CryptographicException instead of returning input |
+| `Infrastructure/SqliteStockRepository.cs` | Modified | GetAllPricesAsync now acquires/releases the static _stockLock, matching GetAllStocksAsync |
+| `Infrastructure/Configurations/StudentConfiguration.cs` | Modified | Removed redundant HasIndex on primary-key Id |
+| `Infrastructure/Configurations/MenuItemConfiguration.cs` | Modified | Removed redundant HasIndex on primary-key Id |
+| `Infrastructure/Configurations/OrderConfiguration.cs` | Modified | Removed redundant HasIndex on primary-key Id |
+| `Infrastructure/Configurations/DailyMenuConfiguration.cs` | Modified | Removed redundant HasIndex on primary-key Id |
+| `Infrastructure/Migrations/20261216150409_RemoveRedundantPrimaryKeyIndexes.cs` | Created | Drops IX_Students_Id, IX_Orders_Id, IX_MenuItems_Id, IX_DailyMenus_Id (Down recreates them) |
+| `Infrastructure/Migrations/20261216150409_RemoveRedundantPrimaryKeyIndexes.Designer.cs` | Created | Migration designer/model snapshot for the index-removal migration |
+| `Infrastructure/Migrations/CampusCanteenDbContextModelSnapshot.cs` | Modified | Updated snapshot no longer declares the four PK-Id indexes |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/Encryption/AesEncryptionServiceTests.cs` | Created | Round-trip, malformed/wrong-key throw, and strict-environment key-resolution tests |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/SchemaMigrationTests.cs` | Created | Proves schema migrates and seed data loads; asserts redundant indexes absent, secondary indexes present |
+| `REVIEW.md` | Modified | Appended code-review session for the changed Infrastructure files |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). New encryption unit tests pass (11/11). Integration tests pass (311/311), including the new SchemaMigrationTests and existing SqliteStockRepository GetAllPrices test. The `tests/dotnet-campus-canteen.Tests` project passes (4/4). The 24 failing UnitTests are all in Forecasting/MenuSuggestions (ML.NET SSA, missing native `libMklImports` on this macOS host) — pre-existing, environmental, and unrelated to any file changed here.
+
+---
+
+### Prompt Log: 2026-12-16 17:12:00 - Task 0.1 RON-first backend
+
+- **User Prompt:**
+  > Implement Task 0.1 "RON-first backend". Make Romanian Leu (RON) the canonical default currency across the backend, add a display-only RON->EUR conversion helper, and give seeded/sample products Romanian names. Order.Total empty-lines fallback = Currency.RON; CreateMenuItem defaults to RON when currency not provided; seed data uses RON and Romanian names. Add a CurrencyConversion helper (1 EUR = 5.0 RON, display-only). Add unit tests (Order.Total currency, CreateMenuItem RON default), an FsCheck property test for CurrencyConversion, and an integration test (create without currency persists RON; seeded data is RON). Build + test until green, then run the code-review skill scoped to the changed directories and fix High/Medium findings.
+
+- **Summary:** Made RON the canonical default currency. `Order.Total` and `GetDailyReportHandler` now fall back to `Currency.RON` instead of USD when there are no lines/orders. `CreateMenuItem` request/command currency is now nullable and the handler defaults to `Currency.RON`. The data seeder prices every catalogue item in RON and uses Romanian product names/descriptions. Added a display-only `CurrencyConversion.RonToEur` helper (fixed 1 EUR = 5.0 RON, rounded to 2 decimals) that never touches persisted amounts. Added unit, FsCheck property, and integration tests; updated the seeder test to assert RON. Build is green (0 warnings/0 errors) and all scoped tests pass. The 24 failing UnitTests are pre-existing ML.NET SSA forecasting failures (native FFT library unavailable on this host), confirmed by reproducing them with the changes stashed.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Domain/Orders/Order.cs` | Modified | Total empty-lines fallback changed from Currency.USD to Currency.RON, with explanatory comment |
+| `Domain/MenuItems/CurrencyConversion.cs` | Created | Display-only RonToEur helper at fixed 1 EUR = 5.0 RON, rounded to 2 decimals; never persisted |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemRequest.cs` | Modified | Currency made nullable so an omitted field defaults to RON instead of USD(0) |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemCommand.cs` | Modified | Currency made nullable to carry the "unspecified" case into the handler |
+| `Features/MenuItems/CreateMenuItem/CreateMenuItemHandler.cs` | Modified | Defaults currency to Currency.RON when none supplied |
+| `Features/Reports/GetDailyReport/GetDailyReportHandler.cs` | Modified | Empty-orders currency fallback changed from USD to RON for RON-first consistency |
+| `Infrastructure/DataSeeding/DataSeeder.cs` | Modified | Catalogue templates translated to Romanian, menu prices use Currency.RON, stale "dollars" comment reworded |
+| `dotnet-campus-canteen.UnitTests/Domain/Orders/OrderTests.cs` | Modified | Added tests: lines keep their currency; no-lines Total falls back to RON (via private ctor) |
+| `dotnet-campus-canteen.UnitTests/Features/MenuItems/HandlersTests.cs` | Modified | Added tests: no-currency command defaults to RON; explicit currency preserved |
+| `dotnet-campus-canteen.UnitTests/Domain/MenuItems/CurrencyConversionTests.cs` | Created | FsCheck property tests (non-negative, linear within rounding, zero) plus fixed-rate examples |
+| `dotnet-campus-canteen.IntegrationTests/Features/MenuItems/CreateMenuItemTests.cs` | Modified | Added test: creating a menu item without currency persists RON |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/DataSeeding/DataSeederTests.cs` | Modified | Added test: all seeded menu items are priced in RON |
+| `REVIEW.md` | Modified | Appended code-review session for the changed RON-first files (3 findings, all resolved) |
+
+- **Verification:** `dotnet build` succeeded (0 warnings, 0 errors). Scoped unit tests pass (35/35: CurrencyConversion, OrderTests, CreateMenuItemHandler, GetDailyReportHandler). Scoped integration tests pass (19/19: CreateMenuItem, DataSeeder, GetDailyReport). Full integration suite passes (311/311). The 24 failing UnitTests are all in Forecasting/MenuSuggestions (ML.NET SSA native FFT library), pre-existing and unrelated — reproduced with this task's changes stashed.
+
+### Prompt Log: 2026-12-16 17:40:00 - AwaitingPayment status + PaymentMethod + payment-aware order transitions (Wave 1 Task 1.1)
+
+- **User Prompt:**
+  > Implement Wave 1 Task 1.1 "AwaitingPayment status + PaymentMethod + payment-aware order transitions": introduce a domain-level payment gate so a card order starts in a new AwaitingPayment state and becomes Placed only when payment is confirmed, while a cash order starts in Placed. Pure domain + minimal EF mapping/migration; no HTTP, Stripe, or payment providers. Add ConfirmPayment (AwaitingPayment->Placed), extend Cancel to allow AwaitingPayment, keep illegal transitions illegal, map PaymentMethod as a string column with an EF migration defaulting existing rows to Cash, wire CreateOrderHandler to thread an optional Cash-default PaymentMethod, add unit + FsCheck property tests, run the code-review skill, and report back.
+
+- **Summary:** Added an `AwaitingPayment` order status and a `PaymentMethod { Cash, Card }` enum; `Order.Create` now sets the initial status from the payment method (Card => AwaitingPayment, Cash/default => Placed) and validates the enum. Added `ConfirmPayment` (AwaitingPayment -> Placed) and extended `Cancel` to allow AwaitingPayment, mapped PaymentMethod as a required string column with a Cash-backfilling migration, and threaded a Cash-default PaymentMethod through the create command/handler. Covered the behavior with unit tests and an FsCheck transition-table property.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Domain/Orders/OrderStatus.cs` | Modified | Appended AwaitingPayment status to preserve persisted ordinals |
+| `Domain/Orders/PaymentMethod.cs` | Created | New Cash/Card payment method enum for orders |
+| `Domain/Orders/Order.cs` | Modified | PaymentMethod property, method-based initial status, enum validation, ConfirmPayment, Cancel from AwaitingPayment |
+| `Infrastructure/Configurations/OrderConfiguration.cs` | Modified | Mapped PaymentMethod via HasConversion string, required |
+| `Infrastructure/Migrations/20261216153049_AddOrderPaymentMethod.cs` | Created | Adds PaymentMethod TEXT column backfilling existing rows to Cash |
+| `Infrastructure/Migrations/20261216153049_AddOrderPaymentMethod.Designer.cs` | Created | EF migration designer snapshot for the new column |
+| `Infrastructure/Migrations/CampusCanteenDbContextModelSnapshot.cs` | Modified | Regenerated snapshot including the PaymentMethod column |
+| `Features/Orders/CreateOrder/CreateOrderCommand.cs` | Modified | Added Cash-default PaymentMethod parameter to the command |
+| `Features/Orders/CreateOrder/CreateOrderHandler.cs` | Modified | Threaded command.PaymentMethod into Order.Create |
+| `dotnet-campus-canteen.UnitTests/Domain/Orders/OrderPaymentTests.cs` | Created | Unit tests for create status, ConfirmPayment, Cancel, kitchen guards, enum validation |
+| `dotnet-campus-canteen.UnitTests/Domain/Orders/OrderTransitionTablePropertyTests.cs` | Created | FsCheck property pinning the full allowed-transition table |
+| `REVIEW.md` | Modified | Appended scoped code-review session with 3 findings (1 Medium fixed) |
+
+- **Verification:** `dotnet build` clean (0 warnings, 0 errors). Orders unit tests 139/139 pass. Full unit suite 505 passed / 24 failed (all pre-existing ML.NET native libMklImports failures in Infrastructure.Forecasting and Infrastructure.MenuSuggestions; no new failures). Integration suite 311/311 pass (migration applies cleanly to SQLite). Code-review Medium finding (unvalidated PaymentMethod enum) fixed and covered by a unit test.
+
+### Prompt Log: 2026-12-16 17:55:00 - Wave 1 Task 1.2: Kitchen/active-order queries ignore AwaitingPayment
+
+- **User Prompt:**
+  > Implement Wave 1 Task 1.2 "Kitchen and active-order queries ignore AwaitingPayment orders": ensure unpaid card orders (AwaitingPayment) are invisible to the kitchen and do not consume operational resources, while cash orders (Placed) behave as before, and decide pickup-slot reservation for AwaitingPayment. Query/filtering only; no EF migration, no snapshot edit, no Order.cs/OrderStatus.cs/web/exchange-rate edits. Add integration tests, run build + tests, run code-review, fix High/Medium, report back.
+
+- **Summary:** Excluded AwaitingPayment from the unscoped (kitchen/staff) GetOrders listing while keeping student-scoped listings (GetMyOrders) showing a student's own in-progress order; documented that AwaitingPayment orders still reserve their pickup slot (count toward crowding) with abandoned-order expiry deferred to Wave 2. Comment-only clarifications in the repository, interface default method, and crowding service; a doc note in ProcessExpiredOrders. Added integration tests covering cash visibility, card hidden-then-visible after ConfirmPayment, and AwaitingPayment crowding.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `Features/Orders/GetOrders/GetOrdersHandler.cs` | Modified | Kitchen (unscoped) listing now filters out AwaitingPayment; student-scoped unchanged |
+| `Infrastructure/SqliteOrderRepository.cs` | Modified | Documented AwaitingPayment holds pickup slot; expiry deferred to Wave 2 |
+| `Domain/Orders/IOrderRepository.cs` | Modified | Documented active-range default keeps AwaitingPayment counting toward crowding |
+| `Domain/Orders/PickupWindowAvailabilityService.cs` | Modified | Documented AwaitingPayment counts toward window crowding on purpose |
+| `Features/Orders/ProcessExpiredOrders/ProcessExpiredOrdersHandler.cs` | Modified | Noted AwaitingPayment is not swept here; sweep is a Wave 2 concern |
+| `dotnet-campus-canteen.IntegrationTests/Features/Orders/AwaitingPaymentVisibilityTests.cs` | Created | Integration tests: cash visible, card hidden then visible, AwaitingPayment crowding blocks new order |
+| `REVIEW.md` | Modified | Appended scoped code-review session (1 Medium deferred, 1 Low) |
+
+- **Verification:** `dotnet build` clean (0 warnings, 0 errors). New + targeted kitchen/orders integration tests pass (14/14). Full integration suite 314/314 pass. Unit suite 505 passed / 24 failed (all pre-existing ML.NET native-library failures in Infrastructure.Forecasting and Infrastructure.MenuSuggestions; no new failures). No EF migration added and CampusCanteenDbContextModelSnapshot.cs not touched.
+
+---
+
+## Prompt: Wave 1 Task 1.3 — Live RON→EUR exchange rate (daily poller + SQLite cache + fixed-rate fallback)
+
+Implement a daily-polled Frankfurter RON→EUR rate cached in SQLite, consumed through an injectable converter, always falling back to the fixed CurrencyConversion.RonPerEur (5.0) when no live rate is available or the fetch fails. App must never block on or require the network. Display-only; canonical storage stays RON. Work only on new exchange-rate files plus minimal glue.
+
+| File | Status | Change |
+|---|---|---|
+| `Infrastructure/ExchangeRates/CachedExchangeRate.cs` | Created | EF entity: Base, Quote, RatePerBaseUnit (RON per 1 EUR), FetchedAt; surrogate Id + unique Base+Quote index |
+| `Infrastructure/ExchangeRates/ExchangeRateOptions.cs` | Created | Options: RefreshEnabled, RefreshIntervalHours=24, BaseCurrency=EUR, QuoteCurrency=RON |
+| `Infrastructure/Configurations/CachedExchangeRateConfiguration.cs` | Created | EF config: TEXT decimal, unique index on (Base, Quote) |
+| `Infrastructure/ExchangeRates/IExchangeRateProvider.cs` | Created | Provider interface returning Result<decimal> (RON per EUR) |
+| `Infrastructure/ExchangeRates/ExchangeRateValidation.cs` | Created | Shared sane-range check (1 < rate < 100), used by provider and converter |
+| `Infrastructure/ExchangeRates/FrankfurterExchangeRateProvider.cs` | Created | IHttpClientFactory, 10s timeout, parses top-level numeric `rate`, validates, never throws |
+| `Infrastructure/ExchangeRates/IExchangeRateStore.cs` | Created | Read latest / upsert single row per pair |
+| `Infrastructure/ExchangeRates/EfExchangeRateStore.cs` | Created | EF Core + SQLite store; FirstOrDefault on unique pair (no DateTimeOffset ORDER BY) |
+| `Domain/MenuItems/ICurrencyConverter.cs` | Created | Injectable RonToEur + GetEffectiveRate (live/fallback source) |
+| `Infrastructure/ExchangeRates/CachedRateCurrencyConverter.cs` | Created | Reads cached rate, validates, falls back to fixed 5.0; Math.Round 2dp ToEven; memoized per scope |
+| `Infrastructure/ExchangeRates/ExchangeRateRefreshBackgroundService.cs` | Created | BackgroundService + PeriodicTimer(TimeProvider), scoped fetch+upsert per tick, self-disables, never throws out of a tick |
+| `Infrastructure/ExchangeRates/ExchangeRateExtensions.cs` | Created | Registers options, named HttpClient, provider, store, scoped converter |
+| `Infrastructure/CampusCanteenDbContext.cs` | Modified | Added CachedExchangeRates DbSet + using |
+| `Program.cs` | Modified | AddExchangeRates + unconditional AddHostedService<ExchangeRateRefreshBackgroundService> |
+| `appsettings.json` | Modified | Added ExchangeRate section (RefreshEnabled true, 24h, EUR/RON) |
+| `appsettings.Testing.json` | Modified | ExchangeRate:RefreshEnabled=false (no network under Testing) |
+| `Infrastructure/Migrations/20261216154655_AddExchangeRateCache.cs` (+Designer, snapshot) | Created | CachedExchangeRates table + unique index |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/ExchangeRates/FakeExchangeRateStore.cs` | Created | In-memory store fake for converter tests |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/ExchangeRates/CachedRateCurrencyConverterTests.cs` | Created | Live rate / no rate / invalid rate fallback + rounding |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/ExchangeRates/FrankfurterExchangeRateProviderTests.cs` | Created | Parse realistic body + reject non-positive/out-of-range/garbage/malformed; fake HttpMessageHandler |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/ExchangeRates/CurrencyConverterPropertyTests.cs` | Created | FsCheck: non-negativity, linear scaling, f(0)=0 for any dynamic rate in (1,100) |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/ExchangeRates/ExchangeRateCacheTests.cs` | Created | Migration + upsert round-trip; converter goes live; refresh poller disabled under Testing (exploding provider double) |
+| `REVIEW.md` | Modified | Appended scoped code-review session (1 Medium fixed, 2 Lows documented) |
+
+- **Verified Frankfurter shape:** `GET https://api.frankfurter.dev/v2/rate/eur/ron` → `{"date":"2026-12-16","base":"EUR","quote":"RON","rate":5.3556}`. Parsed field: top-level numeric `rate` (RON per 1 EUR).
+- **Review resolutions:** Issue 1 (Medium) fixed — moved immediate boot refresh inside the try/catch so a shutdown during it is a clean cancellation. Issues 2 & 3 (Low) documented in code (sync-over-async bounded/memoized; single-row-per-pair invariant).
+- **Verification:** `dotnet build` clean (0 warnings, 0 errors). New unit tests 34/34 pass; new integration tests 3/3 pass; full integration suite 317/317 pass. Unit suite 534 passed / 24 failed — all 24 are pre-existing ML.NET native-library (libMklImports/FftUtils) failures in Infrastructure.Forecasting and Infrastructure.MenuSuggestions; no new failures introduced.
+
+### Prompt Log: 2026-12-16 18:30:00 - Wave 2 Task 2.1: Payment application layer + fake provider + CreateOrder payment surface
+
+### Prompt
+Implement Wave 2 Task 2.1: build the payment application/infrastructure layer driving the payment gate end-to-end with a FAKE provider (no Stripe). Define IPaymentProvider seam, FakePaymentProvider (feature-flagged via Payments:Provider, default Fake), a relational Payment entity + EF config + AddPayments migration, thread PaymentMethod through the CreateOrder HTTP surface, add ConfirmPayment and failure/cancel+restock commands inside the UnitOfWork, and fix the daily-report revenue bug (exclude AwaitingPayment). Keep a clean seam for Task 2.2 (Stripe + webhook). Tests + code review + build/test verification.
+
+### Files
+
+| File | Status | Change |
+|---|---|---|
+| `Domain/Payments/PaymentStatus.cs` | Created | Pending/Succeeded/Failed/Canceled/CashDue (stored as string) |
+| `Domain/Payments/Payment.cs` | Created | Relational entity; CreateForCard/CreateForCash factories; MarkSucceeded/Failed/Canceled; amount in minor units (long) |
+| `Domain/Payments/IPaymentRepository.cs` | Created | AddAsync/GetByOrderIdAsync/GetByProviderReferenceAsync/UpdateAsync |
+| `Domain/Payments/IPaymentProvider.cs` | Created | Minimal Stripe-ready seam: Name, AutoConfirms, CreatePaymentIntentAsync |
+| `Domain/Payments/PaymentIntent.cs` | Created | Provider reference + nullable client secret |
+| `Domain/Payments/MoneyMinorUnits.cs` | Created | Decimal -> minor units (x100, 2dp AwayFromZero) |
+| `Infrastructure/Payments/PaymentOptions.cs` | Created | Binds Payments section; Provider flag (Fake default, Stripe reserved) |
+| `Infrastructure/Payments/FakePaymentProvider.cs` | Created | Auto-confirms; deterministic reference; no client secret |
+| `Infrastructure/Payments/PaymentExtensions.cs` | Created | AddPayments: options + repo + IOptions-based runtime provider selection |
+| `Infrastructure/SqlitePaymentRepository.cs` | Created | EF Core repo with Result error handling |
+| `Infrastructure/Configurations/PaymentConfiguration.cs` | Created | Scalar columns, real FK to Orders, unique index on OrderId, Status/ProviderReference indexes |
+| `Infrastructure/CampusCanteenDbContext.cs` | Modified | Added Payments DbSet |
+| `Infrastructure/Migrations/20261216162034_AddPayments.cs` (+Designer, snapshot) | Created | Payments table + FK + indexes; applies cleanly to fresh DB |
+| `Program.cs` | Modified | AddPayments wiring + using |
+| `Features/Orders/CreateOrder/CreateOrderRequest.cs` | Modified | Added optional PaymentMethod (default Cash) |
+| `Features/Orders/CreateOrder/CreateOrderResponse.cs` | Modified | Added PaymentMethod, PaymentReference, PaymentClientSecret |
+| `Features/Orders/CreateOrder/CreateOrderEndpoint.cs` | Modified | Thread PaymentMethod into command |
+| `Features/Orders/CreateOrder/CreateOrderHandler.cs` | Modified | Create Payment (+PaymentIntent for card) inside the same UnitOfWork as order+stock |
+| `Features/Payments/ConfirmPayment/*` | Created | Command/Response/Handler/Endpoint: AwaitingPayment -> Placed, Payment Succeeded |
+| `Features/Payments/FailPayment/*` | Created | Command/Response/Handler/Endpoint: Cancel + restock reserved ingredients, Payment Failed/Canceled |
+| `Features/Payments/OrderIngredientUsage.cs` | Created | Shared restock-set computation mirroring CreateOrder's deduct set |
+| `Features/Payments/PaymentsEndpoints.cs` | Created | Maps /api/v1/payments |
+| `Features/EndpointExtensions.cs` | Modified | MapPaymentsEndpoints |
+| `Features/HandlerExtensions.cs` | Modified | Registered ConfirmPayment/FailPayment handlers |
+| `Features/Reports/GetDailyReport/GetDailyReportHandler.cs` | Modified | Revenue excludes AwaitingPayment (and Cancelled) |
+| `dotnet-campus-canteen.UnitTests/TestDoubles/FakeRepositories.cs` | Modified | Added FakePaymentRepository |
+| `dotnet-campus-canteen.UnitTests/Features/Orders/CreateOrderHandlerTests.cs` | Modified | Pass FakePaymentRepository + FakePaymentProvider |
+| `dotnet-campus-canteen.UnitTests/Features/Payments/ConfirmPaymentHandlerTests.cs` | Created | Confirm transitions + mismatch/not-found/cash-reject |
+| `dotnet-campus-canteen.UnitTests/Features/Payments/FailPaymentHandlerTests.cs` | Created | Cancel + exact restock + expiry + removed-ingredient restock |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/Payments/FakePaymentProviderTests.cs` | Created | Auto-confirm, deterministic reference, no client secret |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/Payments/PaymentProviderSelectionTests.cs` | Created | Flag selection: default/Fake -> Fake, Stripe -> NotSupported |
+| `dotnet-campus-canteen.UnitTests/Features/Reports/GetDailyReportHandlerTests.cs` | Modified | AwaitingPayment contributes 0 revenue until confirmed |
+| `dotnet-campus-canteen.IntegrationTests/Infrastructure/StockAndIngredientOrderingTests.cs` | Modified | Updated CreateOrderHandler construction for new deps |
+| `dotnet-campus-canteen.IntegrationTests/Features/Payments/PaymentFlowTests.cs` | Created | Cash/Card HTTP flows, confirm, fail+restock, revenue |
+| `REVIEW.md` | Modified | Appended scoped payment review (0 High, 1 Medium observation, 2 documented Lows) |
+
+- **Review resolutions:** No High findings. Issue 1 (Medium) is an accepted observation — restock uses the existing void-returning IStockRepository.AddStockAsync, and atomicity is guaranteed by running all writes inside IUnitOfWork.ExecuteAsync (an exception rolls back order+payment+stock together). Issues 2 & 3 (Low) documented in code (unused currency param kept as forward seam; order.Total.Currency is safe because Order.Create enforces one currency per order).
+- **Verification:** `dotnet build` clean (0 warnings, 0 errors). New unit tests 27/27 pass; new payment integration tests 4/4 pass; CreateOrder/stock/GetOrders integration tests green. Full integration suite 321/321 pass. Unit suite 550 passed / 24 failed — all 24 are pre-existing ML.NET native-library (libMklImports/FftUtils) failures in Infrastructure.Forecasting and Infrastructure.MenuSuggestions; no new failures. AddPayments migration applies cleanly to a fresh throwaway DB and `dotnet ef migrations has-pending-model-changes` reports no changes (snapshot consistent).
+
+### Prompt Log: 2026-12-16 18:40:00 - Real Stripe Provider + Signature-Verified Webhook (Task 2.2)
+
+- **User Prompt:**
+  > Implement Wave 2 Task 2.2: a real Stripe payment provider (RON minor units) and a signature-verified webhook endpoint mapping Stripe events to the existing ConfirmPayment/FailPayment commands, all behind Payments:Provider="Stripe" with the default staying Fake. Build on Task 2.1 without reshaping IPaymentProvider or the CreateOrder DTOs; do not touch web/ or exchange-rate code; no real Stripe keys committed.
+
+- **Summary:** Added Stripe.net 53.2.1 and implemented StripePaymentProvider (AutoConfirms=false) over a thin internal seam (IStripePaymentIntentClient) so the single SDK call is fakeable without network. Added a POST /api/v1/payments/stripe/webhook endpoint that reads the raw body, verifies the Stripe signature, and maps succeeded/failed/canceled events to the existing commands idempotently; selection fails fast when the Stripe secret key is missing and the default stays Fake.
+
+- **Result / Changes:**
+
+| File | Status | Description |
+|---|---|---|
+| `dotnet-campus-canteen.csproj` | Modified | Added Stripe.net 53.2.1 package reference (netstandard2.0, net11.0-compatible) |
+| `Infrastructure/Payments/PaymentOptions.cs` | Modified | Added Payments:Stripe sub-section (SecretKey, WebhookSecret, PublishableKey) |
+| `Infrastructure/Payments/IStripePaymentIntentClient.cs` | Created | Internal seam over the one Stripe SDK call for testability |
+| `Infrastructure/Payments/StripePaymentIntentClient.cs` | Created | Real seam impl; per-request RequestOptions.ApiKey from SecretKey |
+| `Infrastructure/Payments/StripePaymentProvider.cs` | Created | Stripe provider: amount+lowercase currency+orderId metadata, wraps exceptions into Result failure |
+| `Infrastructure/Payments/PaymentExtensions.cs` | Modified | Registered Stripe provider/seam; Stripe branch with fail-fast on missing SecretKey; Fake default |
+| `Features/Payments/StripeWebhook/StripeWebhookProcessor.cs` | Created | Verifies signature on raw body, maps events to commands, idempotent, returns 200/400 |
+| `Features/Payments/StripeWebhook/StripeWebhookEndpoint.cs` | Created | Anonymous POST /stripe/webhook reading raw body; 200 processed/ignored, 400 bad signature |
+| `Features/Payments/PaymentsEndpoints.cs` | Modified | Mapped the Stripe webhook endpoint (always registered) |
+| `Features/HandlerExtensions.cs` | Modified | Registered StripeWebhookProcessor as scoped |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/Payments/StripePaymentProviderTests.cs` | Created | Currency/amount/metadata mapping; Stripe/transport exception -> Result failure |
+| `dotnet-campus-canteen.UnitTests/Infrastructure/Payments/PaymentProviderSelectionTests.cs` | Modified | Stripe+key -> StripeProvider; Stripe without key -> fail fast; default -> Fake |
+| `dotnet-campus-canteen.UnitTests/Features/Payments/StripeWebhookProcessorTests.cs` | Created | Signature accept/reject, event mapping, unknown no-op, idempotent duplicates |
+| `dotnet-campus-canteen.IntegrationTests/Features/Payments/StripeWebhookFlowTests.cs` | Created | Signed webhook drives AwaitingPayment order to Placed (Fake provider, no outbound Stripe) |
+| `REVIEW.md` | Modified | Appended scoped Stripe/webhook review (0 High, 0 Medium, 2 Low) with verified security posture |
+
+- **Verification:** `dotnet build` clean (only pre-existing NU1903 transitive-dependency warning). New payment unit tests 33/33 pass; new webhook integration tests pass. Full unit suite 568 passed / 24 failed — all 24 are the pre-existing ML.NET native-library (libMklImports/FftUtils) failures in Infrastructure.Forecasting and Infrastructure.MenuSuggestions; no new failures. Full integration suite 323/323 pass. `dotnet ef migrations has-pending-model-changes` reports no changes (no schema change, snapshot clean).

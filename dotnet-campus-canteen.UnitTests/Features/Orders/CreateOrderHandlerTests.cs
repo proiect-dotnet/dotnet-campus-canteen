@@ -16,6 +16,8 @@ public sealed class CreateOrderHandlerTests
     private readonly FakeStudentRepository _studentRepo = new();
     private readonly FakeMenuItemRepository _menuItemRepo = new();
     private readonly FakeStockRepository _stockRepo = new();
+    private readonly FakePaymentRepository _paymentRepo = new();
+    private readonly dotnet_campus_canteen.Infrastructure.Payments.FakePaymentProvider _paymentProvider = new();
 
     private CreateOrderHandler CreateHandler(int? maxCapacity = null, FakeTimeProvider? tp = null)
     {
@@ -31,6 +33,8 @@ public sealed class CreateOrderHandlerTests
             _studentRepo,
             _menuItemRepo,
             _stockRepo,
+            _paymentRepo,
+            _paymentProvider,
             NullLogger<CreateOrderHandler>.Instance,
             timeProvider,
             options);

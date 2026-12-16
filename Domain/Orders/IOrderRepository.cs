@@ -11,6 +11,10 @@ public interface IOrderRepository
   Task<IReadOnlyList<Order>> GetByStatusesAsync(IReadOnlyCollection<OrderStatus> statuses);
   async Task<IReadOnlyList<Order>> GetActiveByPickupDateRangeAsync(DateTime fromInclusive, DateTime toExclusive)
   {
+    // "Active" = holds a pickup slot = everything except Cancelled. AwaitingPayment (unpaid card
+    // order) is included so a student mid-payment keeps their slot and counts toward crowding.
+    // Sweeping abandoned AwaitingPayment orders is a later concern (ProcessExpiredOrders / Wave 2),
+    // not this query's job. Keep this default in sync with SqliteOrderRepository.
     var orders = await GetAllAsync();
     return orders
       .Where(o => o.Status != OrderStatus.Cancelled

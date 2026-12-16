@@ -16,7 +16,6 @@ public class MenuItemConfiguration : IEntityTypeConfiguration<MenuItem>
     builder.ToTable("MenuItems");
 
     builder.HasKey(m => m.Id);
-    builder.HasIndex(m => m.Id);
     builder.HasIndex(m => m.Name);
 
     builder.Ignore(m => m.IngredientCounts);

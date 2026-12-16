@@ -36,6 +36,9 @@ using dotnet_campus_canteen.Features.Orders.MarkOrderReady;
 using dotnet_campus_canteen.Features.Orders.ProcessExpiredOrders;
 using dotnet_campus_canteen.Features.Orders.RemoveIngredientFromOrder;
 using dotnet_campus_canteen.Features.Orders.UpdateOrder;
+using dotnet_campus_canteen.Features.Payments.ConfirmPayment;
+using dotnet_campus_canteen.Features.Payments.FailPayment;
+using dotnet_campus_canteen.Features.Payments.StripeWebhook;
 using dotnet_campus_canteen.Features.Reports.GetDailyReport;
 using dotnet_campus_canteen.Features.Stocks.GetStocks;
 using dotnet_campus_canteen.Features.Stocks.UpdateStockCount;
@@ -105,6 +108,11 @@ public static class HandlerExtensions
     // Reports
     services.AddScoped<IQueryHandler<GetDailyReportQuery, GetDailyReportResponse>, GetDailyReportHandler>();
 
+    // Payments
+    services.AddScoped<ICommandHandler<ConfirmPaymentCommand, ConfirmPaymentResponse>, ConfirmPaymentHandler>();
+    services.AddScoped<ICommandHandler<FailPaymentCommand, FailPaymentResponse>, FailPaymentHandler>();
+    // Thin adapter over the two payment commands for the signature-verified Stripe webhook.
+    services.AddScoped<StripeWebhookProcessor>();
     // Stocks
     services.AddScoped<ICommandHandler<UpdateStockCountCommand, UpdateStockCountResponse>, UpdateStockCountHandler>();
     services.AddScoped<IQueryHandler<GetStocksQuery, IReadOnlyList<StockDto>>, GetStocksHandler>();

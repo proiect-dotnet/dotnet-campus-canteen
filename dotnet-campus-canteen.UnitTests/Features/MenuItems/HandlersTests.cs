@@ -30,6 +30,34 @@ public sealed class CreateMenuItemHandlerTests
     }
 
     [Fact]
+    public async Task Given_CommandWithoutCurrency_When_Handling_Then_DefaultsToRon()
+    {
+        var repository = new FakeMenuItemRepository();
+        var handler = new CreateMenuItemHandler(repository, NullLogger<CreateMenuItemHandler>.Instance);
+        var command = new CreateMenuItemCommand(4.5m, null, "Ciorbă", "", null, null);
+
+        var result = await handler.HandleAsync(command);
+
+        result.IsSuccess.Should().BeTrue();
+        repository.Items.Should().ContainSingle()
+            .Which.Price.Currency.Should().Be(Currency.RON);
+    }
+
+    [Fact]
+    public async Task Given_CommandWithExplicitCurrency_When_Handling_Then_KeepsThatCurrency()
+    {
+        var repository = new FakeMenuItemRepository();
+        var handler = new CreateMenuItemHandler(repository, NullLogger<CreateMenuItemHandler>.Instance);
+        var command = new CreateMenuItemCommand(4.5m, Currency.EUR, "Pasta", "", null, null);
+
+        var result = await handler.HandleAsync(command);
+
+        result.IsSuccess.Should().BeTrue();
+        repository.Items.Should().ContainSingle()
+            .Which.Price.Currency.Should().Be(Currency.EUR);
+    }
+
+    [Fact]
     public async Task Given_InvalidCommand_When_Handling_Then_ReturnsValidationFailureWithoutPersistence()
     {
         var repository = new FakeMenuItemRepository();

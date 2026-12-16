@@ -2,6 +2,7 @@ using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.DailyMenus;
 using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
+using dotnet_campus_canteen.Domain.Payments;
 using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Domain.Students;
 
@@ -205,4 +206,30 @@ public sealed class FakeOrderRepository : IOrderRepository
         Orders.RemoveAll(order => order.Id == id);
         return Task.FromResult(Result.Success());
     }
+}
+
+public sealed class FakePaymentRepository : IPaymentRepository
+{
+    public List<Payment> Payments { get; } = [];
+    public Result AddResult { get; set; } = Result.Success();
+    public Result UpdateResult { get; set; } = Result.Success();
+
+    public Task<Result> AddAsync(Payment payment)
+    {
+        if (AddResult.IsSuccess)
+        {
+            Payments.Add(payment);
+        }
+
+        return Task.FromResult(AddResult);
+    }
+
+    public Task<Payment?> GetByOrderIdAsync(Guid orderId) =>
+        Task.FromResult(Payments.SingleOrDefault(p => p.OrderId == orderId));
+
+    public Task<Payment?> GetByProviderReferenceAsync(string providerReference) =>
+        Task.FromResult(Payments.SingleOrDefault(p => p.ProviderReference == providerReference));
+
+    public Task<Result> UpdateAsync(Payment payment) =>
+        Task.FromResult(UpdateResult);
 }

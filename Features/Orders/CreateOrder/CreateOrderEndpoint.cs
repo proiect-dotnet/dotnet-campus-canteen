@@ -15,7 +15,7 @@ public class CreateOrderEndpoint
       CreateOrderRequest request,
       [FromServices] ICommandHandler<CreateOrderCommand, CreateOrderResponse> handler)
   {
-    var command = new CreateOrderCommand(request.StudentId, request.PickupWindow, request.Start, request.End, request.Lines, request.AcknowledgeAllergens);
+    var command = new CreateOrderCommand(request.StudentId, request.PickupWindow, request.Start, request.End, request.Lines, request.AcknowledgeAllergens, request.PaymentMethod);
     var result = await handler.HandleAsync(command);
     if (result.IsFailure)
     {

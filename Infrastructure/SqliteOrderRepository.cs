@@ -78,6 +78,12 @@ public class SqliteOrderRepository : IOrderRepository
 
   public async Task<IReadOnlyList<Order>> GetActiveByPickupDateRangeAsync(DateTime fromInclusive, DateTime toExclusive)
   {
+    // "Active" here means every order that still holds a pickup slot, i.e. everything except
+    // Cancelled. AwaitingPayment (unpaid card order) is deliberately included so a student who
+    // is mid-payment keeps their slot and counts toward window crowding, exactly like a Placed
+    // order. Expiry/cleanup of abandoned AwaitingPayment orders (so they stop blocking capacity
+    // forever) is NOT handled here; it belongs to the ProcessExpiredOrders / restock-on-failure
+    // sweep (Wave 2). This method stays a pure query.
     var activeOrders = await _context.Orders
       .AsNoTracking()
       .Where(o => o.Status != OrderStatus.Cancelled)

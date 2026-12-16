@@ -1530,3 +1530,558 @@ consumer; it self-disables via options, matching the established convention. Doc
 (`HOWTORUN.md`, `README.md`) follow the existing tone/format and cross-link. Verification:
 `dotnet build` 0/0; retention unit 7/7 + FsCheck property 1/1; both broker-gated e2e tests pass
 live; integration 262/262 normal; unit 371 passing + 24 pre-existing ML.NET native failures.
+
+---
+
+## Code Review: 2026-12-16 17:05:00 - web (Task 0.3 — cod ridicare)
+
+- **Scope:** `web/src/lib/orderCode.ts`, `web/src/pages/kitchen/KitchenBoard.tsx`, `web/src/pages/student/OrderPage.tsx`, `web/src/pages/student/MyOrders.tsx`, `web/src/styles.css`
+- **Total Issues Found:** 2 (0 High, 0 Medium, 2 Low) — both resolved
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-redundant-font-variant-numeric) | `web/src/styles.css:900` | Low | Code Style & Logging | Duplicate `font-variant-numeric` with `.num` | Rely on shared `.num` class |
+| [Issue 2](#issue-2-redundant-aria-label-on-pickup-code) | `web/src/pages/student/OrderPage.tsx:125` | Low | Code Style & Logging | `aria-label` duplicates visible label | Remove redundant `aria-label` |
+
+### Detailed Findings
+
+#### Issue 1: Redundant font-variant-numeric
+<a id="issue-1-redundant-font-variant-numeric"></a>
+- **File:Line:** `web/src/styles.css` (`.pickup-code__value`, `.order-row__code`)
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Duplicate `font-variant-numeric` with `.num`
+- **Short Fix:** Rely on shared `.num` class
+- **Context & Impact:** Both elements already carry the `num` class, which sets `font-variant-numeric: tabular-nums`. Repeating the property in the dedicated rules duplicates an existing convention. Resolved by removing the duplicated declarations.
+
+#### Issue 2: Redundant aria-label on pickup-code
+<a id="issue-2-redundant-aria-label-on-pickup-code"></a>
+- **File:Line:** `web/src/pages/student/OrderPage.tsx:125`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** `aria-label` duplicates visible label
+- **Short Fix:** Remove redundant `aria-label`
+- **Context & Impact:** The container `<div>` had `aria-label="Cod ridicare"` while already rendering a visible `pickup-code__label` with the same text, causing a double announcement for screen-reader users. Resolved by removing the `aria-label`; the visible label and the `num` code remain readable.
+
+### Notes
+- `orderCode(id)` in `web/src/lib/orderCode.ts` returns exactly `` `#${id.slice(-4).toUpperCase()}` ``, identical to KitchenBoard's former local `shortCode`. KitchenBoard now imports the shared helper (one source of truth). Verified equal for lowercase hex, mixed case, short strings, and a full GUID.
+- Display-only: no API calls, no validation, no new endpoints introduced.
+
+---
+
+## Code Review: 2026-12-16 17:08:00 - Infrastructure (Task 0.2 changes)
+
+- **Scope:** `Infrastructure/Encryption/AesEncryptionService.cs`, `Infrastructure/SqliteStockRepository.cs`, `Infrastructure/Configurations/{DailyMenu,MenuItem,Order,Student}Configuration.cs`, new migration `RemoveRedundantPrimaryKeyIndexes`
+- **Total Issues Found:** 2 (0 High, 1 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-decrypt-exception-crosses-ef-materialization) | `Infrastructure/Encryption/AesEncryptionService.cs:88` | Medium | Error Handling & Results | Decrypt throw surfaces as EF read failure | Accept as intended fail-fast; document |
+| [Issue 2](#issue-2-static-stock-lock-shared-across-scopes) | `Infrastructure/SqliteStockRepository.cs:12` | Low | Data & Persistence | Static lock serializes all stock reads | Pre-existing; leave, note trade-off |
+
+### Detailed Findings
+
+#### Issue 1: Decrypt Exception Crosses EF Materialization
+<a id="issue-1-decrypt-exception-crosses-ef-materialization"></a>
+- **File:Line:** `Infrastructure/Encryption/AesEncryptionService.cs:88`
+- **Severity:** Medium
+- **Category:** Error Handling & Results
+- **Short Problem:** Decrypt now throws for undecryptable values; the throw runs inside the Student phone-number EF value converter, so a corrupt/wrong-key row makes a query throw instead of returning data.
+- **Short Fix:** This is the intended, correct behaviour (fail loud, do not leak ciphertext as cleartext). Verified no read path depends on silent passthrough.
+- **Context & Impact:** The only caller of `Decrypt` is the `Student.PhoneNumber` value converter in `StudentConfiguration`. Values written there always pass through `Encrypt`, so a failure means genuine data corruption or a key mismatch. Throwing an `InvalidOperationException` with a clear message is safer than the previous silent return of ciphertext, which could have surfaced an encrypted (or attacker-chosen) value as a plaintext phone number. No seeder or test relies on the old passthrough (searched the solution).
+- **Current Code:**
+  ```csharp
+  catch (FormatException ex)
+  {
+    throw new InvalidOperationException(
+      "Value could not be decrypted: input is not valid base64 ciphertext.", ex);
+  }
+  // ...
+  catch (CryptographicException ex)
+  {
+    throw new InvalidOperationException(
+      "Value could not be decrypted: decryption failed, likely due to a wrong key or corrupted ciphertext.", ex);
+  }
+  ```
+- **Proposed Fix:** No change. Accepted as the deliberate correctness fix for Task 0.2; behaviour is documented in a code comment at the top of `Decrypt`.
+
+#### Issue 2: Static Stock Lock Shared Across Scopes
+<a id="issue-2-static-stock-lock-shared-across-scopes"></a>
+- **File:Line:** `Infrastructure/SqliteStockRepository.cs:12`
+- **Severity:** Low
+- **Category:** Data & Persistence
+- **Short Problem:** `_stockLock` is `static`, so every `SqliteStockRepository` instance (registered Scoped) serializes on one process-wide semaphore. `GetAllPricesAsync` now joins that serialization.
+- **Short Fix:** Pre-existing design, intentionally extended for consistency with the other stock methods (Task 0.2 requirement 3). Left as-is; flagged as a trade-off.
+- **Context & Impact:** The static lock is how this repo compensates for SQLite's single-writer model and the lack of a per-request transaction around the read-modify-write stock operations. Making `GetAllPricesAsync` take the same lock removes the prior inconsistency (a price read could previously observe a torn write during a concurrent deduct). The cost is that price reads now wait behind stock writes; acceptable for this workload and consistent with `GetAllStocksAsync`.
+- **Current Code:**
+  ```csharp
+  public async Task<IReadOnlyDictionary<Ingredient, decimal>> GetAllPricesAsync()
+  {
+    await _stockLock.WaitAsync();
+    try
+    {
+      var prices = await _context.Stocks.AsNoTracking().ToDictionaryAsync(s => s.Ingredient, s => s.Price);
+      return new ReadOnlyDictionary<Ingredient, decimal>(prices);
+    }
+    finally
+    {
+      _stockLock.Release();
+    }
+  }
+  ```
+- **Proposed Fix:** No change. Matches the established pattern in `GetAllStocksAsync`; a per-instance or reader/writer lock would be a larger refactor outside this task's scope.
+
+---
+
+## Code Review: 2026-12-16 17:09:00 - RON-first backend (Domain, Features/MenuItems, Features/Reports, Infrastructure/DataSeeding)
+
+- **Scope:** `Domain/`, `Features/MenuItems/CreateMenuItem`, `Features/Reports/GetDailyReport`, `Infrastructure/DataSeeding` (files changed for Task 0.1)
+- **Total Issues Found:** 3 (0 High, 2 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-usd-fallback-in-daily-report) | `Features/Reports/GetDailyReport/GetDailyReportHandler.cs:52` | Medium | Architecture & CQRS | USD fallback breaks RON-first | Fall back to Currency.RON |
+| [Issue 2](#issue-2-nullable-currency-contract) | `Features/MenuItems/CreateMenuItem/CreateMenuItemRequest.cs:8` | Medium | Validation & Invariants | Non-null enum defaulted to USD(0) | Make Currency nullable, default RON in handler |
+| [Issue 3](#issue-3-stale-dollars-comment) | `Infrastructure/DataSeeding/DataSeeder.cs:18` | Low | Code Style & Logging | Comment says "dollars" under RON-first | Reword comment to RON |
+
+### Detailed Findings
+
+#### Issue 1: USD Fallback in Daily Report
+<a id="issue-1-usd-fallback-in-daily-report"></a>
+- **File:Line:** `Features/Reports/GetDailyReport/GetDailyReportHandler.cs:52`
+- **Severity:** Medium
+- **Category:** Architecture & CQRS
+- **Short Problem:** USD fallback breaks RON-first
+- **Short Fix:** Fall back to Currency.RON
+- **Context & Impact:** The daily report's empty-orders branch reported USD, the same stale default that Order.Total used. Under a RON-first backend a report with no valid orders would advertise a non-canonical currency. Fixed to match the canonical default.
+- **Current Code:**
+  ```csharp
+  var currency = validOrders.Count > 0 ? validOrders[0].Total.Currency : Currency.USD;
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // RON is the canteen's canonical default currency; use it when there are no orders.
+  var currency = validOrders.Count > 0 ? validOrders[0].Total.Currency : Currency.RON;
+  ```
+
+#### Issue 2: Nullable Currency Contract
+<a id="issue-2-nullable-currency-contract"></a>
+- **File:Line:** `Features/MenuItems/CreateMenuItem/CreateMenuItemRequest.cs:8`
+- **Severity:** Medium
+- **Category:** Validation & Invariants
+- **Short Problem:** Non-null enum defaulted to USD(0)
+- **Short Fix:** Make Currency nullable, default RON in handler
+- **Context & Impact:** A non-nullable `Currency` enum binds an omitted JSON field to the zero value (`USD`), silently contradicting the RON-first requirement. Making the request/command `Currency?` lets the handler apply an explicit RON default while preserving any caller-supplied currency.
+- **Current Code:**
+  ```csharp
+  public record class CreateMenuItemRequest(decimal Price, Currency Currency, string Name, ...);
+  // handler: var price = new Price(command.Price, command.Currency);
+  ```
+- **Proposed Fix:**
+  ```csharp
+  public record class CreateMenuItemRequest(decimal Price, Currency? Currency, string Name, ...);
+  // handler:
+  var currency = command.Currency ?? Currency.RON;
+  var price = new Price(command.Price, currency);
+  ```
+
+#### Issue 3: Stale "dollars" Comment
+<a id="issue-3-stale-dollars-comment"></a>
+- **File:Line:** `Infrastructure/DataSeeding/DataSeeder.cs:18`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** Comment says "dollars" under RON-first
+- **Short Fix:** Reword comment to RON
+- **Context & Impact:** The seed ingredient-price comment still named dollars after menu items moved to RON. No runtime effect; reworded for consistency.
+- **Current Code:**
+  ```csharp
+  // Seed ingredient price: random in [PriceBase, PriceBase + PriceSpan) dollars, rounded to PriceDecimals.
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // Seed ingredient price: random in [PriceBase, PriceBase + PriceSpan) RON, rounded to PriceDecimals.
+  ```
+
+---
+
+## Code Review: 2026-12-16 17:34:00 - Order payment gate (Wave 1 Task 1.1)
+
+- **Scope:** `Domain/Orders`, `Features/Orders/CreateOrder`, `Infrastructure/Configurations/OrderConfiguration.cs`, `Infrastructure/Migrations/20261216153049_AddOrderPaymentMethod.cs`
+- **Total Issues Found:** 3 (0 High, 1 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-create-does-not-validate-paymentmethod-enum) | `Domain/Orders/Order.cs:66` | Medium | Validation & Invariants | Out-of-range PaymentMethod silently placed | Validate enum, fail fast (FIXED) |
+| [Issue 2](#issue-2-sql-default-constraint-left-on-column) | `Infrastructure/Migrations/20261216153049_AddOrderPaymentMethod.cs:17` | Low | Data & Persistence | Backfill default persists as column default | Accept as harmless backfill |
+| [Issue 3](#issue-3-paymentmethod-not-exposed-in-response) | `Features/Orders/CreateOrder/CreateOrderResponse.cs:1` | Low | Code Style & Logging | Response omits PaymentMethod/AwaitingPayment unclear to client | Out of scope; Wave 2/4 |
+
+### Detailed Findings
+
+#### Issue 1: Create does not validate PaymentMethod enum
+<a id="issue-1-create-does-not-validate-paymentmethod-enum"></a>
+- **File:Line:** `Domain/Orders/Order.cs:66`
+- **Severity:** Medium
+- **Category:** Validation & Invariants
+- **Short Problem:** An out-of-range `(PaymentMethod)99` cast is treated as non-Card and silently yields a Placed order.
+- **Short Fix:** Reject undefined enum values in `Create` with an `InvalidOrder` error. **Resolution: FIXED** — `Create` now returns `InvalidOrder` for any value failing `Enum.IsDefined`, covered by `OrderPaymentTests.Given_UndefinedPaymentMethod_When_CreatingOrder_Then_ReturnsInvalidOrder`.
+- **Context & Impact:** `Status = paymentMethod == PaymentMethod.Card ? AwaitingPayment : Placed` treats every non-Card value (including an undefined cast) as cash. A corrupt or forged value would bypass the payment gate. The command layer only ever passes `Cash`/`Card`, so impact today is low, but the domain factory should defend its own invariant rather than trust callers.
+- **Current Code:**
+  ```csharp
+  public static Result<Order> Create(..., PaymentMethod paymentMethod = PaymentMethod.Cash)
+  {
+    // ...no validation of paymentMethod...
+    return Result.Success(new Order(id, studentId, pickupWindow, linesList, paymentMethod));
+  }
+  ```
+- **Proposed Fix:**
+  ```csharp
+  if (!Enum.IsDefined(paymentMethod))
+  {
+    return Result.Failure<Order>(new Error("InvalidOrder", $"Unknown PaymentMethod: {paymentMethod}"));
+  }
+  ```
+
+#### Issue 2: SQL default constraint left on column
+<a id="issue-2-sql-default-constraint-left-on-column"></a>
+- **File:Line:** `Infrastructure/Migrations/20261216153049_AddOrderPaymentMethod.cs:17`
+- **Severity:** Low
+- **Category:** Data & Persistence
+- **Short Problem:** `defaultValue: "Cash"` backfills existing rows but also leaves a column default for future inserts.
+- **Short Fix:** Keep as-is; EF always writes the mapped value, so the lingering default is inert and the backfill is required.
+- **Context & Impact:** The requirement is to default historical rows to Cash; `AddColumn(defaultValue:"Cash")` is the simplest way SQLite backfills a non-null column. EF Core always emits the real PaymentMethod on INSERT/UPDATE, so the stored default is never used going forward. No action needed.
+- **Current Code:**
+  ```csharp
+  migrationBuilder.AddColumn<string>(
+      name: "PaymentMethod", table: "Orders",
+      type: "TEXT", nullable: false, defaultValue: "Cash");
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change: defaultValue backfills existing rows to Cash as required; EF writes the
+  // real value on every persist, so the lingering column default is harmless.
+  ```
+
+#### Issue 3: PaymentMethod not exposed in response
+<a id="issue-3-paymentmethod-not-exposed-in-response"></a>
+- **File:Line:** `Features/Orders/CreateOrder/CreateOrderResponse.cs:1`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** A card order now returns `Status: AwaitingPayment` but the response has no PaymentMethod field, so a client can't tell why.
+- **Short Fix:** Intentionally deferred; the HTTP/request/response surface is Wave 2/4, this task keeps the change surgical.
+- **Context & Impact:** The DTO still reports `Status`, which already surfaces `AwaitingPayment`. Adding a PaymentMethod field or request input is explicitly out of scope for Task 1.1 (payment endpoints are later waves). Noted for the wave that builds the payment UI/API.
+- **Current Code:**
+  ```csharp
+  public record CreateOrderResponse(Guid Id, Guid StudentId, OrderPickupWindowDto PickupWindow,
+      OrderStatus Status, IReadOnlyList<OrderLineDto> Lines, OrderPriceDto Total);
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // Deferred to Wave 2/4 (payment HTTP surface). Status already reports AwaitingPayment.
+  ```
+
+---
+
+## Code Review: 2026-12-16 17:50:00 - Wave 1 Task 1.2 (AwaitingPayment kitchen/crowding)
+
+- **Scope:** `Features/Orders/GetOrders`, `Infrastructure/SqliteOrderRepository.cs`, `Domain/Orders/IOrderRepository.cs`, `Domain/Orders/PickupWindowAvailabilityService.cs`, `Features/Orders/ProcessExpiredOrders` (changed files only)
+- **Total Issues Found:** 2 (0 High, 1 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-daily-report-counts-unpaid-revenue) | `Features/Reports/GetDailyReport/GetDailyReportHandler.cs:49` | Medium | Validation & Invariants | Daily report revenue may include unpaid card orders | Exclude AwaitingPayment from revenue/validOrders (out of this task's scope) |
+| [Issue 2](#issue-2-in-memory-pickup-window-filter) | `Infrastructure/SqliteOrderRepository.cs:87` | Low | Performance & Async | Non-Cancelled orders loaded then filtered in memory | Pre-existing; PickupWindow is a JSON column, acceptable |
+
+### Detailed Findings
+
+#### Issue 1: Daily report counts unpaid revenue
+<a id="issue-1-daily-report-counts-unpaid-revenue"></a>
+- **File:Line:** `Features/Reports/GetDailyReport/GetDailyReportHandler.cs:49`
+- **Severity:** Medium
+- **Category:** Validation & Invariants
+- **Short Problem:** Daily report revenue may include unpaid card orders
+- **Short Fix:** Exclude AwaitingPayment from revenue/validOrders
+- **Context & Impact:** `validOrders` is `dayOrders.Where(o => o.Status != OrderStatus.Cancelled)`, so an unpaid card order (AwaitingPayment) now contributes to `totalRevenue` and items-sold. This overstates revenue for orders the canteen has not been paid for. This slice is intentionally NOT changed by Task 1.2 (its scope is the kitchen board + crowding); flagged for a follow-up (Wave 2 payment/reporting) so the change stays minimal and query-focused as instructed.
+- **Current Code:**
+  ```csharp
+  var validOrders = dayOrders.Where(o => o.Status != OrderStatus.Cancelled).ToList();
+  decimal totalRevenue = validOrders.Sum(o => o.Total.Value);
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // Revenue should count only orders that are paid/placed, not AwaitingPayment card orders.
+  var validOrders = dayOrders
+      .Where(o => o.Status != OrderStatus.Cancelled && o.Status != OrderStatus.AwaitingPayment)
+      .ToList();
+  ```
+
+#### Issue 2: In-memory pickup-window filter
+<a id="issue-2-in-memory-pickup-window-filter"></a>
+- **File:Line:** `Infrastructure/SqliteOrderRepository.cs:87`
+- **Severity:** Low
+- **Category:** Performance & Async
+- **Short Problem:** Non-Cancelled orders loaded then filtered in memory
+- **Short Fix:** Pre-existing behavior; acceptable because PickupWindow is a JSON column
+- **Context & Impact:** `GetActiveByPickupDateRangeAsync` materializes all non-Cancelled orders and filters the pickup window client-side. This is pre-existing (PickupWindow.Start lives in a JSON column that cannot be translated to SQL here) and Task 1.2 only added documentation. No behavioral change; left as-is.
+- **Current Code:**
+  ```csharp
+  var activeOrders = await _context.Orders
+    .AsNoTracking()
+    .Where(o => o.Status != OrderStatus.Cancelled)
+    .ToListAsync();
+  return activeOrders
+    .Where(o => o.PickupWindow.Start >= fromInclusive && o.PickupWindow.Start < toExclusive)
+    .ToList()
+    .AsReadOnly();
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change in this task. Revisit only if order volume makes the in-memory window filter costly.
+  ```
+
+---
+
+## Code Review: 2026-12-16 17:52:00 - Wave 1 Task 1.3 Exchange Rate
+
+- **Scope:** `Infrastructure/ExchangeRates`, `Infrastructure/Configurations/CachedExchangeRateConfiguration.cs`, `Domain/MenuItems/ICurrencyConverter.cs`, `Program.cs` (registration), appsettings sections
+- **Total Issues Found:** 3 (0 High, 1 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-unguarded-startup-refresh-leaks-cancellation) | `Infrastructure/ExchangeRates/ExchangeRateRefreshBackgroundService.cs:46` | Medium | Error Handling & Results | Startup refresh OCE escapes ExecuteAsync | Move immediate refresh inside try/catch |
+| [Issue 2](#issue-2-sync-over-async-in-converter) | `Infrastructure/ExchangeRates/CachedRateCurrencyConverter.cs:53` | Low | Performance & Async | Sync-over-async store read | Documented, bounded local SQLite read |
+| [Issue 3](#issue-3-provider-uses-default-timeprovider-indirectly) | `Infrastructure/ExchangeRates/EfExchangeRateStore.cs:18` | Low | Data & Persistence | GetLatest relies on unique index, not ordering | Documented single-row invariant |
+
+### Detailed Findings
+
+#### Issue 1: Unguarded Startup Refresh Leaks Cancellation
+<a id="issue-1-unguarded-startup-refresh-leaks-cancellation"></a>
+- **File:Line:** `Infrastructure/ExchangeRates/ExchangeRateRefreshBackgroundService.cs:46`
+- **Severity:** Medium
+- **Category:** Error Handling & Results
+- **Short Problem:** Startup refresh OCE escapes ExecuteAsync
+- **Short Fix:** Move immediate refresh inside try/catch
+- **Context & Impact:** The immediate "refresh once on boot" call runs before the `try` block that swallows `OperationCanceledException`, and `RefreshOnceAsync` rethrows OCE. If the host shuts down during the very first refresh, the OCE escapes `ExecuteAsync` as a faulted hosted service instead of a clean shutdown.
+- **Current Code:**
+  ```csharp
+  await RefreshOnceAsync(stoppingToken);
+
+  using var timer = new PeriodicTimer(interval, _timeProvider);
+  try
+  {
+    while (await timer.WaitForNextTickAsync(stoppingToken))
+    {
+      await RefreshOnceAsync(stoppingToken);
+    }
+  }
+  catch (OperationCanceledException) { }
+  ```
+- **Proposed Fix:**
+  ```csharp
+  using var timer = new PeriodicTimer(interval, _timeProvider);
+  try
+  {
+    await RefreshOnceAsync(stoppingToken); // immediate boot refresh, now guarded
+    while (await timer.WaitForNextTickAsync(stoppingToken))
+    {
+      await RefreshOnceAsync(stoppingToken);
+    }
+  }
+  catch (OperationCanceledException) { }
+  ```
+
+#### Issue 2: Sync-Over-Async in Converter
+<a id="issue-2-sync-over-async-in-converter"></a>
+- **File:Line:** `Infrastructure/ExchangeRates/CachedRateCurrencyConverter.cs:53`
+- **Severity:** Low
+- **Category:** Performance & Async
+- **Short Problem:** Sync-over-async store read
+- **Short Fix:** Keep; bounded local SQLite read, memoized per scope
+- **Context & Impact:** `ICurrencyConverter.RonToEur` is synchronous to match the Wave 0 static `CurrencyConversion.RonToEur` contract, so it blocks on the async store read via `GetAwaiter().GetResult()`. The read is a single indexed local SQLite lookup and is memoized once per scope, so the blocking window is tiny and bounded; changing the public converter signature to async would ripple into every display DTO. Accepted with a comment rather than changed.
+- **Current Code:**
+  ```csharp
+  var cached = _store.GetLatestAsync(...).GetAwaiter().GetResult();
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // Kept: sync contract mirrors CurrencyConversion.RonToEur; read is a single indexed
+  // local SQLite lookup, memoized per scope, never a network call.
+  var cached = _store.GetLatestAsync(...).GetAwaiter().GetResult();
+  ```
+
+#### Issue 3: GetLatest Relies on Unique Index, Not Ordering
+<a id="issue-3-provider-uses-default-timeprovider-indirectly"></a>
+- **File:Line:** `Infrastructure/ExchangeRates/EfExchangeRateStore.cs:18`
+- **Severity:** Low
+- **Category:** Data & Persistence
+- **Short Problem:** GetLatest returns first row without ordering
+- **Short Fix:** Documented single-row-per-pair invariant
+- **Context & Impact:** An earlier version ordered by `FetchedAt` descending, which SQLite cannot translate for `DateTimeOffset` (throws `NotSupportedException`). Since the unique index on `(Base, Quote)` guarantees exactly one row per pair, `FirstOrDefaultAsync` on the pair filter is correct and avoids the unsupported ORDER BY. Documented so the invariant is explicit.
+- **Current Code:**
+  ```csharp
+  return await _dbContext.CachedExchangeRates
+    .AsNoTracking()
+    .FirstOrDefaultAsync(r => r.Base == baseCurrency && r.Quote == quoteCurrency, cancellationToken);
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // One logical row per pair (unique index on Base+Quote), so no ordering is needed.
+  return await _dbContext.CachedExchangeRates
+    .AsNoTracking()
+    .FirstOrDefaultAsync(r => r.Base == baseCurrency && r.Quote == quoteCurrency, cancellationToken);
+  ```
+
+---
+
+## Code Review: 2026-12-16 18:28:00 - Wave 2 Task 2.1 (Payments)
+
+- **Scope:** `Domain/Payments`, `Infrastructure/Payments`, `Infrastructure/SqlitePaymentRepository.cs`, `Infrastructure/Configurations/PaymentConfiguration.cs`, `Features/Payments`, `Features/Orders/CreateOrder`, `Features/Reports/GetDailyReport`, `Infrastructure/Migrations/*_AddPayments.cs`
+- **Total Issues Found:** 3 (0 High, 1 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-restock-ignores-stock-write-outcome) | `Features/Payments/FailPayment/FailPaymentHandler.cs:101` | Medium | Error Handling & Results | Restock writes ignore outcome | Accept void-returning interface; rely on UoW rollback |
+| [Issue 2](#issue-2-unused-currency-parameter) | `Domain/Payments/MoneyMinorUnits.cs:14` | Low | Code Style & Logging | Unused `currency` parameter | Keep for forward currency-exponent lookup; documented |
+| [Issue 3](#issue-3-cash-amount-currency-source) | `Features/Orders/CreateOrder/CreateOrderHandler.cs:200` | Low | Validation & Invariants | Amount derived from order total currency | Documented: single currency per order enforced by Order.Create |
+
+### Detailed Findings
+
+#### Issue 1: Restock Ignores Stock Write Outcome
+<a id="issue-1-restock-ignores-stock-write-outcome"></a>
+- **File:Line:** `Features/Payments/FailPayment/FailPaymentHandler.cs:101`
+- **Severity:** Medium
+- **Category:** Error Handling & Results
+- **Short Problem:** `AddStockAsync` returns `Task` (not `Result`), so a restock write failure is not explicitly checked.
+- **Short Fix:** Keep the calls inside the UnitOfWork; an exception aborts and rolls back the whole transaction, so order/payment/stock never drift.
+- **Context & Impact:** `IStockRepository.AddStockAsync` is void-returning by existing design, so the handler cannot inspect a `Result`. Because the three writes (restock, order update, payment update) run inside `IUnitOfWork.ExecuteAsync`, any exception thrown by `AddStockAsync` rolls the transaction back; partial restock cannot be committed. The risk is bounded and consistent with the codebase's stock contract, so this is Medium (observation), not a defect to fix in this task.
+- **Current Code:**
+  ```csharp
+  foreach (var (ingredient, quantity) in restock)
+  {
+    await _stockRepo.AddStockAsync(ingredient, quantity);
+  }
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change required: AddStockAsync throwing aborts _unitOfWork.ExecuteAsync and rolls back
+  // the order + payment updates in the same transaction. If IStockRepository later exposes a
+  // Result-returning restock, check it here as DeductStocksAsync is checked in CreateOrder.
+  ```
+
+#### Issue 2: Unused Currency Parameter
+<a id="issue-2-unused-currency-parameter"></a>
+- **File:Line:** `Domain/Payments/MoneyMinorUnits.cs:14`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** `FromDecimal(decimal, Currency)` never reads `currency` (all supported currencies use 2 decimals).
+- **Short Fix:** Keep the parameter; it documents the currency-exponent assumption and is the seam for a per-currency exponent lookup later.
+- **Context & Impact:** USD/EUR/RON all scale by 100, so the parameter is currently unused. Removing it would force a signature change the moment a zero- or three-decimal currency is added. Kept deliberately and documented in the XML comment.
+- **Current Code:**
+  ```csharp
+  public static long FromDecimal(decimal amount, Currency currency)
+  {
+    var rounded = Math.Round(amount, 2, MidpointRounding.AwayFromZero);
+    return (long)(rounded * 100m);
+  }
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // Intentionally retained: documents the 2-decimal assumption and is where a per-currency
+  // exponent lookup would plug in. No change.
+  ```
+
+#### Issue 3: Cash Amount Currency Source
+<a id="issue-3-cash-amount-currency-source"></a>
+- **File:Line:** `Features/Orders/CreateOrder/CreateOrderHandler.cs:200`
+- **Severity:** Low
+- **Category:** Validation & Invariants
+- **Short Problem:** Payment amount/currency is taken from `order.Total`, which reads the first line's currency.
+- **Short Fix:** Safe because `Order.Create` rejects mixed-currency lines, so `order.Total.Currency` is the single order currency.
+- **Context & Impact:** `order.Total` uses the first line's currency, but `Order.Create` already fails any order whose lines mix currencies, so the single-currency invariant holds before a Payment is ever created. Documented for the reader.
+- **Current Code:**
+  ```csharp
+  var amountMinorUnits = MoneyMinorUnits.FromDecimal(order.Total.Value, order.Total.Currency);
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change: Order.Create enforces one currency per order, so order.Total.Currency is correct.
+  ```
+
+---
+
+## Code Review: 2026-12-16 18:39:10 - Stripe Payment Provider + Webhook (Task 2.2)
+
+- **Scope:** `Infrastructure/Payments/{StripePaymentProvider,StripePaymentIntentClient,IStripePaymentIntentClient,PaymentExtensions,PaymentOptions}.cs`, `Features/Payments/StripeWebhook/{StripeWebhookProcessor,StripeWebhookEndpoint}.cs`, `Features/Payments/PaymentsEndpoints.cs`
+- **Total Issues Found:** 2 (0 High, 0 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-streamreader-disposes-request-body) | `Features/Payments/StripeWebhook/StripeWebhookEndpoint.cs:42` | Low | Code Style & Logging | StreamReader disposes request body stream | Leave open with leaveOpen or accept (single read) |
+| [Issue 2](#issue-2-generic-400-body) | `Features/Payments/StripeWebhook/StripeWebhookEndpoint.cs:51` | Low | Error Handling & Results | Empty 400 body gives caller no hint | Accepted: avoid leaking verification detail to caller |
+
+### Detailed Findings
+
+#### Issue 1: StreamReader Disposes Request Body
+<a id="issue-1-streamreader-disposes-request-body"></a>
+- **File:Line:** `Features/Payments/StripeWebhook/StripeWebhookEndpoint.cs:42`
+- **Severity:** Low
+- **Category:** Code Style & Logging
+- **Short Problem:** `using` StreamReader disposes `request.Body`
+- **Short Fix:** Accepted — body is read exactly once, then the request is done
+- **Context & Impact:** The `using` StreamReader disposes the underlying `HttpRequest.Body` when it leaves scope. That is harmless here because the handler reads the body once and nothing downstream reads it again (no model binding), which is exactly the raw-body posture the signature check requires. Noted only so a future change that reads the body twice is aware.
+- **Current Code:**
+  ```csharp
+  using (var reader = new StreamReader(request.Body))
+  {
+    body = await reader.ReadToEndAsync(cancellationToken);
+  }
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change required. If a future reader also needs the body, call
+  // request.EnableBuffering() first and pass leaveOpen: true to the StreamReader.
+  ```
+
+#### Issue 2: Generic 400 Body
+<a id="issue-2-generic-400-body"></a>
+- **File:Line:** `Features/Payments/StripeWebhook/StripeWebhookEndpoint.cs:51`
+- **Severity:** Low
+- **Category:** Error Handling & Results
+- **Short Problem:** 400 returned with no detail body
+- **Short Fix:** Accepted — deliberately opaque to an unauthenticated caller
+- **Context & Impact:** The webhook returns a bare `BadRequest()` for a missing secret, missing/invalid signature, or a genuine command failure, giving the caller no breakdown. This is intentional: the endpoint is unauthenticated, so it must not reveal why verification failed; the real reason is logged server-side (never the body or secret). Stripe only needs the non-2xx status to retry.
+- **Current Code:**
+  ```csharp
+  return result == StripeWebhookResult.Processed
+    ? TypedResults.Ok()
+    : TypedResults.BadRequest();
+  ```
+- **Proposed Fix:**
+  ```csharp
+  // No change: opaque 400 + server-side log is the correct posture for an
+  // anonymous, signature-protected endpoint.
+  ```
+
+### Security Posture Verified (no findings)
+- **Raw body vs model-bind:** The endpoint reads `request.Body` verbatim into a string and never model-binds the JSON; the signature is verified against those exact bytes via `EventUtility.ConstructEvent`.
+- **Untrusted payload:** Nothing in the payload is trusted until the signature verifies. A missing secret, missing/empty `Stripe-Signature` header, forged signature, or malformed body all short-circuit to 400 with no command invoked.
+- **Idempotency:** A duplicate succeeded/failed event whose order is no longer in the required state yields `InvalidOrderStatusTransition`/`InvalidPaymentTransition`, which the processor treats as a 200 no-op (not 400/500). Genuine failures (e.g. `OrderNotFound`, persistence error) still return 400 so Stripe retries.
+- **Secrets not logged:** The provider logs only the Stripe error code/message, never the secret key or request; the webhook logs event id/type and a short reason, never the body or secrets.
+- **HTTP codes:** 400 for bad/missing signature, 200 for processed or ignored (unknown type, unresolvable order, idempotent duplicate).
+- **Auth exclusion:** The endpoint calls `.AllowAnonymous()` and the app sets no fallback authorization policy, so it is reachable without a JWT; authenticity comes from the Stripe signature.
+- **Default stays Fake:** `Payments:Provider` defaults to `Fake`; the Stripe provider/client are registered but only constructed when `Payments:Provider = "Stripe"`, and selection fails fast when `Payments:Stripe:SecretKey` is absent. Offline dev and tests never touch Stripe.

@@ -24,7 +24,6 @@ public class StudentConfiguration : IEntityTypeConfiguration<Student>
     builder.ToTable("Students");
 
     builder.HasKey(s => s.Id);
-    builder.HasIndex(s => s.Id);
     builder.HasIndex(s => s.LastName);
 
     builder.Property(s => s.FirstName)

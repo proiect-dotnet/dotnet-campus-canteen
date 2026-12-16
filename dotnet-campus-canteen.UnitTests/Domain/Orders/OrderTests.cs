@@ -18,6 +18,30 @@ public sealed class OrderTests
         result.Value.Total.Should().Be(new Price(8m, Currency.EUR));
     }
 
+    [Fact]
+    public void Given_OrderWithLines_When_ReadingTotal_Then_KeepsLineCurrency()
+    {
+        // An order's Total reports the currency of its lines, not the RON fallback.
+        var line = OrderLine.Create(Guid.NewGuid(), Guid.NewGuid(), 3, new Price(5m, Currency.RON)).Value;
+
+        var order = Order.Create(Guid.NewGuid(), Guid.NewGuid(), AWindow(), [line]).Value;
+
+        order.Total.Should().Be(new Price(15m, Currency.RON));
+    }
+
+    [Fact]
+    public void Given_OrderWithoutLines_When_ReadingTotal_Then_FallsBackToRon()
+    {
+        // Order.Create requires at least one line, so the empty-lines Total branch is not
+        // reachable through the public factory. We reach it via the private parameterless
+        // constructor (the same one EF Core uses to materialize entities), which runs the
+        // field initializer for the empty line list, to pin the RON-first fallback:
+        // an order with no lines reports a zero total in RON, the canonical currency.
+        var order = (Order)Activator.CreateInstance(typeof(Order), nonPublic: true)!;
+
+        order.Total.Should().Be(new Price(0m, Currency.RON));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
