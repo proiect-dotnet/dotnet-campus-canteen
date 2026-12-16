@@ -30,15 +30,15 @@ public static class AuthenticationExtensions
 
         // SignalR WebSocket connections cannot send an Authorization header, so the
         // JS client puts the bearer token in the `access_token` query string. Read it
-        // from there, but only for requests to the order hub, so normal API requests
-        // keep using the Authorization header exclusively.
+        // from there, but only for requests to the order hub and the stock alert hub,
+        // so normal API requests keep using the Authorization header exclusively.
         options.Events = new JwtBearerEvents
         {
           OnMessageReceived = context =>
           {
             var accessToken = context.Request.Query["access_token"];
             var path = context.HttpContext.Request.Path;
-            if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/orders"))
+            if (!string.IsNullOrEmpty(accessToken) && (path.StartsWithSegments("/hubs/orders") || path.StartsWithSegments("/hubs/stock")))
             {
               context.Token = accessToken;
             }

@@ -136,6 +136,8 @@ public static class HandlerExtensions
     services.AddAccountFeatures();
     services.AddOfferFeatures();
     services.AddPickupRecommendationFeatures();
+    services.AddFeedbackFeatures();
+    services.AddStockAlertFeatures();
 
     return services;
   }
