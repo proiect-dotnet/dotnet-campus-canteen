@@ -65,8 +65,12 @@ public sealed class MarkOrderPickedUpHandlerTests
 {
     private readonly FakeOrderRepository _repo = new();
 
-    private MarkOrderPickedUpHandler Handler(FakeTimeProvider? tp = null) =>
-        new(_repo, NullLogger<MarkOrderPickedUpHandler>.Instance, tp ?? FakeTimeProvider.AfterCutoffForPickup());
+    private MarkOrderPickedUpHandler Handler(FakeTimeProvider? tp = null)
+    {
+        var timeProvider = tp ?? FakeTimeProvider.AfterCutoffForPickup();
+        return new(_repo, NullLogger<MarkOrderPickedUpHandler>.Instance, timeProvider,
+            clock: TestCanteenClock.Over(timeProvider));
+    }
 
     [Fact]
     public async Task Given_AlmostReadyOrder_When_MarkingPickedUpAfter10_Then_ReturnsPickedUp()

@@ -23,7 +23,7 @@ public class GetPickupRecommendationHandler : IQueryHandler<GetPickupRecommendat
   private readonly IOrderRepository _orderRepo;
   private readonly IMenuItemRepository _menuItemRepo;
   private readonly IReadyTimeEstimator _estimator;
-  private readonly TimeProvider _timeProvider;
+  private readonly ICanteenClock _clock;
   private readonly int _maxOrdersPerWindow;
   private readonly ILogger<GetPickupRecommendationHandler> _logger;
 
@@ -33,12 +33,13 @@ public class GetPickupRecommendationHandler : IQueryHandler<GetPickupRecommendat
       IReadyTimeEstimator estimator,
       TimeProvider timeProvider,
       ILogger<GetPickupRecommendationHandler> logger,
-      IOptionsSnapshot<PickupWindowOptions>? options = null)
+      IOptionsSnapshot<PickupWindowOptions>? options = null,
+      ICanteenClock? clock = null)
   {
     _orderRepo = orderRepo;
     _menuItemRepo = menuItemRepo;
     _estimator = estimator;
-    _timeProvider = timeProvider;
+    _clock = clock ?? dotnet_campus_canteen.Infrastructure.Time.CanteenClock.Default(timeProvider);
     _logger = logger;
     _maxOrdersPerWindow = options?.Value?.GetEffectiveMaxOrdersPerWindow()
         ?? PickupWindowAvailabilityService.DefaultMaxOrdersPerWindow;
@@ -73,7 +74,7 @@ public class GetPickupRecommendationHandler : IQueryHandler<GetPickupRecommendat
 
     // Same queue definition as ConfirmOrderHandler: orders currently being cooked.
     var queue = await _orderRepo.GetByStatusesAsync([OrderStatus.Cooking, OrderStatus.AlmostReady]);
-    var localNow = _timeProvider.GetLocalNow();
+    var localNow = _clock.Now();
     var input = query.MenuItemIds.Count == 0
         ? new ReadyTimeInput(1, 0, queue.Count, localNow.Hour)
         : new ReadyTimeInput(query.MenuItemIds.Count, query.MenuItemIds.Sum(id => menuItems[id].Ingredients.Count), queue.Count, localNow.Hour);

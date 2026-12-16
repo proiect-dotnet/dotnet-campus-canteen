@@ -10,24 +10,24 @@ public class GetFoodRescueSummaryHandler : IQueryHandler<GetFoodRescueSummaryQue
 {
   private readonly IOrderRepository _orderRepo;
   private readonly IOfferClaimRepository _claimRepo;
-  private readonly TimeProvider _timeProvider;
+  private readonly ICanteenClock _clock;
   private readonly ILogger<GetFoodRescueSummaryHandler> _logger;
 
   public GetFoodRescueSummaryHandler(
       IOrderRepository orderRepo,
       IOfferClaimRepository claimRepo,
-      TimeProvider timeProvider,
+      ICanteenClock clock,
       ILogger<GetFoodRescueSummaryHandler> logger)
   {
     _orderRepo = orderRepo;
     _claimRepo = claimRepo;
-    _timeProvider = timeProvider;
+    _clock = clock;
     _logger = logger;
   }
 
   public async Task<Result<GetFoodRescueSummaryResponse>> HandleAsync(GetFoodRescueSummaryQuery query)
   {
-    var date = query.Date ?? DateOnly.FromDateTime(_timeProvider.GetLocalNow().DateTime);
+    var date = query.Date ?? _clock.Today();
     _logger.LogInformation("Generating food rescue summary for date {Date}", date);
 
     var noShowOrders = await _orderRepo.GetByStatusesAsync([OrderStatus.NoShow]);

@@ -8,11 +8,13 @@ public class UpdateDailyMenuHandler : ICommandHandler<UpdateDailyMenuCommand, Up
 {
   private readonly IDailyMenuRepository _repo;
   private readonly ILogger<UpdateDailyMenuHandler> _logger;
+  private readonly ICanteenClock _clock;
 
-  public UpdateDailyMenuHandler(IDailyMenuRepository repo, ILogger<UpdateDailyMenuHandler> logger)
+  public UpdateDailyMenuHandler(IDailyMenuRepository repo, ILogger<UpdateDailyMenuHandler> logger, ICanteenClock clock)
   {
     _repo = repo;
     _logger = logger;
+    _clock = clock;
   }
 
   public async Task<Result<UpdateDailyMenuResponse>> HandleAsync(UpdateDailyMenuCommand command)
@@ -27,7 +29,8 @@ public class UpdateDailyMenuHandler : ICommandHandler<UpdateDailyMenuCommand, Up
     }
 
     var dateToSet = command.MenuDate != default ? command.MenuDate : command.Date;
-    var result = dailyMenu.SetMenuDate(dateToSet);
+    var today = _clock.Today();
+    var result = dailyMenu.SetMenuDate(dateToSet, today);
     if (result.IsFailure)
     {
       _logger.LogWarning("Failed to update DailyMenu with ID {Id} due to validation error: {Message}", command.Id, result.Error!.Message);

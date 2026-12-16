@@ -16,12 +16,14 @@ public class CancelOrderHandlerTests
 
     private CancelOrderHandler CreateHandler(FakeTimeProvider? tp = null)
     {
+        var timeProvider = tp ?? FakeTimeProvider.BeforeCutoff();
         return new CancelOrderHandler(
             _orderRepo,
             _menuItemRepo,
             _stockRepo,
             NullLogger<CancelOrderHandler>.Instance,
-            tp ?? FakeTimeProvider.BeforeCutoff()
+            timeProvider,
+            clock: TestCanteenClock.Over(timeProvider)
         );
     }
 

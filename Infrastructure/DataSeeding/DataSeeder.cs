@@ -144,7 +144,7 @@ public class DataSeeder : IDataSeeder
         for (int i = 0; i < options.DailyMenuCount; i++)
         {
             var menuDate = today.AddDays(i);
-            var dailyMenuResult = DailyMenu.Create(Guid.NewGuid(), menuDate);
+            var dailyMenuResult = DailyMenu.Create(Guid.NewGuid(), menuDate, today);
             if (dailyMenuResult.IsFailure) continue;
 
             var dailyMenu = dailyMenuResult.Value;

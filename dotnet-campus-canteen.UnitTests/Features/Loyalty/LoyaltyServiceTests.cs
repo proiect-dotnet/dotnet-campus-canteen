@@ -83,7 +83,7 @@ public sealed class LoyaltyServiceTests
     var repo = new FakeLoyaltyRepository();
     var offer = new LastMinuteOffer(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 2,
       Array.Empty<Ingredient>(), new Price(8m, Currency.RON), new Price(4m, Currency.RON), Now.AddMinutes(-10), Now.AddMinutes(50));
-    var claim = OfferClaim.Create(Guid.NewGuid(), offer, studentId, Now).Value;
+    var claim = OfferClaim.Create(Guid.NewGuid(), offer, studentId, Guid.NewGuid(), Now).Value;
     claim.MarkPickedUp(Now);
 
     await NewService(repo).AwardForOfferAsync(claim);

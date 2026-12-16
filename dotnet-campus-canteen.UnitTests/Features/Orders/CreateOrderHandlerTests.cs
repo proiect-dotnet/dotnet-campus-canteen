@@ -37,7 +37,8 @@ public sealed class CreateOrderHandlerTests
             _paymentProvider,
             NullLogger<CreateOrderHandler>.Instance,
             timeProvider,
-            options);
+            options,
+            clock: TestCanteenClock.Over(timeProvider));
     }
 
     private (Student student, MenuItem item) SeedStudentAndMenuItem()
@@ -67,9 +68,13 @@ public sealed class CreateOrderHandlerTests
     {
         // Arrange
         var (student, item) = SeedStudentAndMenuItem();
-        var handler = CreateHandler(tp: FakeTimeProvider.AfterCutoff());
+        var clock = FakeTimeProvider.AfterCutoff();
+        var handler = CreateHandler(tp: clock);
 
-        var baseTime = DateTime.UtcNow.AddHours(2);
+        // Pickup later the SAME day as the (fake) clock, so the same-day cutoff rule applies.
+        // Deriving from the clock (not real UtcNow) keeps the test deterministic regardless of
+        // when it runs — the real-UtcNow version failed whenever the suite ran after ~22:00 UTC.
+        var baseTime = clock.GetUtcNow().Date.AddHours(12);
         var command = new CreateOrderCommand(
             student.Id,
             new CreateOrderPickupWindowRequest(baseTime, baseTime.AddMinutes(15)),

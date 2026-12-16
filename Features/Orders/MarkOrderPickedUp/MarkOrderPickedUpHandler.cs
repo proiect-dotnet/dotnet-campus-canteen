@@ -3,6 +3,7 @@ using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Features.Common;
 using dotnet_campus_canteen.Features.Loyalty;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
+using dotnet_campus_canteen.Infrastructure.Time;
 using Microsoft.Extensions.Options;
 
 namespace dotnet_campus_canteen.Features.Orders.MarkOrderPickedUp;
@@ -11,7 +12,7 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
 {
   private readonly IOrderRepository _repo;
   private readonly ILogger<MarkOrderPickedUpHandler> _logger;
-  private readonly TimeProvider _timeProvider;
+  private readonly ICanteenClock _clock;
   private readonly IUnitOfWork? _unitOfWork;
   private readonly LoyaltyService? _loyaltyService;
   private readonly TimeOnly _orderCutoff;
@@ -22,11 +23,12 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
     TimeProvider timeProvider,
     IUnitOfWork? unitOfWork = null,
     IOptionsSnapshot<OrdersOptions>? ordersOptions = null,
-    LoyaltyService? loyaltyService = null)
+    LoyaltyService? loyaltyService = null,
+    ICanteenClock? clock = null)
   {
     _repo = repo;
     _logger = logger;
-    _timeProvider = timeProvider;
+    _clock = clock ?? CanteenClock.Default(timeProvider);
     _unitOfWork = unitOfWork;
     _loyaltyService = loyaltyService;
 
@@ -43,8 +45,9 @@ public class MarkOrderPickedUpHandler : ICommandHandler<MarkOrderPickedUpCommand
   {
     _logger.LogInformation("Marking Order with ID {Id} as PickedUp", command.Id);
 
-    // Pickup is not allowed before the configured cutoff — the kitchen is still accepting orders until then
-    var now = _timeProvider.GetLocalNow();
+    // Pickup is not allowed before the configured cutoff — the kitchen is still accepting orders until then.
+    // Measured in the canteen's local time zone (not the server's, which is UTC in production).
+    var now = _clock.Now();
     if (TimeOnly.FromTimeSpan(now.TimeOfDay) < _orderCutoff)
     {
       var error = new Error(

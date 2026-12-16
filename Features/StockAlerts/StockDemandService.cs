@@ -39,7 +39,7 @@ public class StockDemandService : IStockDemandService
   private readonly IDailyMenuRepository _dailyMenuRepo;
   private readonly IOrderRepository _orderRepo;
   private readonly IStockRepository _stockRepo;
-  private readonly TimeProvider _timeProvider;
+  private readonly ICanteenClock _clock;
 
   public StockDemandService(
     IMenuItemDemandForecaster forecaster,
@@ -47,18 +47,18 @@ public class StockDemandService : IStockDemandService
     IDailyMenuRepository dailyMenuRepo,
     IOrderRepository orderRepo,
     IStockRepository stockRepo,
-    TimeProvider timeProvider)
+    ICanteenClock clock)
   {
     _forecaster = forecaster;
     _menuItemRepo = menuItemRepo;
     _dailyMenuRepo = dailyMenuRepo;
     _orderRepo = orderRepo;
     _stockRepo = stockRepo;
-    _timeProvider = timeProvider;
+    _clock = clock;
   }
 
-  // Same "today" as the menu suggestion and the 10:00 cutoff: the local date of the injected clock.
-  private DateOnly Today() => DateOnly.FromDateTime(_timeProvider.GetLocalNow().DateTime);
+  // Same "today" as the menu suggestion and the order cutoff: the canteen's local day.
+  private DateOnly Today() => _clock.Today();
 
   public DateOnly NextForecastDay() => Today().AddDays(1);
 

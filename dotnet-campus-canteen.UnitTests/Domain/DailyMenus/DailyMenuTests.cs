@@ -5,21 +5,22 @@ namespace dotnet_campus_canteen.Tests.Domain.DailyMenus;
 
 public sealed class DailyMenuTests
 {
+    // A fixed "today" so these tests never depend on the machine's real clock.
+    private static readonly DateOnly Today = new(2026, 6, 15);
+
     [Fact]
     public void Given_TodayDate_When_CreatingDailyMenu_Then_ReturnsMenu()
     {
-        var today = DateOnly.FromDateTime(DateTime.Today);
-
-        var result = DailyMenu.Create(Guid.NewGuid(), today);
+        var result = DailyMenu.Create(Guid.NewGuid(), Today, Today);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.MenuDate.Should().Be(today);
+        result.Value.MenuDate.Should().Be(Today);
     }
 
     [Fact]
     public void Given_PastDate_When_CreatingDailyMenu_Then_ReturnsDateFailure()
     {
-        var result = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today.AddDays(-1)));
+        var result = DailyMenu.Create(Guid.NewGuid(), Today.AddDays(-1), Today);
 
         result.IsFailure.Should().BeTrue();
         result.Error!.Code.Should().Be("InvalidDailyMenuDate");
@@ -28,7 +29,7 @@ public sealed class DailyMenuTests
     [Fact]
     public void Given_NewMenuItem_When_AddingToDailyMenu_Then_ContainsItem()
     {
-        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today)).Value;
+        var menu = DailyMenu.Create(Guid.NewGuid(), Today, Today).Value;
         var itemId = Guid.NewGuid();
 
         var result = menu.AddMenuItem(itemId);
@@ -40,7 +41,7 @@ public sealed class DailyMenuTests
     [Fact]
     public void Given_ExistingMenuItem_When_AddingAgain_Then_ReturnsDuplicateFailure()
     {
-        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today)).Value;
+        var menu = DailyMenu.Create(Guid.NewGuid(), Today, Today).Value;
         var itemId = Guid.NewGuid();
         menu.AddMenuItem(itemId);
 
@@ -53,7 +54,7 @@ public sealed class DailyMenuTests
     [Fact]
     public void Given_MissingMenuItem_When_Removing_Then_ReturnsNotFoundFailure()
     {
-        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today)).Value;
+        var menu = DailyMenu.Create(Guid.NewGuid(), Today, Today).Value;
 
         var result = menu.RemoveMenuItem(Guid.NewGuid());
 
@@ -64,12 +65,24 @@ public sealed class DailyMenuTests
     [Fact]
     public void Given_ValidFutureDate_When_SettingDate_Then_ChangesDate()
     {
-        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today)).Value;
-        var futureDate = DateOnly.FromDateTime(DateTime.Today.AddDays(2));
+        var menu = DailyMenu.Create(Guid.NewGuid(), Today, Today).Value;
+        var futureDate = Today.AddDays(2);
 
-        var result = menu.SetMenuDate(futureDate);
+        var result = menu.SetMenuDate(futureDate, Today);
 
         result.IsSuccess.Should().BeTrue();
         menu.MenuDate.Should().Be(futureDate);
+    }
+
+    [Fact]
+    public void Given_PastDate_When_SettingDate_Then_ReturnsDateFailureAndKeepsOldDate()
+    {
+        var menu = DailyMenu.Create(Guid.NewGuid(), Today, Today).Value;
+
+        var result = menu.SetMenuDate(Today.AddDays(-1), Today);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error!.Code.Should().Be("InvalidDailyMenuDate");
+        menu.MenuDate.Should().Be(Today);
     }
 }

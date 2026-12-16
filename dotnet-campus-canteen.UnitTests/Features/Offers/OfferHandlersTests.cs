@@ -1,4 +1,4 @@
-using dotnet_campus_canteen.Domain.Allergens;
+﻿using dotnet_campus_canteen.Domain.Allergens;
 using dotnet_campus_canteen.Domain.Offers;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Payments;
@@ -146,7 +146,7 @@ public sealed class OfferHandlersTests
         var result = await ClaimHandler().HandleAsync(new ClaimOfferCommand(ClaimerUser, order.Lines[0].Id, false, PaymentMethod.Cash));
 
         result.IsSuccess.Should().BeTrue();
-        // A cash offer order is placed straight away, priced at the discounted OfferPrice (6 = 12 × 50% off).
+        // A cash offer order is placed straight away, priced at the discounted OfferPrice (6 = 12 Ã— 50% off).
         result.Value.Status.Should().Be(OrderStatus.Placed);
         result.Value.PaymentMethod.Should().Be(PaymentMethod.Cash);
         result.Value.Total.Value.Should().Be(6m);
@@ -404,7 +404,7 @@ public sealed class OfferHandlersTests
         var yesterday = OfferTestData.NoShowOrder(_owner.Id, OfferTestData.NoShowAt.AddDays(-1), (_burger.Id, 1, 12m));
         var stale = OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(yesterday), _claimer.Id, Guid.NewGuid(), OfferTestData.NoShowAt.AddDays(-1)).Value;
         _claims.Claims.AddRange([newer, pickedUp, stale, older]);
-        var handler = new GetKitchenOfferClaimsHandler(_claims, _menuItems, _students, _clock, NullLogger<GetKitchenOfferClaimsHandler>.Instance);
+        var handler = new GetKitchenOfferClaimsHandler(_claims, _menuItems, _students, TestCanteenClock.Over(_clock), NullLogger<GetKitchenOfferClaimsHandler>.Instance);
 
         var result = await handler.HandleAsync(new GetKitchenOfferClaimsQuery());
 
@@ -471,7 +471,7 @@ public sealed class OfferHandlersTests
     {
         var order = AddNoShow(_owner.Id, _burger.Id, quantity: 3);
         _claims.Claims.Add(OfferClaim.Create(Guid.NewGuid(), OfferTestData.SingleOffer(order), _claimer.Id, Guid.NewGuid(), OfferTestData.NoShowAt).Value);
-        var handler = new GetFoodRescueSummaryHandler(_orders, _claims, _clock, NullLogger<GetFoodRescueSummaryHandler>.Instance);
+        var handler = new GetFoodRescueSummaryHandler(_orders, _claims, TestCanteenClock.Over(_clock), NullLogger<GetFoodRescueSummaryHandler>.Instance);
 
         var result = await handler.HandleAsync(new GetFoodRescueSummaryQuery(null));
 
@@ -482,7 +482,7 @@ public sealed class OfferHandlersTests
     public async Task Given_OtherDate_When_GetFoodRescueSummary_Then_CountsThatDayOnly()
     {
         AddNoShow(_owner.Id, _burger.Id, quantity: 3);
-        var handler = new GetFoodRescueSummaryHandler(_orders, _claims, _clock, NullLogger<GetFoodRescueSummaryHandler>.Instance);
+        var handler = new GetFoodRescueSummaryHandler(_orders, _claims, TestCanteenClock.Over(_clock), NullLogger<GetFoodRescueSummaryHandler>.Instance);
         var otherDay = new DateOnly(2026, 1, 1);
 
         var result = await handler.HandleAsync(new GetFoodRescueSummaryQuery(otherDay));

@@ -12,6 +12,7 @@ public class ConfirmOrderHandler : ICommandHandler<ConfirmOrderCommand, ConfirmO
   private readonly IMenuItemRepository _menuItemRepo;
   private readonly IReadyTimeEstimator _estimator;
   private readonly TimeProvider _timeProvider;
+  private readonly ICanteenClock _clock;
   private readonly ILogger<ConfirmOrderHandler> _logger;
   private readonly IUnitOfWork? _unitOfWork;
 
@@ -21,12 +22,14 @@ public class ConfirmOrderHandler : ICommandHandler<ConfirmOrderCommand, ConfirmO
       IReadyTimeEstimator estimator,
       TimeProvider timeProvider,
       ILogger<ConfirmOrderHandler> logger,
-      IUnitOfWork? unitOfWork = null)
+      IUnitOfWork? unitOfWork = null,
+      ICanteenClock? clock = null)
   {
     _orderRepo = orderRepo;
     _menuItemRepo = menuItemRepo;
     _estimator = estimator;
     _timeProvider = timeProvider;
+    _clock = clock ?? dotnet_campus_canteen.Infrastructure.Time.CanteenClock.Default(timeProvider);
     _logger = logger;
     _unitOfWork = unitOfWork;
   }
@@ -50,7 +53,9 @@ public class ConfirmOrderHandler : ICommandHandler<ConfirmOrderCommand, ConfirmO
     var menuItemsMap = menuItems.ToDictionary(m => m.Id);
 
     var now = _timeProvider.GetUtcNow();
-    var input = ReadyTimeInput.FromOrder(order, menuItemsMap, ordersInQueue, _timeProvider.GetLocalNow().Hour);
+    // Hour-of-day for the ready-time model is the canteen's local hour (the model was
+    // trained on local hours), not the server's UTC hour.
+    var input = ReadyTimeInput.FromOrder(order, menuItemsMap, ordersInQueue, _clock.Now().Hour);
     var estimate = _estimator.Estimate(input);
 
     var confirmResult = order.Confirm(now, estimate);

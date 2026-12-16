@@ -18,7 +18,9 @@ public sealed class ConfirmOrderHandlerTests
     public ConfirmOrderHandlerTests()
     {
         _menuItemRepo.Items.Add(Burger);
-        _handler = new ConfirmOrderHandler(_orderRepo, _menuItemRepo, _estimator, new FakeTimeProvider(Noon), NullLogger<ConfirmOrderHandler>.Instance);
+        var clock = new FakeTimeProvider(Noon);
+        _handler = new ConfirmOrderHandler(_orderRepo, _menuItemRepo, _estimator, clock, NullLogger<ConfirmOrderHandler>.Instance,
+            clock: TestCanteenClock.Over(clock));
     }
 
     [Fact]

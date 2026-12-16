@@ -251,7 +251,7 @@ public sealed class MenuItemRatingFeatureTests
         Rate(item, 5, 1);
         var date = DateOnly.FromDateTime(DateTime.Today).AddDays(1);
         var menus = new FakeDailyMenuRepository();
-        var menu = DailyMenu.Create(Guid.NewGuid(), date).Value;
+        var menu = DailyMenu.Create(Guid.NewGuid(), date, date).Value;
         menu.AddMenuItem(item.Id);
         await menus.AddAsync(menu);
         var handler = new GetDailyMenuByDateHandler(menus, NullLogger<GetDailyMenuByDateHandler>.Instance, _menuItems, _orders, _feedbacks, CreateService());

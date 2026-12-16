@@ -5,6 +5,7 @@ using dotnet_campus_canteen.Domain.Stocks;
 using dotnet_campus_canteen.Features.Common;
 using dotnet_campus_canteen.Features.Loyalty;
 using dotnet_campus_canteen.Features.Orders.CreateOrder;
+using dotnet_campus_canteen.Infrastructure.Time;
 
 namespace dotnet_campus_canteen.Features.Orders.CancelOrder;
 
@@ -14,7 +15,7 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
   private readonly IMenuItemRepository _menuItemRepo;
   private readonly IStockRepository _stockRepo;
   private readonly ILogger<CancelOrderHandler> _logger;
-  private readonly TimeProvider _timeProvider;
+  private readonly ICanteenClock _clock;
   private readonly IUnitOfWork? _unitOfWork;
   private readonly LoyaltyService? _loyaltyService;
 
@@ -25,13 +26,14 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
       ILogger<CancelOrderHandler> logger,
       TimeProvider timeProvider,
       IUnitOfWork? unitOfWork = null,
-      LoyaltyService? loyaltyService = null)
+      LoyaltyService? loyaltyService = null,
+      ICanteenClock? clock = null)
   {
     _orderRepo = orderRepo;
     _menuItemRepo = menuItemRepo;
     _stockRepo = stockRepo;
     _logger = logger;
-    _timeProvider = timeProvider;
+    _clock = clock ?? CanteenClock.Default(timeProvider);
     _unitOfWork = unitOfWork;
     _loyaltyService = loyaltyService;
   }
@@ -48,8 +50,9 @@ public class CancelOrderHandler : ICommandHandler<CancelOrderCommand, CancelOrde
       return Result.Failure<CancelOrderResponse>(error);
     }
 
-    // Cancelling is allowed only until 10:00 on the same day
-    var now = _timeProvider.GetLocalNow();
+    // Cancelling is allowed only until the cutoff on the same day, in the canteen's
+    // local time zone (not the server's, which is UTC in production).
+    var now = _clock.Now();
     var pickupDate = DateOnly.FromDateTime(order.PickupWindow.Start.Date);
     var currentDate = DateOnly.FromDateTime(now.Date);
     if (pickupDate == currentDate && TimeOnly.FromTimeSpan(now.TimeOfDay) >= CreateOrderHandler.OrderCutoff)

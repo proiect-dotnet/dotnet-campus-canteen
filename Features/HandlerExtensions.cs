@@ -70,6 +70,11 @@ public static class HandlerExtensions
   {
     services.TryAddSingleton(TimeProvider.System);
 
+    // The canteen's wall clock (local time zone), used by every business rule
+    // that depends on "now"/"today" as the institution sees it. See ICanteenClock.
+    services.TryAddSingleton<dotnet_campus_canteen.Domain.Common.ICanteenClock,
+      dotnet_campus_canteen.Infrastructure.Time.CanteenClock>();
+
     // MenuItems
     services.AddScoped<ICommandHandler<CreateMenuItemCommand, CreateMenuItemResponse>, CreateMenuItemHandler>();
     services.AddScoped<IQueryHandler<GetMenuItemByIdQuery, GetMenuItemByIdResponse>, GetMenuItemByIdHandler>();

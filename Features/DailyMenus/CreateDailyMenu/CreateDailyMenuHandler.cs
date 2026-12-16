@@ -8,18 +8,21 @@ public class CreateDailyMenuHandler : ICommandHandler<CreateDailyMenuCommand, Cr
 {
   private readonly IDailyMenuRepository _repo;
   private readonly ILogger<CreateDailyMenuHandler> _logger;
+  private readonly ICanteenClock _clock;
 
-  public CreateDailyMenuHandler(IDailyMenuRepository repo, ILogger<CreateDailyMenuHandler> logger)
+  public CreateDailyMenuHandler(IDailyMenuRepository repo, ILogger<CreateDailyMenuHandler> logger, ICanteenClock clock)
   {
     _repo = repo;
     _logger = logger;
+    _clock = clock;
   }
 
   public async Task<Result<CreateDailyMenuResponse>> HandleAsync(CreateDailyMenuCommand command)
   {
     _logger.LogInformation("Creating Daily Menu for date: {date}", command.Date);
     Guid newId = Guid.NewGuid();
-    var result = DailyMenu.Create(newId, command.Date);
+    var today = _clock.Today();
+    var result = DailyMenu.Create(newId, command.Date, today);
     if (result.IsFailure)
     {
       _logger.LogWarning("Failed to create and save daily menu to repo: {Message}", result.Error!.Message);
