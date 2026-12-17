@@ -15,6 +15,3 @@ dotnet-campus-canteen.UnitTests/TestResults/
 
 # Local-only Docker overrides (e.g. Keycloak on another port)
 docker-compose.override.yaml
-
-# Local-only notes, not for GitHub
-docs/IMPROVEMENT_PLAN.md
