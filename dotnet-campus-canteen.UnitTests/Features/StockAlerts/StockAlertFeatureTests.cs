@@ -46,7 +46,7 @@ public sealed class StockAlertFeatureTests
         _forecaster.PortionsPerDay[_burger.Id] = burgersPerDay;
     }
 
-    private StockDemandService Demand() => new(_forecaster, _menuItems, _dailyMenus, _orders, _stock, _clock);
+    private StockDemandService Demand() => new(_forecaster, _menuItems, _dailyMenus, _orders, _stock, TestCanteenClock.Over(_clock));
 
     private StockAlertEvaluator Evaluator(StockAlertOptions? options = null) =>
         new(Demand(), _state, _clock, Options.Create(options ?? new StockAlertOptions()));
@@ -105,7 +105,7 @@ public sealed class StockAlertFeatureTests
     {
         // Arrange
         SeedCatalog();
-        var menu = DailyMenu.Create(Guid.NewGuid(), Tomorrow).Value;
+        var menu = DailyMenu.Create(Guid.NewGuid(), Tomorrow, Tomorrow).Value;
         menu.AddMenuItem(_burger.Id);
         _dailyMenus.Menus.Add(menu);
 
@@ -124,7 +124,7 @@ public sealed class StockAlertFeatureTests
     {
         // Arrange
         SeedCatalog();
-        _dailyMenus.Menus.Add(DailyMenu.Create(Guid.NewGuid(), Tomorrow).Value);
+        _dailyMenus.Menus.Add(DailyMenu.Create(Guid.NewGuid(), Tomorrow, Tomorrow).Value);
 
         // Act
         var demand = (await Demand().GetDemandAsync(Tomorrow)).Value;
@@ -151,10 +151,13 @@ public sealed class StockAlertFeatureTests
     [Fact]
     public async Task Given_AClockInAnotherTimeZone_When_GettingTheNextForecastDay_Then_ItFollowsTheLocalCalendar()
     {
-        // Arrange: 23:30 UTC is already the next day at UTC+2.
+        // Arrange: 23:30 UTC is already the next day in Bucharest (UTC+2 in December).
         var utcNow = new DateTimeOffset(2026, 12, 16, 23, 30, 0, TimeSpan.Zero);
-        var service = new StockDemandService(_forecaster, _menuItems, _dailyMenus, _orders, _stock, new ZonedFakeTimeProvider(utcNow, TimeSpan.FromHours(2)));
-        var utcService = new StockDemandService(_forecaster, _menuItems, _dailyMenus, _orders, _stock, new ZonedFakeTimeProvider(utcNow, TimeSpan.Zero));
+        var provider = new FakeTimeProvider(utcNow);
+        var service = new StockDemandService(_forecaster, _menuItems, _dailyMenus, _orders, _stock,
+            TestCanteenClock.Over(provider, "Europe/Bucharest"));
+        var utcService = new StockDemandService(_forecaster, _menuItems, _dailyMenus, _orders, _stock,
+            TestCanteenClock.Over(provider, "UTC"));
 
         // Act / Assert
         service.NextForecastDay().Should().Be(new DateOnly(2026, 12, 18));

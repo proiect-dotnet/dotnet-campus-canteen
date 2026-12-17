@@ -101,7 +101,7 @@ public sealed class GetDailyMenuSuggestionHandlerTests
     public async Task Given_AMenuForThePreviousDay_When_Handling_Then_PassesItsItemsForVariety()
     {
         // Arrange
-        var yesterdayOfTarget = DailyMenu.Create(Guid.NewGuid(), Tomorrow).Value;
+        var yesterdayOfTarget = DailyMenu.Create(Guid.NewGuid(), Tomorrow, Tomorrow).Value;
         yesterdayOfTarget.AddMenuItem(AMenuItem(1).Id);
         _dailyMenus.Menus.Add(yesterdayOfTarget);
         var handler = CreateHandler();
@@ -147,7 +147,7 @@ public sealed class GetDailyMenuSuggestionHandlerTests
     {
         // Arrange
         _stock.SetStock(Ingredient.Rice, 7);
-        var menu = DailyMenu.Create(Guid.NewGuid(), Tomorrow).Value;
+        var menu = DailyMenu.Create(Guid.NewGuid(), Tomorrow, Tomorrow).Value;
         menu.AddMenuItem(AMenuItem(1).Id);
         _dailyMenus.Menus.Add(menu);
         _menuItems.Items.Add(AMenuItem(1));

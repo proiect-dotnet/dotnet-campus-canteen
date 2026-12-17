@@ -60,6 +60,7 @@ using dotnet_campus_canteen.Features.Students.UpdateStudentAllergies;
 using dotnet_campus_canteen.Features.Students.UpdateStudentFirstName;
 using dotnet_campus_canteen.Features.Students.UpdateStudentLastName;
 using dotnet_campus_canteen.Features.Students.UpdateStudentPhoneNumber;
+using dotnet_campus_canteen.Features.Common.Validation;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace dotnet_campus_canteen.Features;
@@ -69,6 +70,14 @@ public static class HandlerExtensions
   public static IServiceCollection AddFeatureHandlers(this IServiceCollection services)
   {
     services.TryAddSingleton(TimeProvider.System);
+
+    // The canteen's wall clock (local time zone), used by every business rule
+    // that depends on "now"/"today" as the institution sees it. See ICanteenClock.
+    // Scoped (not singleton) so it resolves the ambient TimeProvider per request:
+    // integration tests swap TimeProvider per web-host, and a captured singleton
+    // would keep the original clock and ignore the swap.
+    services.TryAddScoped<dotnet_campus_canteen.Domain.Common.ICanteenClock,
+      dotnet_campus_canteen.Infrastructure.Time.CanteenClock>();
 
     // MenuItems
     services.AddScoped<ICommandHandler<CreateMenuItemCommand, CreateMenuItemResponse>, CreateMenuItemHandler>();
@@ -161,6 +170,11 @@ public static class HandlerExtensions
     services.AddPickupRecommendationFeatures();
     services.AddFeedbackFeatures();
     services.AddStockAlertFeatures();
+
+    // Input validation (FluentValidation). Registers the validators; the per-command
+    // decorator wrappers (ValidateCommand<...>) are added below, AFTER the handlers they wrap.
+    services.AddInputValidators();
+    services.AddValidatedCommands();
 
     return services;
   }

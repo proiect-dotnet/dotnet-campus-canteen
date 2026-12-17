@@ -9,24 +9,25 @@ public class GetDailyReportHandler : IQueryHandler<GetDailyReportQuery, GetDaily
 {
   private readonly IOrderRepository _orderRepo;
   private readonly IMenuItemRepository _menuItemRepo;
-  private readonly TimeProvider _timeProvider;
+  private readonly ICanteenClock _clock;
   private readonly ILogger<GetDailyReportHandler> _logger;
 
   public GetDailyReportHandler(
       IOrderRepository orderRepo,
       IMenuItemRepository menuItemRepo,
-      TimeProvider timeProvider,
+      ICanteenClock clock,
       ILogger<GetDailyReportHandler> logger)
   {
     _orderRepo = orderRepo;
     _menuItemRepo = menuItemRepo;
-    _timeProvider = timeProvider;
+    _clock = clock;
     _logger = logger;
   }
 
   public async Task<Result<GetDailyReportResponse>> HandleAsync(GetDailyReportQuery query)
   {
-    var targetDate = query.Date ?? DateOnly.FromDateTime(_timeProvider.GetUtcNow().Date);
+    // "Today" is the canteen's local day, the same definition the rest of the app uses.
+    var targetDate = query.Date ?? _clock.Today();
     _logger.LogInformation("Generating daily report for date {Date}", targetDate);
 
     var orders = await _orderRepo.GetAllAsync();

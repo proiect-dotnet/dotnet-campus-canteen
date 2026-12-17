@@ -2762,3 +2762,84 @@ live; integration 262/262 normal; unit 371 passing + 24 pre-existing ML.NET nati
 - **No double-settle:** `settledRef` guard in `settle` makes the first signal win; live and poll cannot both resolve.
 - **No unresolved spinner:** `pollOutcome` always resolves (`placed`/`cancelled`/`timeout`); a final authoritative GET runs before declaring `timeout`.
 - **Cleanup on unmount:** `mounted` ref flips false on unmount (stops the poll), and `useLiveEvent` unsubscribes its handler.
+
+---
+
+## Code Review: 2026-12-17 01:40:00 - Features/Common/Validation (Task 3.1)
+
+- **Scope:** `Features/Common/Validation`
+- **Total Issues Found:** 1 (0 High, 0 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-decorate-twice-leaves-duplicate) | `Features/Common/Validation/ValidationExtensions.cs:35` | Low | Architecture & CQRS | Decorating twice would leave a stale registration | Document single-call contract; handlers registered once |
+
+### Detailed Findings
+
+#### Issue 1: Decorate twice leaves duplicate
+<a id="issue-1-decorate-twice-leaves-duplicate"></a>
+- **File:Line:** `Features/Common/Validation/ValidationExtensions.cs:35`
+- **Severity:** Low
+- **Category:** Architecture & CQRS
+- **Short Problem:** Calling ValidateCommand twice for the same command would remove only the last descriptor and re-add, which is fine, but a second call wraps the decorator in a decorator.
+- **Short Fix:** Contract is one ValidateCommand call per command, from the single AddValidatedCommands list; handlers are registered exactly once. No code change needed.
+- **Context & Impact:** Low because the only caller is AddValidatedCommands, a single curated list executed once at startup. Double-wrapping is not reachable through the intended API path.
+
+Infrastructure (ValidatingCommandHandler, ValidationError → HTTP 400 mapping, DI wiring) is otherwise clean: build passes, 5 unit tests green, unwrapped handlers are unchanged.
+
+---
+
+## Code Review: 2026-12-17 01:55:00 - Features/Orders/CreateOrder + Features/Me/CreateMyOrder (Task 3.2)
+
+- **Scope:** `Features/Orders/CreateOrder`, `Features/Me/CreateMyOrder`
+- **Total Issues Found:** 2 (0 High, 0 Medium, 2 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-redundant-using) | `Features/Orders/CreateOrder/CreateOrderValidator.cs:1` | Low | Code Style & Logging | Redundant self-namespace using | Remove the using |
+| [Issue 2](#issue-2-duplicated-window-predicate) | `Features/Me/CreateMyOrder/CreateMyOrderValidator.cs:17` | Low | Code Style & Logging | Window predicate duplicated across two validators | Documented; separate types, no shared interface |
+
+### Detailed Findings
+
+#### Issue 1: Redundant using
+<a id="issue-1-redundant-using"></a>
+- **Severity:** Low — Code Style & Logging. Removed the self-namespace `using`. Cosmetic.
+
+#### Issue 2: Duplicated window predicate
+<a id="issue-2-duplicated-window-predicate"></a>
+- **Severity:** Low — Code Style & Logging. The "a pickup window was supplied" check exists in both validators. Left with a note: CreateOrderCommand and CreateMyOrderCommand are separate record types with no shared interface; a shared helper would need an awkward abstraction for two lines.
+
+Validators correctly scope to INPUT SHAPE and do not duplicate domain business rules. Build passes; 22 unit/property + 5 integration tests green.
+
+---
+
+## Code Review: 2026-12-17 02:15:00 - Features/Me/CreateMyProfile (Task 3.3)
+
+- **Scope:** `Features/Me/CreateMyProfile`
+- **Total Issues Found:** 2 (0 High, 1 Medium, 1 Low)
+
+### Index & Summary Table
+
+| Index | File:Line | Severity | Category | Problem | Proposed Fix |
+|---|---|---|---|---|---|
+| [Issue 1](#issue-1-when-cascaded) | `Features/Me/CreateMyProfile/CreateMyProfileValidator.cs:20` | Medium | Validation and Invariants | When() cascaded over the required check, so a blank phone was NOT rejected | Split required and format into two RuleFor chains |
+| [Issue 2](#issue-2-helper-visibility) | `Features/Me/CreateMyProfile/CreateMyProfileValidator.cs:36` | Low | Code Style and Logging | Helper is internal but used only in-class | Left internal for test access |
+
+### Detailed Findings
+
+#### Issue 1: When cascaded over required check
+<a id="issue-1-when-cascaded"></a>
+- **Severity:** Medium, Validation and Invariants.
+- **Short Problem:** A trailing When(non-blank) on a chain that began with the required check made the WHOLE chain skip for a blank value, so an empty or whitespace phone passed validation.
+- **Short Fix:** Separate the always-on required rule from the conditional format rule into two RuleFor chains.
+- **Context and Impact:** Caught by the blank-phone unit tests (they failed first, then passed after the fix). Exactly the silent validation hole the task set out to close. FIXED and re-tested.
+
+#### Issue 2: Helper visibility
+<a id="issue-2-helper-visibility"></a>
+- **Severity:** Low, Code Style and Logging. The phone-format helper is internal static, used only inside the class. Kept internal so it stays reachable for focused unit testing; harmless.
+
+NOTE: No settings validator was added. UpdateSettings already validates all-or-nothing in its handler and is covered by the existing SettingsValidatorPropertyTests; adding an edge validator would duplicate working business validation. Correct scope decision per the skill's "do not duplicate domain rules".

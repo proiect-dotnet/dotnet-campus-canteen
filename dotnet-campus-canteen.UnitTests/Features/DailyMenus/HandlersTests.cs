@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using dotnet_campus_canteen.Domain.Common;
 using dotnet_campus_canteen.Domain.DailyMenus;
@@ -17,7 +17,7 @@ public sealed class CreateDailyMenuHandlerTests
     public async Task Given_FutureDate_When_Handling_Then_PersistsMenuAndReturnsId()
     {
         var repository = new FakeDailyMenuRepository();
-        var handler = new CreateDailyMenuHandler(repository, NullLogger<CreateDailyMenuHandler>.Instance);
+        var handler = new CreateDailyMenuHandler(repository, NullLogger<CreateDailyMenuHandler>.Instance, new TestCanteenClock(DateOnly.FromDateTime(DateTime.Today)));
         var date = DateOnly.FromDateTime(DateTime.Today.AddDays(1));
 
         var result = await handler.HandleAsync(new CreateDailyMenuCommand(date));
@@ -31,7 +31,7 @@ public sealed class CreateDailyMenuHandlerTests
     public async Task Given_PastDate_When_Handling_Then_ReturnsValidationFailureWithoutPersistence()
     {
         var repository = new FakeDailyMenuRepository();
-        var handler = new CreateDailyMenuHandler(repository, NullLogger<CreateDailyMenuHandler>.Instance);
+        var handler = new CreateDailyMenuHandler(repository, NullLogger<CreateDailyMenuHandler>.Instance, new TestCanteenClock(DateOnly.FromDateTime(DateTime.Today)));
 
         var result = await handler.HandleAsync(new CreateDailyMenuCommand(DateOnly.FromDateTime(DateTime.Today.AddDays(-1))));
 
@@ -47,7 +47,7 @@ public sealed class CreateDailyMenuHandlerTests
         {
             AddResult = Result.Failure(new Error("Conflict", "Duplicate date"))
         };
-        var handler = new CreateDailyMenuHandler(repository, NullLogger<CreateDailyMenuHandler>.Instance);
+        var handler = new CreateDailyMenuHandler(repository, NullLogger<CreateDailyMenuHandler>.Instance, new TestCanteenClock(DateOnly.FromDateTime(DateTime.Today)));
 
         var result = await handler.HandleAsync(new CreateDailyMenuCommand(DateOnly.FromDateTime(DateTime.Today)));
 
@@ -62,7 +62,7 @@ public sealed class GetDailyMenuByIdHandlerTests
     public async Task Given_ExistingMenu_When_QueryingById_Then_ReturnsMappedMenu()
     {
         var repository = new FakeDailyMenuRepository();
-        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today)).Value;
+        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today), DateOnly.FromDateTime(DateTime.Today)).Value;
         repository.Menus.Add(menu);
         var handler = new GetDailyMenuByIdHandler(repository, NullLogger<GetDailyMenuByIdHandler>.Instance);
 
@@ -91,7 +91,7 @@ public sealed class GetDailyMenusHandlerTests
     public async Task Given_Menus_When_QueryingAll_Then_ReturnsMappedCollection()
     {
         var repository = new FakeDailyMenuRepository();
-        repository.Menus.Add(DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today)).Value);
+        repository.Menus.Add(DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today), DateOnly.FromDateTime(DateTime.Today)).Value);
         var handler = new GetDailyMenusHandler(repository, NullLogger<GetDailyMenusHandler>.Instance);
 
         var result = await handler.HandleAsync(new GetDailyMenusQuery());
@@ -118,9 +118,9 @@ public sealed class UpdateDailyMenuHandlerTests
     public async Task Given_ExistingMenuAndValidDate_When_Handling_Then_UpdatesDate()
     {
         var repository = new FakeDailyMenuRepository();
-        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today)).Value;
+        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today), DateOnly.FromDateTime(DateTime.Today)).Value;
         repository.Menus.Add(menu);
-        var handler = new UpdateDailyMenuHandler(repository, NullLogger<UpdateDailyMenuHandler>.Instance);
+        var handler = new UpdateDailyMenuHandler(repository, NullLogger<UpdateDailyMenuHandler>.Instance, new TestCanteenClock(DateOnly.FromDateTime(DateTime.Today)));
         var date = DateOnly.FromDateTime(DateTime.Today.AddDays(2));
 
         var result = await handler.HandleAsync(new UpdateDailyMenuCommand(menu.Id, date, default));
@@ -132,7 +132,7 @@ public sealed class UpdateDailyMenuHandlerTests
     [Fact]
     public async Task Given_MissingMenu_When_Updating_Then_ReturnsNotFound()
     {
-        var handler = new UpdateDailyMenuHandler(new FakeDailyMenuRepository(), NullLogger<UpdateDailyMenuHandler>.Instance);
+        var handler = new UpdateDailyMenuHandler(new FakeDailyMenuRepository(), NullLogger<UpdateDailyMenuHandler>.Instance, new TestCanteenClock(DateOnly.FromDateTime(DateTime.Today)));
 
         var result = await handler.HandleAsync(new UpdateDailyMenuCommand(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today), default));
 
@@ -145,9 +145,9 @@ public sealed class UpdateDailyMenuHandlerTests
     {
         var repository = new FakeDailyMenuRepository();
         var originalDate = DateOnly.FromDateTime(DateTime.Today);
-        var menu = DailyMenu.Create(Guid.NewGuid(), originalDate).Value;
+        var menu = DailyMenu.Create(Guid.NewGuid(), originalDate, originalDate).Value;
         repository.Menus.Add(menu);
-        var handler = new UpdateDailyMenuHandler(repository, NullLogger<UpdateDailyMenuHandler>.Instance);
+        var handler = new UpdateDailyMenuHandler(repository, NullLogger<UpdateDailyMenuHandler>.Instance, new TestCanteenClock(DateOnly.FromDateTime(DateTime.Today)));
 
         var result = await handler.HandleAsync(new UpdateDailyMenuCommand(menu.Id, DateOnly.FromDateTime(DateTime.Today.AddDays(-1)), default));
 
@@ -163,9 +163,9 @@ public sealed class UpdateDailyMenuHandlerTests
         {
             UpdateResult = Result.Failure(new Error("Conflict", "Update rejected"))
         };
-        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today)).Value;
+        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today), DateOnly.FromDateTime(DateTime.Today)).Value;
         repository.Menus.Add(menu);
-        var handler = new UpdateDailyMenuHandler(repository, NullLogger<UpdateDailyMenuHandler>.Instance);
+        var handler = new UpdateDailyMenuHandler(repository, NullLogger<UpdateDailyMenuHandler>.Instance, new TestCanteenClock(DateOnly.FromDateTime(DateTime.Today)));
 
         var result = await handler.HandleAsync(new UpdateDailyMenuCommand(menu.Id, DateOnly.FromDateTime(DateTime.Today.AddDays(1)), default));
 
@@ -180,7 +180,7 @@ public sealed class DeleteDailyMenuHandlerTests
     public async Task Given_ExistingMenu_When_Deleting_Then_RemovesMenu()
     {
         var repository = new FakeDailyMenuRepository();
-        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today)).Value;
+        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today), DateOnly.FromDateTime(DateTime.Today)).Value;
         repository.Menus.Add(menu);
         var handler = new DeleteDailyMenuHandler(repository, NullLogger<DeleteDailyMenuHandler>.Instance);
 

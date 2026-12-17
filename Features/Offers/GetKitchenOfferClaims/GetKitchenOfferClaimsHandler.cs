@@ -12,20 +12,20 @@ public class GetKitchenOfferClaimsHandler : IQueryHandler<GetKitchenOfferClaimsQ
   private readonly IOfferClaimRepository _claimRepo;
   private readonly IMenuItemRepository _menuItemRepo;
   private readonly IStudentRepository _studentRepo;
-  private readonly TimeProvider _timeProvider;
+  private readonly ICanteenClock _clock;
   private readonly ILogger<GetKitchenOfferClaimsHandler> _logger;
 
   public GetKitchenOfferClaimsHandler(
       IOfferClaimRepository claimRepo,
       IMenuItemRepository menuItemRepo,
       IStudentRepository studentRepo,
-      TimeProvider timeProvider,
+      ICanteenClock clock,
       ILogger<GetKitchenOfferClaimsHandler> logger)
   {
     _claimRepo = claimRepo;
     _menuItemRepo = menuItemRepo;
     _studentRepo = studentRepo;
-    _timeProvider = timeProvider;
+    _clock = clock;
     _logger = logger;
   }
 
@@ -33,10 +33,9 @@ public class GetKitchenOfferClaimsHandler : IQueryHandler<GetKitchenOfferClaimsQ
   {
     _logger.LogInformation("Fetching reserved offer claims awaiting pickup");
 
-    var zone = _timeProvider.LocalTimeZone;
-    var today = DateOnly.FromDateTime(_timeProvider.GetLocalNow().DateTime);
+    var today = _clock.Today();
     var claims = (await _claimRepo.GetByStatusAsync(OfferClaimStatus.Reserved))
-      .Where(c => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(c.ClaimedAt, zone).DateTime) == today)
+      .Where(c => DateOnly.FromDateTime(_clock.ToLocal(c.ClaimedAt).DateTime) == today)
       .OrderBy(c => c.ClaimedAt)
       .ToList();
 

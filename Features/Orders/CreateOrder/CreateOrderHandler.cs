@@ -24,6 +24,7 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
   private readonly ILogger<CreateOrderHandler> _logger;
   private readonly int _maxOrdersPerWindow;
   private readonly TimeProvider _timeProvider;
+  private readonly ICanteenClock _clock;
   private readonly IUnitOfWork? _unitOfWork;
   private readonly ILoyaltyRepository? _loyaltyRepo;
   private readonly LoyaltyService? _loyaltyService;
@@ -46,7 +47,8 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
       IOptionsSnapshot<OrdersOptions>? ordersOptions = null,
       ILoyaltyRepository? loyaltyRepo = null,
       LoyaltyService? loyaltyService = null,
-      IOptionsSnapshot<LoyaltyRewardsOptions>? loyaltyRewards = null)
+      IOptionsSnapshot<LoyaltyRewardsOptions>? loyaltyRewards = null,
+      ICanteenClock? clock = null)
   {
     _orderRepo = orderRepo;
     _studentRepo = studentRepo;
@@ -56,6 +58,7 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
     _paymentProvider = paymentProvider;
     _logger = logger;
     _timeProvider = timeProvider;
+    _clock = clock ?? dotnet_campus_canteen.Infrastructure.Time.CanteenClock.Default(timeProvider);
     _unitOfWork = unitOfWork;
     _loyaltyRepo = loyaltyRepo;
     _loyaltyService = loyaltyService;
@@ -103,8 +106,9 @@ public class CreateOrderHandler : ICommandHandler<CreateOrderCommand, CreateOrde
 
     var pickupWindow = pickupWindowResult.Value;
 
-    // Orders close at 10:00 on the same day
-    var now = _timeProvider.GetLocalNow();
+    // Orders close at the cutoff on the same day, measured in the canteen's local
+    // time zone (not the server's, which is UTC in production).
+    var now = _clock.Now();
     var pickupDate = DateOnly.FromDateTime(pickupWindow.Start.Date);
     var currentDate = DateOnly.FromDateTime(now.Date);
     if (pickupDate == currentDate && TimeOnly.FromTimeSpan(now.TimeOfDay) >= _orderCutoff)

@@ -271,7 +271,7 @@ public sealed class DeleteMenuItemHandlerTests
         var items = new FakeMenuItemRepository();
         var menus = new FakeDailyMenuRepository();
         var item = MenuItem.Create(Guid.NewGuid(), new Price(4m, Currency.EUR), "Soup").Value;
-        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today)).Value;
+        var menu = DailyMenu.Create(Guid.NewGuid(), DateOnly.FromDateTime(DateTime.Today), DateOnly.FromDateTime(DateTime.Today)).Value;
         menu.AddMenuItem(item.Id);
         items.Items.Add(item);
         menus.Menus.Add(menu);

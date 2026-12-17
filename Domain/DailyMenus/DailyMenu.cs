@@ -18,9 +18,9 @@ public class DailyMenu
     MenuDate = menuDate;
   }
 
-  public static Result<DailyMenu> Create(Guid id, DateOnly menuDate)
+  public static Result<DailyMenu> Create(Guid id, DateOnly menuDate, DateOnly today)
   {
-    var validation = ValidateMenuDate(menuDate);
+    var validation = ValidateMenuDate(menuDate, today);
     if (validation.IsFailure)
     {
       return Result.Failure<DailyMenu>(validation.Error!);
@@ -51,9 +51,9 @@ public class DailyMenu
     return Result.Success();
   }
 
-  public Result SetMenuDate(DateOnly newDate)
+  public Result SetMenuDate(DateOnly newDate, DateOnly today)
   {
-    var validation = ValidateMenuDate(newDate);
+    var validation = ValidateMenuDate(newDate, today);
     if (validation.IsFailure)
     {
       return validation;
@@ -63,9 +63,14 @@ public class DailyMenu
     return Result.Success();
   }
 
-  public static Result ValidateMenuDate(DateOnly newDate)
+  /// <summary>
+  /// Rejects a menu date earlier than <paramref name="today"/>. The caller supplies
+  /// "today" (from the injected <see cref="TimeProvider"/>) so this stays free of any
+  /// ambient clock: the domain never reads <c>DateTime.Now</c>, which would be the
+  /// server's local time and drift from the rest of the app on a UTC host.
+  /// </summary>
+  public static Result ValidateMenuDate(DateOnly newDate, DateOnly today)
   {
-    DateOnly today = DateOnly.FromDateTime(DateTime.Now);
     if (newDate < today)
     {
       return Result.Failure(new Error("InvalidDailyMenuDate", $"Can't set DailyMenu.MenuDate to a past date | Provided Date: {newDate}"));

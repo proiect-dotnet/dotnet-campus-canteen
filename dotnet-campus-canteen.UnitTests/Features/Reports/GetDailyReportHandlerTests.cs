@@ -1,4 +1,4 @@
-using dotnet_campus_canteen.Domain.MenuItems;
+﻿using dotnet_campus_canteen.Domain.MenuItems;
 using dotnet_campus_canteen.Domain.Orders;
 using dotnet_campus_canteen.Domain.Students;
 using dotnet_campus_canteen.Features.Reports.GetDailyReport;
@@ -83,7 +83,7 @@ public sealed class GetDailyReportHandlerTests : IDisposable
         await _db.SaveChangesAsync();
 
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 10, 0, 0, 0, TimeSpan.Zero));
-        var handler = new GetDailyReportHandler(new SqliteOrderRepository(_db), new SqliteMenuItemRepository(_db), clock, NullLogger<GetDailyReportHandler>.Instance);
+        var handler = new GetDailyReportHandler(new SqliteOrderRepository(_db), new SqliteMenuItemRepository(_db), TestCanteenClock.Over(clock), NullLogger<GetDailyReportHandler>.Instance);
 
         // Act
         var result = await handler.HandleAsync(new GetDailyReportQuery(targetDate));
@@ -130,7 +130,7 @@ public sealed class GetDailyReportHandlerTests : IDisposable
         var targetDate = new DateOnly(2026, 11, 3);
         var targetStart = new DateTime(2026, 11, 3, 12, 0, 0);
 
-        // A card order left AwaitingPayment (unpaid) — must NOT count towards revenue.
+        // A card order left AwaitingPayment (unpaid) â€” must NOT count towards revenue.
         var line = OrderLine.Create(Guid.NewGuid(), menuItem.Id, 2, menuItem.Price).Value;
         var window = PickupWindow.Create(targetStart, targetStart.AddMinutes(15)).Value;
         var order = Order.Create(Guid.NewGuid(), student.Id, window, [line], PaymentMethod.Card).Value;
@@ -140,12 +140,12 @@ public sealed class GetDailyReportHandlerTests : IDisposable
         await _db.SaveChangesAsync();
 
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 10, 0, 0, 0, TimeSpan.Zero));
-        var handler = new GetDailyReportHandler(new SqliteOrderRepository(_db), new SqliteMenuItemRepository(_db), clock, NullLogger<GetDailyReportHandler>.Instance);
+        var handler = new GetDailyReportHandler(new SqliteOrderRepository(_db), new SqliteMenuItemRepository(_db), TestCanteenClock.Over(clock), NullLogger<GetDailyReportHandler>.Instance);
 
-        // Act — before payment confirmation.
+        // Act â€” before payment confirmation.
         var before = await handler.HandleAsync(new GetDailyReportQuery(targetDate));
 
-        // Assert — the AwaitingPayment order is counted in TotalOrders but not in revenue/items.
+        // Assert â€” the AwaitingPayment order is counted in TotalOrders but not in revenue/items.
         before.IsSuccess.Should().BeTrue();
         before.Value.TotalOrders.Should().Be(1);
         before.Value.TotalRevenue.Should().Be(0m);
@@ -168,7 +168,7 @@ public sealed class GetDailyReportHandlerTests : IDisposable
         // Arrange
         var today = new DateOnly(2026, 11, 5);
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 5, 14, 0, 0, TimeSpan.Zero));
-        var handler = new GetDailyReportHandler(new SqliteOrderRepository(_db), new SqliteMenuItemRepository(_db), clock, NullLogger<GetDailyReportHandler>.Instance);
+        var handler = new GetDailyReportHandler(new SqliteOrderRepository(_db), new SqliteMenuItemRepository(_db), TestCanteenClock.Over(clock), NullLogger<GetDailyReportHandler>.Instance);
 
         // Act
         var result = await handler.HandleAsync(new GetDailyReportQuery(null));

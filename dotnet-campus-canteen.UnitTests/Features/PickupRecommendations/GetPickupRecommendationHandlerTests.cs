@@ -24,10 +24,14 @@ public sealed class GetPickupRecommendationHandlerTests
         _menuItems.Items.Add(_burger);
     }
 
-    private GetPickupRecommendationHandler Handler(DateTime localNow, int? maxPerWindow = null) =>
-        new(_orders, _menuItems, _estimator, new FakeTimeProvider(new DateTimeOffset(localNow, TimeSpan.Zero)),
+    private GetPickupRecommendationHandler Handler(DateTime localNow, int? maxPerWindow = null)
+    {
+        var provider = new FakeTimeProvider(new DateTimeOffset(localNow, TimeSpan.Zero));
+        return new(_orders, _menuItems, _estimator, provider,
             NullLogger<GetPickupRecommendationHandler>.Instance,
-            maxPerWindow is null ? null : TestOptionsSnapshot<PickupWindowOptions>.Create(new PickupWindowOptions { MaxOrdersPerWindow = maxPerWindow.Value }));
+            maxPerWindow is null ? null : TestOptionsSnapshot<PickupWindowOptions>.Create(new PickupWindowOptions { MaxOrdersPerWindow = maxPerWindow.Value }),
+            clock: TestCanteenClock.Over(provider));
+    }
 
     private void Book(int hour, int minute, int count, OrderStatus? status = null)
     {
@@ -148,8 +152,9 @@ public sealed class GetPickupRecommendationHandlerTests
     [Fact]
     public async Task Given_OptionsWithoutValue_When_Recommend_Then_DefaultCapacityIsUsed()
     {
-        var handler = new GetPickupRecommendationHandler(_orders, _menuItems, _estimator, new FakeTimeProvider(new DateTimeOffset(DayStart.AddHours(9), TimeSpan.Zero)),
-            NullLogger<GetPickupRecommendationHandler>.Instance, new NullValueOptions());
+        var provider = new FakeTimeProvider(new DateTimeOffset(DayStart.AddHours(9), TimeSpan.Zero));
+        var handler = new GetPickupRecommendationHandler(_orders, _menuItems, _estimator, provider,
+            NullLogger<GetPickupRecommendationHandler>.Instance, new NullValueOptions(), clock: TestCanteenClock.Over(provider));
 
         var result = await handler.HandleAsync(new GetPickupRecommendationQuery(Day, []));
 
